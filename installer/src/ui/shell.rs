@@ -9,10 +9,10 @@ pub(super) fn native_path(path: PathBuf) -> PathBuf {
     std::path::absolute(&path).unwrap_or(path)
 }
 
-pub(super) fn open_backups(folder: &Path) -> Result<()> {
+pub(super) fn open_folder(folder: &Path) -> Result<()> {
     ensure!(
         folder.is_absolute() && folder.is_dir(),
-        "Backup folder unavailable"
+        "Folder unavailable"
     );
     launch(folder)
 }
@@ -89,9 +89,9 @@ mod tests {
     fn missing_backup_or_regular_file_is_never_launched() -> Result<()> {
         let temp = tempfile::tempdir()?;
         let target = temp.path().join("install-example");
-        assert!(open_backups(&target).is_err());
+        assert!(open_folder(&target).is_err());
         std::fs::write(&target, b"example")?;
-        assert!(open_backups(&target).is_err());
+        assert!(open_folder(&target).is_err());
         Ok(())
     }
 }

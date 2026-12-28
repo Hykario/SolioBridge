@@ -90,7 +90,7 @@ fn lease_address(value: &str) -> Result<Ipv4Addr> {
     Ok(address)
 }
 
-fn valid_mac(mac: &str) -> bool {
+pub(crate) fn valid_mac(mac: &str) -> bool {
     mac != "00:00:00:00:00:00"
         && Regex::new(r"^[0-9a-f][048c](:[0-9a-f]{2}){5}$")
             .unwrap()

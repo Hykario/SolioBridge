@@ -7,9 +7,9 @@ mod tests;
 
 use crate::board::Board;
 use anyhow::{ensure, Result};
-pub(crate) use image::{digest, PUBLIC};
+pub(crate) use image::{digest, manifest, regular, PUBLIC};
 pub use image::{load_public, LENGTH, SIZE};
-use image::{manifest, regular, sized, write_new, OFFSET, START};
+use image::{sized, write_new, OFFSET, START};
 use sha2::{Digest, Sha256};
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom};
@@ -19,6 +19,7 @@ use std::path::{Path, PathBuf};
 const P6: &str = include_str!("../../linux/p6-write.sh");
 const P8: &str = include_str!("../../linux/p8-write.sh");
 const EXTENT: u64 = 32768 * 512;
+const STOCK_ROOT: (u32, u64) = (6180, 81_089_774);
 
 // Intentionally no Debug impl. Both payloads can contain device secrets.
 #[derive(PartialEq, Eq)]
@@ -65,7 +66,7 @@ fn build_plan(mut disk: File, stock: String, custom: Vec<u8>) -> Result<Plan> {
     let mut original = vec![0; custom.len()];
     disk.read_exact(&mut original)?;
     ensure!(
-        image::squashfs(&original)? == (6180, 81089774),
+        image::squashfs(&original)? == STOCK_ROOT,
         "Unexpected original p6 filesystem."
     );
     let mut unchanged = outside.clone();
@@ -91,7 +92,7 @@ fn build_plan(mut disk: File, stock: String, custom: Vec<u8>) -> Result<Plan> {
     })
 }
 
-fn check_manifest(folder: &Path, stock: &str) -> Result<()> {
+pub(crate) fn check_manifest(folder: &Path, stock: &str) -> Result<()> {
     ensure!(
         manifest(&folder.join("SHA256SUMS"))?
             .lines()
@@ -112,6 +113,22 @@ pub fn plan(folder: &Path) -> Result<Plan> {
         stock,
         image::replacement(&folder.join("release/root.squashfs"))?,
     )
+}
+
+/// Restrict the firmware reader to the measured filesystem on p6. Never
+/// expose a partition after it, even if a directory entry has a bad offset.
+pub(crate) fn stock_root(folder: &Path, capture: &Plan) -> Result<Vec<u8>> {
+    let (mut file, hash) = image::compare(folder, SIZE)?;
+    ensure!(
+        hash == capture.stock,
+        "Stock backup changed during preparation."
+    );
+    check_manifest(folder, &hash)?;
+    file.seek(SeekFrom::Start(OFFSET))?;
+    let mut root = vec![0; STOCK_ROOT.1 as usize];
+    file.read_exact(&mut root)?;
+    ensure!(image::squashfs(&root)? == STOCK_ROOT && root.starts_with(&capture.original));
+    Ok(root)
 }
 
 pub fn check_private(folder: &Path, job: &Plan) -> Result<()> {

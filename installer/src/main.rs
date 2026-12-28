@@ -19,9 +19,7 @@ fn main() -> std::process::ExitCode {
                 false
             }
         },
-        [arg] if arg == "--check" => builder::options()
-            .first()
-            .is_some_and(|b| job::preflight(b, &activity::Reporter::default()).is_ok()),
+        [arg] if arg == "--check" => job::preflight(&activity::Reporter::default()).is_ok(),
         [arg, path] if arg == "--verify-archive" => {
             job::recovery(std::path::Path::new(path), &activity::Reporter::default()).is_ok()
         }

@@ -1,4 +1,4 @@
-//! The Linux builder needs a private workspace. Finished runs belong in
+//! Build in a private workspace. Finished runs belong in
 //! the user's Documents folder, independently of installer bundle versions.
 use anyhow::{ensure, Result};
 use sha2::{Digest, Sha256};

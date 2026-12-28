@@ -5,7 +5,27 @@
 *.png binary
 *.woff2 binary
 *.squashfs binary
+/installer/assets/public.tar.gz binary
+/installer/assets/SHA256SUMS text eol=lf
 *.rs text eol=lf
 *.toml text eol=lf
 *.lock text eol=lf
+/LICENSE text eol=lf
+/licensing/**/*.txt text eol=lf
+/licensing/**/*.tsv text eol=lf
+/licensing/**/*.tar binary
+/licensing/**/*.tar.gz binary
+/installer/licenses/*.txt text eol=lf
+/installer/licenses/*.tsv text eol=lf
+/licensing/*.tsv text eol=lf
+/licensing/*.txt text eol=lf
+/licensing/*.py text eol=lf
+/licensing/**/*.py text eol=lf
+/licensing/**/*NOTICES.txt linguist-generated=true
+/installer/licenses/THIRD-PARTY-NOTICES.txt linguist-generated=true
 *.sh text eol=lf
+/linux/board-init text eol=lf
+/linux/*.cjs text eol=lf
+/linux/*.html text eol=lf
+/linux/Inter-LICENSE.txt text eol=lf
+/linux/package-lock.json text eol=lf

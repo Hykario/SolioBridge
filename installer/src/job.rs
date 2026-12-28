@@ -28,7 +28,7 @@ impl fmt::Display for Notice {
 impl std::error::Error for Notice {}
 
 pub enum Mode {
-    Install(String),
+    Install,
     Restore(PathBuf),
 }
 pub enum Success {
@@ -105,11 +105,11 @@ pub fn public_error(e: &anyhow::Error, step: usize, restore: bool) -> String {
     }
     match (restore,step) {
         (true,0)=>"Select this bridge’s latest installation folder. Both stock images, checksums and private release must be intact.",
-        (false,0)=>"Check the Linux builder, installer files and free space on the PC.",
+        (false,0)=>"Check the installer checksum and free space on the PC.",
         (_,1)=>"Check the CH340 connection, TX and RX, board version and Ethernet. Close other serial tools and reconnect USB-C only at the prompt.",
         (true,2)=>"The unmounted data partition could not be matched to the selected archive.",
         (false,2)=>"Both backups must pass the disk layout and kernel checks. Check the original SONOFF version and Ethernet.",
-        (false,3)=>"Check the factory addresses, stock disk, DHCP lease and Linux build tools.",
+        (false,3)=>"Could not prepare the private firmware. Check the stock backup, factory addresses and DHCP lease.",
         (true,3)=>"Could not load recovery into RAM. Check Ethernet and the private release.",
         (false,4)=>"The temporary image or network identity check failed. Verify Ethernet and the DHCP reservation.",
         (true,4)=>"The live data or rollback check failed. Keep every snapshot and check the archive.",
@@ -119,7 +119,7 @@ pub fn public_error(e: &anyhow::Error, step: usize, restore: bool) -> String {
     }.into()
 }
 
-pub fn preflight(builder: &str, activity: &Reporter) -> Result<(PathBuf, PathBuf, Vec<u8>)> {
+pub fn preflight(activity: &Reporter) -> Result<(PathBuf, PathBuf, Vec<u8>)> {
     activity.doing("Checking encrypted transfer support and installer files");
     Board::check_transport()?;
     let root = bundle::workspace()?;
@@ -142,9 +142,9 @@ pub fn preflight(builder: &str, activity: &Reporter) -> Result<(PathBuf, PathBuf
     activity.doing("Verifying the base firmware checksum");
     let public = disk::load_public(&root.join("firmware/root.squashfs"))?;
     activity.done("Base firmware checksum matched");
-    activity.waiting("Waiting for Linux to check build tools and packages");
-    builder::build(&root, builder, None)?;
-    activity.done("Linux tools and firmware packages ready");
+    activity.doing("Checking the built-in firmware tools and voice prompts");
+    builder::check(&public)?;
+    activity.done("Firmware files verified");
     Ok((root, destination, public))
 }
 pub fn archive_path(path: &Path) -> Result<PathBuf> {
@@ -187,7 +187,7 @@ pub fn run(port: String, mode: Mode, control: Control, events: Sender<Event>) {
     };
     let restore = matches!(mode, Mode::Restore(_));
     let outcome = match mode {
-        Mode::Install(builder) => job.install(&builder),
+        Mode::Install => job.install(),
         Mode::Restore(folder) => job.restore(&folder),
     };
     let _ = job.events.send(Event::End(
@@ -264,14 +264,14 @@ impl Job {
             web::Prompt::Checking=>self.busy(4,"Button confirmed","Checking the dashboard, local MQTT broker and Zigbee2MQTT with a temporary password."),
         }
     }
-    fn install(&mut self, builder: &str) -> Result<Success> {
+    fn install(&mut self) -> Result<Success> {
         self.busy(
             0,
             "Checking this PC",
-            "Verifying the base image, build tools and packages. First use may take a few minutes.",
+            "Verifying the included firmware and checking backup space.",
         )?;
         let activity = Reporter::new(self.events.clone());
-        let (root, destination, public) = preflight(builder, &activity)?;
+        let (root, destination, public) = preflight(&activity)?;
         self.control.check()?;
         let now =
             time::OffsetDateTime::now_local().unwrap_or_else(|_| time::OffsetDateTime::now_utc());
@@ -340,8 +340,8 @@ impl Job {
             "Building your firmware",
             "Preparing the wireless drivers, voice prompts and a unique HTTPS certificate.",
         )?;
-        activity.waiting("Waiting for Linux to build the private firmware image");
-        builder::build(&root, builder, Some((&stock, &release, ip)))?;
+        activity.doing("Building and verifying the private firmware image on this PC");
+        builder::build(&folder, &public, &capture, ip)?;
         activity.done("Private firmware image built");
         activity.doing("Comparing the new release with both SONOFF backups");
         let job = disk::plan(&release)?;

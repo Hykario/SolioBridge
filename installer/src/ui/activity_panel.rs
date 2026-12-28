@@ -76,89 +76,147 @@ pub(super) fn live_detail(ui: &mut Ui, activity: &Activity, since: Instant) {
         });
 }
 
-fn completed_row(ui: &mut Ui, start: Instant, entry: &Update) {
-    ui.horizontal_top(|ui| {
-        let (mark, _) = ui.allocate_exact_size(vec2(16., 21.), Sense::hover());
-        let c = mark.center();
-        ui.painter().add(Shape::line(
-            vec![c + vec2(-5., 0.), c + vec2(-1.5, 3.5), c + vec2(5., -4.)],
-            Stroke::new(2.0_f32, GREEN),
-        ));
-        let timestamp = clock(entry.at.saturating_duration_since(start));
-        ui.label(text(timestamp, 14., TEXT).monospace());
-        ui.add(Label::new(text(entry.label, 15., INK)).wrap());
-    });
-}
-
-pub(super) fn recent(ui: &mut Ui, activity: &Activity, show_history: &mut bool) {
-    let count = activity.completed.len();
-    if count == 0 {
+pub(super) fn recent(ui: &mut Ui, activity: &Activity, footer_height: f32) {
+    if activity.completed.is_empty() {
         return;
     }
     ui.scope(|ui| {
-        ui.spacing_mut().interact_size.y = 22.;
-        ui.spacing_mut().item_spacing.y = 5.;
-        ui.horizontal(|ui| {
-            ui.label(semibold("Recent activity", 16., INK));
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui
-                    .link(semibold(format!("View all ({count})"), 15., BLUE))
-                    .clicked()
-                {
-                    *show_history = true;
+        ui.label(semibold("Recent activity", 16., INK));
+        // Measure the whole column so hour-long runs and proportional digits
+        // never shift the messages out of alignment.
+        let mut column = Vec2::ZERO;
+        let rows: Vec<_> = activity
+            .completed
+            .iter()
+            .rev()
+            .map(|entry| {
+                let elapsed = clock(entry.at.saturating_duration_since(activity.start));
+                let time = ui
+                    .painter()
+                    .layout_no_wrap(elapsed, FontId::proportional(15.), TEXT);
+                column = column.max(time.size());
+                (time, entry.label)
+            })
+            .collect();
+
+        // Fit whole lines above the controls, even in a short window.
+        let gap = 8.;
+        column.y = column.y.max(18.);
+        let stride = column.y + gap;
+        let available = ui.available_height() - footer_height;
+        let lines = ((available + gap) / stride).floor().max(2.);
+        ui.spacing_mut().interact_size.y = column.y;
+        ui.spacing_mut().item_spacing.y = gap;
+        ui.spacing_mut().scroll = style::ScrollStyle {
+            bar_width: 8.,
+            handle_min_length: 20.,
+            ..style::ScrollStyle::solid()
+        };
+        ui.visuals_mut().clip_rect_margin = 0.;
+        ui.visuals_mut().extreme_bg_color = SOFT;
+        ui.visuals_mut().widgets.inactive.bg_fill = Color32::from_rgb(110, 136, 164);
+        ui.visuals_mut().widgets.hovered.bg_fill = TEXT;
+        ui.visuals_mut().widgets.active.bg_fill = BLUE;
+        ScrollArea::vertical()
+            .id_salt(("activity", activity.start))
+            .auto_shrink([false, true])
+            .max_height(lines * stride - gap)
+            .min_scrolled_height(2. * stride - gap)
+            .show(ui, |ui| {
+                for (time, label) in rows {
+                    ui.horizontal(|ui| {
+                        let (mark, _) = ui.allocate_exact_size(vec2(18., 18.), Sense::hover());
+                        let c = mark.center();
+                        ui.painter()
+                            .circle_filled(c, 9., GREEN.gamma_multiply(0.10));
+                        ui.painter().add(Shape::line(
+                            vec![c + vec2(-4., 0.), c + vec2(-1., 3.), c + vec2(4., -3.)],
+                            Stroke::new(1.8_f32, GREEN),
+                        ));
+                        ui.add_sized(column, Label::new(time));
+                        ui.add(Label::new(text(label, 15., INK)).wrap());
+                    });
                 }
             });
-        });
-        let rows = if ui.ctx().screen_rect().height() < 620. {
-            3
-        } else {
-            4
-        };
-        for entry in activity.completed.iter().rev().take(rows) {
-            completed_row(ui, activity.start, entry);
-        }
     });
-}
-
-pub(super) fn history_window(ctx: &Context, activity: &Activity, show: &mut bool) {
-    if !*show {
-        return;
-    }
-    Window::new("Installer activity")
-        .open(show)
-        .default_width(550.)
-        .min_width(330.)
-        .default_height(420.)
-        .collapsible(false)
-        .vscroll(true)
-        .show(ctx, |ui| {
-            ui.spacing_mut().interact_size.y = 22.;
-            ui.spacing_mut().item_spacing.y = 7.;
-            if let Some(active) = activity.current {
-                let label = if activity.end.is_some() {
-                    "Last activity"
-                } else {
-                    "Current activity"
-                };
-                ui.label(semibold(label, 14., BLUE));
-                ui.label(semibold(active.detail(), 17., INK));
-                ui.separator();
-            }
-            ui.label(semibold("Completed checks and tasks", 16., INK));
-            ui.label(text(
-                "Times are measured from the start of this run. Newest first.",
-                14.,
-                TEXT,
-            ));
-            for entry in activity.completed.iter().rev() {
-                completed_row(ui, activity.start, entry);
-            }
-        });
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn activity_uses_aligned_columns_and_scrolls_only_on_overflow() {
+        let ctx = Context::default();
+        let mut app = App::new(&ctx, false);
+        for (seconds, label) in [(1, "First"), (8, "Second"), (61, "Third"), (3661, "Last")] {
+            app.activity.record(Update {
+                at: app.activity.start + Duration::from_secs(seconds),
+                kind: Kind::Done,
+                label,
+            });
+        }
+        let render = |height, events| {
+            ctx.run(
+                RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(510., height))),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| {
+                    CentralPanel::default().show(ctx, |ui| {
+                        recent(ui, &app.activity, 0.);
+                    });
+                },
+            )
+        };
+        let scrollbar = |frame: &FullOutput| {
+            frame
+                .shapes
+                .iter()
+                .any(|s| matches!(&s.shape, Shape::Rect(r) if r.fill == SOFT))
+        };
+        let position = |frame: &FullOutput, label: &str| {
+            frame.shapes.iter().find_map(|s| match &s.shape {
+                Shape::Text(t) if t.galley.text() == label => {
+                    assert_eq!(
+                        t.galley.job.sections[0].format.font_id,
+                        FontId::proportional(15.)
+                    );
+                    Some(t.pos)
+                }
+                _ => None,
+            })
+        };
+        let full = render(220., vec![]);
+        assert!(!scrollbar(&full));
+        let first = position(&full, "First").unwrap();
+        let last = position(&full, "Last").unwrap();
+        assert_eq!(first.x, last.x);
+        assert!(last.y < first.y);
+        assert_eq!(position(&full, "00:01").unwrap().y, first.y);
+        assert_eq!(position(&full, "1:01:01").unwrap().y, last.y);
+
+        render(100., vec![]); // egui detects overflow before allocating the bar.
+        let short = render(100., vec![]);
+        assert!(scrollbar(&short));
+        assert!(position(&short, "First").is_none());
+        render(
+            100.,
+            vec![
+                egui::Event::PointerMoved(last + vec2(2., 2.)),
+                egui::Event::MouseWheel {
+                    unit: MouseWheelUnit::Point,
+                    delta: vec2(0., -1000.),
+                    modifiers: Modifiers::NONE,
+                },
+            ],
+        );
+        let scrolled = render(100., vec![]);
+        assert!(position(&scrolled, "First").is_some());
+        assert!(position(&scrolled, "Last").is_none());
+    }
+
     #[test]
     fn service_changes_share_one_retry_deadline() {
         let start = Instant::now();

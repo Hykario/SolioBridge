@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run from the checkout root in the disposable x86-64 Linux job.
 set -euo pipefail
-export LC_ALL=C
+export LC_ALL=C.UTF-8
 target=x86_64-pc-windows-gnu
 dist=dev/work/linux/distribution
 name=SolioBridge-Installer.exe
@@ -10,6 +10,8 @@ export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct)}"
 
 (cd firmware && sha256sum --check SHA256SUMS)
 rustup target add "$target"
+cargo fetch --locked --target "$target" --manifest-path installer/Cargo.toml
+python3 -B installer/tools/installer_notices.py --check
 export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc
 export CC_x86_64_pc_windows_gnu=x86_64-w64-mingw32-gcc
 export AR_x86_64_pc_windows_gnu=x86_64-w64-mingw32-ar
@@ -44,7 +46,8 @@ grep -Eq '^Subsystem[[:space:]]+00000002[[:space:]]' <<<"$metadata"
 for resource in 3 e; do
     grep -Eiq "Entry: ID: 0x0+$resource, Value: 0x8" <<<"$metadata"
 done
-if grep -Eiq 'DLL Name: (libssl|libcrypto|libgcc|libwinpthread|libstdc\+\+|python)' <<<"$metadata"; then
+if grep -Eiq 'DLL Name: (libssl|libcrypto|liblzma|libgcc|libwinpthread|libstdc\+\+|python)' <<<"$metadata" ||
+   grep -aFq 'wsl.exe' "$exe"; then
     echo "Unexpected external runtime in the Windows installer." >&2
     exit 1
 fi

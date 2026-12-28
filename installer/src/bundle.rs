@@ -24,7 +24,6 @@ const TOOLS: &[Entry] = resources![
     "linux/p8-write.sh",
 ];
 const FILES: &[Entry] = resources![
-    "firmware/prepare.sh",
     "firmware/root.squashfs",
     "firmware/SHA256SUMS",
     "firmware/README.md",
@@ -33,34 +32,72 @@ const FILES: &[Entry] = resources![
     "docs/README.md",
     "docs/software.md",
     "docs/assets/icon.png",
-    "docs/hardware/uart-wiring.png",
-    "docs/hardware/usb-pads.png",
-    "docs/hardware/unshielded-pins.png",
-    "linux/board-root.sh",
-    "linux/board-init",
-    "linux/bridge-hardware.sh",
-    "linux/bridge-storage.sh",
-    "linux/hardware-dhcp.sh",
-    "linux/bridge-panel.sh",
-    "linux/bridge-speaker.sh",
-    "linux/bridge-zigbee.cjs",
-    "linux/panel.cjs",
-    "linux/panel-voice.py",
-    "linux/radio-pack.py",
-    "linux/radio-pack.json",
-    "linux/bridge-bluetooth.cjs",
-    "linux/radio.cjs",
-    "linux/ipv4.cjs",
-    "linux/owner.cjs",
-    "linux/enrollment.cjs",
-    "linux/ethernet_access.py",
-    "linux/lan-status.cjs",
-    "linux/manager.cjs",
-    "linux/index.html",
-    "linux/ethernet.cjs",
-    "linux/login.html",
+    "docs/hardware/uart-wiring.svg",
 ];
-pub const MAP: &str = "docs/hardware/uart-wiring.png";
+pub const MAP: &str = "docs/hardware/uart-wiring.svg";
+const PROJECT: &[Entry] = &[
+    ("NOTICE.txt", include_bytes!("../../licensing/NOTICE.txt")),
+    ("GPL-3.0.txt", include_bytes!("../../LICENSE")),
+];
+const NOTICES: &[Entry] = &[
+    (
+        "Installer.txt",
+        include_bytes!("../licenses/THIRD-PARTY-NOTICES.txt"),
+    ),
+    (
+        "Installer-crates.tsv",
+        include_bytes!("../licenses/crates.tsv"),
+    ),
+    (
+        "Alpine.txt",
+        include_bytes!("../../licensing/alpine/NOTICES.txt"),
+    ),
+    (
+        "Alpine-packages.tsv",
+        include_bytes!("../../licensing/base/alpine.tsv"),
+    ),
+    (
+        "JavaScript.txt",
+        include_bytes!("../../licensing/base/NOTICES.txt"),
+    ),
+    (
+        "JavaScript-packages.tsv",
+        include_bytes!("../../licensing/base/npm.tsv"),
+    ),
+    (
+        "Frontends.txt",
+        include_bytes!("../../licensing/base/FRONTEND-NOTICES.txt"),
+    ),
+    (
+        "Radio-and-voice.txt",
+        include_bytes!("../../licensing/assets/NOTICES.txt"),
+    ),
+    ("Inter.txt", include_bytes!("../../linux/Inter-LICENSE.txt")),
+    (
+        "Apache-2.0.txt",
+        include_bytes!("../../licensing/texts/Apache-2.0.txt"),
+    ),
+    (
+        "MPL-2.0.txt",
+        include_bytes!("../../licensing/texts/MPL-2.0.txt"),
+    ),
+    (
+        "GPL-2.0.txt",
+        include_bytes!("../../licensing/texts/GPL-2.txt"),
+    ),
+    (
+        "LGPL-2.0.txt",
+        include_bytes!("../../licensing/texts/LGPL-2.txt"),
+    ),
+    (
+        "LGPL-2.1.txt",
+        include_bytes!("../../licensing/texts/LGPL-2.1.txt"),
+    ),
+    (
+        "LGPL-3.0.txt",
+        include_bytes!("../../licensing/texts/LGPL-3.txt"),
+    ),
+];
 pub fn base() -> Result<PathBuf> {
     let dir = if cfg!(windows) {
         PathBuf::from(env::var("LOCALAPPDATA")?)
@@ -83,10 +120,13 @@ fn safe_dir(path: &Path) -> Result<()> {
     Ok(())
 }
 pub fn create(path: &Path, data: &[u8]) -> Result<()> {
-    let mut f = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(path)?;
+    let mut options = fs::OpenOptions::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut f = options.write(true).create_new(true).open(path)?;
     f.write_all(data)?;
     f.sync_all()?;
     Ok(())
@@ -124,20 +164,26 @@ fn extract(base: &Path, entries: &[&[Entry]]) -> Result<PathBuf> {
             "Installer files changed."
         );
     }
+    Ok(root)
+}
+pub fn licenses() -> Result<PathBuf> {
+    let parent = base()?;
+    safe_dir(&parent)?;
+    extract(&parent.join("Licenses"), &[PROJECT, NOTICES])
+}
+pub fn workspace() -> Result<PathBuf> {
+    let root = extract(&base()?, &[FILES, TOOLS])?;
     safe_dir(&root.join("dev"))?;
     safe_dir(&root.join("dev/local-backups"))?;
     Ok(root)
-}
-pub fn workspace() -> Result<PathBuf> {
-    extract(&base()?, &[FILES, TOOLS])
 }
 
 pub fn save_tools(folder: &Path) -> Result<()> {
     let dir = folder.join("tools");
     fs::create_dir(&dir)?;
     let mut manifest = String::new();
-    for &(path, data) in TOOLS {
-        let file = path.strip_prefix("linux/").unwrap();
+    for &(path, data) in TOOLS.iter().chain(PROJECT) {
+        let file = path.strip_prefix("linux/").unwrap_or(path);
         create(&dir.join(file), data)?;
         ensure!(fs::read(dir.join(file))? == data);
         manifest.push_str(&format!("{}  {file}\n", hex::encode(Sha256::digest(data))));
@@ -157,12 +203,25 @@ mod tests {
         let d = tempfile::tempdir()?;
         let inputs: &[Entry] = &[("linux/demo", b"known")];
         let root = extract(d.path(), &[inputs])?;
+        fs::create_dir_all(root.join("dev/local-backups"))?;
         let data = root.join("dev/local-backups/keep");
         fs::write(&data, b"private")?;
         assert_eq!(extract(d.path(), &[inputs])?, root);
         fs::write(root.join("linux/demo"), b"other")?;
         assert!(extract(d.path(), &[inputs]).is_err());
         assert_eq!(fs::read(data)?, b"private");
+        Ok(())
+    }
+    #[test]
+    fn notices_are_available_before_installing_or_creating_backups() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let dir = extract(tmp.path(), &[PROJECT, NOTICES])?;
+        assert!(!dir.join("dev").exists());
+        assert_eq!(fs::read_dir(&dir)?.count(), PROJECT.len() + NOTICES.len());
+        for &(name, data) in PROJECT.iter().chain(NOTICES) {
+            assert!(!data.is_empty() && (name.ends_with(".txt") || name.ends_with(".tsv")));
+            assert_eq!(fs::read(dir.join(name))?, data);
+        }
         Ok(())
     }
     #[test]

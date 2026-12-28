@@ -2,7 +2,7 @@ mod activity_panel;
 mod shell;
 use crate::{
     activity::{Activity, Kind, Update},
-    backups, board, builder, bundle,
+    backups, board, bundle,
     job::{self, Action, Control, Event, Mode, Step, Success},
 };
 use activity_panel::*;
@@ -22,6 +22,7 @@ const TEXT: Color32 = Color32::from_rgb(64, 84, 108);
 const GREEN: Color32 = Color32::from_rgb(0, 110, 85);
 const RED: Color32 = Color32::from_rgb(169, 50, 24);
 const WHITE: Color32 = Color32::WHITE;
+const PAGE_MARGIN: Margin = Margin::symmetric(35, 29);
 const INSTALL: [&str; 8] = [
     "Check this PC",
     "Connect bridge",
@@ -102,14 +103,15 @@ fn open_error(message: &str) {
         .set_description(message)
         .show();
 }
-fn choose(ui: &mut Ui, id: &str, items: &[String], selected: &mut String, empty: &str) {
+fn choose_port(ui: &mut Ui, ports: &[String], selected: &mut String) {
+    let id = "CH340 serial port";
     ui.label(text(id, 14., TEXT).family(FontFamily::Name("Semibold".into())));
     ComboBox::from_id_salt(id)
         .width(ui.available_width() - 2.)
         .height(160.)
         .selected_text(text(
             if selected.is_empty() {
-                empty
+                "Select an adapter"
             } else {
                 selected.as_str()
             },
@@ -117,8 +119,8 @@ fn choose(ui: &mut Ui, id: &str, items: &[String], selected: &mut String, empty:
             INK,
         ))
         .show_ui(ui, |ui| {
-            for item in items {
-                ui.selectable_value(selected, item.clone(), item);
+            for port in ports {
+                ui.selectable_value(selected, port.clone(), port);
             }
         });
 }
@@ -151,17 +153,14 @@ pub fn launch() -> eframe::Result {
         Box::new(|cc| Ok(Box::new(App::new(&cc.egui_ctx, true)))),
     )
 }
-type Discovery = Receiver<(Vec<String>, Vec<String>)>;
 struct App {
     logo: TextureHandle,
     restore: bool,
     consent: bool,
     help: bool,
-    scan: Option<Discovery>,
+    scan: Option<Receiver<Vec<String>>>,
     ports: Vec<String>,
-    builders: Vec<String>,
     port: String,
-    builder: String,
     archive: Option<PathBuf>,
     folder: Option<PathBuf>,
     control: Control,
@@ -170,7 +169,6 @@ struct App {
     outcome: Option<Result<Success, String>>,
     since: Instant,
     activity: Activity,
-    show_history: bool,
 }
 impl App {
     fn new(ctx: &Context, detect: bool) -> Self {
@@ -228,9 +226,7 @@ impl App {
             help: false,
             scan: None,
             ports: vec![],
-            builders: vec![],
             port: String::new(),
-            builder: String::new(),
             archive: None,
             folder: None,
             control: Control::default(),
@@ -239,7 +235,6 @@ impl App {
             outcome: None,
             since: Instant::now(),
             activity: Activity::default(),
-            show_history: false,
         };
         if detect {
             app.detect();
@@ -254,11 +249,8 @@ impl App {
         }
         let (tx, rx) = mpsc::channel();
         self.scan = Some(rx);
-        let restore = self.restore;
         thread::spawn(move || {
-            let ports = board::adapters();
-            let builders = if restore { vec![] } else { builder::options() };
-            let _ = tx.send((ports, builders));
+            let _ = tx.send(board::adapters());
         });
     }
     fn enabled(&self) -> bool {
@@ -268,7 +260,7 @@ impl App {
             && if self.restore {
                 self.archive.is_some()
             } else {
-                self.consent && self.builders.contains(&self.builder)
+                self.consent
             }
     }
     fn start(&mut self) {
@@ -278,7 +270,7 @@ impl App {
         let mode = if self.restore {
             Mode::Restore(self.archive.clone().unwrap())
         } else {
-            Mode::Install(self.builder.clone())
+            Mode::Install
         };
         let (tx, rx) = mpsc::channel();
         self.control = Control::default();
@@ -287,7 +279,6 @@ impl App {
         self.outcome = None;
         self.since = Instant::now();
         self.activity = Activity::default();
-        self.show_history = false;
         self.step = Some(Step {
             index: 0,
             title: "Preparing".into(),
@@ -299,24 +290,17 @@ impl App {
     }
     fn poll(&mut self, ctx: &Context) {
         if let Some(scan) = &self.scan {
-            if let Some((ports, builders)) = match scan.try_recv() {
+            if let Some(ports) = match scan.try_recv() {
                 Ok(v) => Some(v),
-                Err(mpsc::TryRecvError::Disconnected) => Some((vec![], vec![])),
+                Err(mpsc::TryRecvError::Disconnected) => Some(vec![]),
                 _ => None,
             } {
                 self.ports = ports;
-                self.builders = builders;
-                for (items, value) in [
-                    (&self.ports, &mut self.port),
-                    (&self.builders, &mut self.builder),
-                ] {
-                    if !items.contains(value) {
-                        *value = if items.len() == 1 {
-                            items[0].clone()
-                        } else {
-                            String::new()
-                        };
-                    }
+                if !self.ports.contains(&self.port) {
+                    self.port = match self.ports.as_slice() {
+                        [only] => only.clone(),
+                        _ => String::new(),
+                    };
                 }
                 self.scan = None;
             }
@@ -342,7 +326,6 @@ impl App {
                         step.action,
                         Action::Ready(_) | Action::Retry(_) | Action::Restore(_) | Action::Power
                     ) {
-                        self.show_history = false;
                         ask_attention(ctx);
                     }
                     if self.step.as_ref().is_none_or(|s| s.title != step.title) {
@@ -353,15 +336,11 @@ impl App {
                         ) {
                             self.activity.current = None;
                         }
-                        if matches!(step.action, Action::Tap(_)) || self.control.locked() {
-                            self.show_history = false;
-                        }
                     }
                     self.step = Some(step);
                 }
                 Ok(Event::End(result)) => {
                     self.activity.end = Some(Instant::now());
-                    self.show_history = false;
                     self.outcome = Some(result);
                     self.events = None;
                     ask_attention(ctx);
@@ -369,7 +348,6 @@ impl App {
                 Err(mpsc::TryRecvError::Empty) => break,
                 Err(mpsc::TryRecvError::Disconnected) => {
                     self.activity.end = Some(Instant::now());
-                    self.show_history = false;
                     self.events = None;
                     self.outcome = Some(Err("The installer worker stopped unexpectedly.".into()));
                 }
@@ -477,6 +455,12 @@ impl App {
             });
     }
     fn setup(&mut self, ui: &mut Ui) {
+        let compact = ui.available_height() < 580.;
+        let gap = if compact { 8. } else { 14. };
+        ui.spacing_mut().interact_size.y = 24.;
+        if compact {
+            ui.spacing_mut().item_spacing.y = 4.;
+        }
         ui.horizontal(|ui| {
             for (restore, label) in [(false, "Install SolioBridge"), (true, "Restore SONOFF")] {
                 let active = self.restore == restore;
@@ -498,18 +482,28 @@ impl App {
                 if ui.link("Requirements").clicked() {
                     self.help = true;
                 }
+                ui.add_space(8.);
+                if ui.link("Licenses").clicked()
+                    && bundle::licenses()
+                        .and_then(|path| shell::open_folder(&path))
+                        .is_err()
+                {
+                    open_error(
+                        "Could not open the license folder. Check access to local app data.",
+                    );
+                }
             });
         });
-        ui.add_space(19.);
+        ui.add_space(gap);
         if self.restore {
             section(ui,"Restore original SONOFF","Check that the selected backup belongs to this bridge. We’ll save the current settings and check recovery before asking you to confirm.");
         } else {
             section(ui,"Connect your bridge","Start with an unmodified SONOFF bridge and wired Ethernet with DHCP. Wait for the power prompt before connecting USB-C.");
         }
-        ui.add_space(17.);
+        ui.add_space(gap);
         Frame::new()
             .fill(Color32::from_rgb(242, 247, 252))
-            .inner_margin(16)
+            .inner_margin(Margin::symmetric(16, if compact { 8 } else { 12 }))
             .corner_radius(10)
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
@@ -521,7 +515,7 @@ impl App {
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if ui.link("Wiring diagram").clicked()
                             && shell::open_resource(bundle::MAP).is_err() {
-                            open_error("Could not open the wiring diagram. Check that you have an app for PNG files.");
+                            open_error("Could not open the wiring diagram. Check that you have an app for SVG files.");
                         }
                     });
                 });
@@ -536,15 +530,9 @@ impl App {
                     TEXT,
                 ));
             });
-        ui.add_space(13.);
-        ui.columns(2, |cols| {
-            choose(
-                &mut cols[0],
-                "CH340 serial port",
-                &self.ports,
-                &mut self.port,
-                "Select an adapter",
-            );
+        ui.add_space(gap);
+        ui.columns(if self.restore { 2 } else { 1 }, |cols| {
+            choose_port(&mut cols[0], &self.ports, &mut self.port);
             if self.restore {
                 cols[1].label(
                     text("Private backup", 14., TEXT).family(FontFamily::Name("Semibold".into())),
@@ -569,18 +557,6 @@ impl App {
                         self.archive = Some(folder);
                     }
                 }
-            } else {
-                choose(
-                    &mut cols[1],
-                    if cfg!(windows) {
-                        "WSL distribution"
-                    } else {
-                        "Build host"
-                    },
-                    &self.builders,
-                    &mut self.builder,
-                    "Choose a build host",
-                );
             }
         });
         ui.horizontal(|ui| {
@@ -591,11 +567,9 @@ impl App {
                 self.detect();
             }
             let (hint, tint) = if self.scan.is_some() {
-                ("Looking for devices…", TEXT)
+                ("Looking for CH340 adapters…", TEXT)
             } else if self.ports.is_empty() {
                 ("No CH340 found. Reconnect it and refresh.", RED)
-            } else if !self.restore && self.builders.is_empty() {
-                ("WSL unavailable. See Requirements.", RED)
             } else if self.port.is_empty() {
                 ("Choose the bridge’s CH340.", TEXT)
             } else {
@@ -610,16 +584,16 @@ impl App {
                     .selectable(true),
             );
         }
-        ui.add_space(18.);
+        ui.add_space(gap * 0.5);
         ui.separator();
-        ui.add_space(10.);
+        ui.add_space(gap * 0.5);
         if self.restore {
             ui.label(text("Checking recovery does not erase the bridge. You’ll confirm the restore separately.",15.,TEXT));
         } else {
             ui.label(text("Private backups go to Documents › SolioBridge. If Documents syncs to the cloud, your backups will sync too.", 14., TEXT));
             ui.checkbox(&mut self.consent,text("Replace the SONOFF system on partition 6 after both backups and all tests pass.",15.,INK));
         }
-        ui.add_space(12.);
+        ui.add_space(gap);
         let enabled = self.enabled();
         ui.add_enabled_ui(enabled, |ui| {
             if button(
@@ -722,7 +696,8 @@ impl App {
             }
         }
         ui.add_space(12.);
-        recent(ui, &self.activity, &mut self.show_history);
+        // Leave room for the separator and the cancel button or power warning.
+        recent(ui, &self.activity, 80.);
         ui.add_space(10.);
         ui.separator();
         ui.add_space(8.);
@@ -801,19 +776,14 @@ impl App {
                 ));
             }
         }
-        ui.horizontal(|ui| {
-            ui.label(text(
-                format!(
-                    "Total time   {}",
-                    clock(self.activity.time().duration_since(self.activity.start))
-                ),
-                14.,
-                TEXT,
-            ));
-            if ui.link("View activity").clicked() {
-                self.show_history = true;
-            }
-        });
+        ui.label(text(
+            format!(
+                "Total time   {}",
+                clock(self.activity.time().duration_since(self.activity.start))
+            ),
+            14.,
+            TEXT,
+        ));
         ui.add_space(10.);
         if let Some(path) = &self.folder {
             ui.horizontal(|ui| {
@@ -836,7 +806,7 @@ impl App {
         }
         ui.horizontal_wrapped(|ui| {
             if let Some(path) = &self.folder {
-                if button(ui, "Open backups", SOFT).clicked() && shell::open_backups(path).is_err() {
+                if button(ui, "Open backups", SOFT).clicked() && shell::open_folder(path).is_err() {
                     open_error("Could not open this backup folder. Use Copy path and check the location in your file manager. If the folder was moved, keep the entire copy together.");
                 }
             }
@@ -849,13 +819,14 @@ impl App {
                 self.step = None;
                 self.outcome = None;
                 self.activity = Activity::default();
-                self.show_history = false;
                 self.folder = None;
                 self.consent = false;
                 self.archive = None;
                 self.detect();
             }
         });
+        ui.add_space(12.);
+        recent(ui, &self.activity, 0.);
     }
 }
 impl eframe::App for App {
@@ -867,11 +838,7 @@ impl eframe::App for App {
         }
         self.sidebar(ctx);
         CentralPanel::default()
-            .frame(
-                Frame::new()
-                    .fill(WHITE)
-                    .inner_margin(Margin::symmetric(35, 29)),
-            )
+            .frame(Frame::new().fill(WHITE).inner_margin(PAGE_MARGIN))
             .show(ctx, |ui| {
                 ScrollArea::vertical()
                     .auto_shrink([false, false])
@@ -885,14 +852,14 @@ impl eframe::App for App {
                         }
                     });
             });
-        history_window(ctx, &self.activity, &mut self.show_history);
         Window::new("Requirements").open(&mut self.help).collapsible(false).resizable(false).default_width(430.).show(ctx,|ui|{
             note(ui,"Use a SONOFF Bridge-MT V1.1 on stock 1.1.0, SDK 197. Connect a 3.3 V CH340 and wired Ethernet with DHCP. Use stable USB-C power.");
             ui.add_space(9.);
-            note(ui,"For installation, allow 3 GiB of free space and Internet access for the first build. Use Ubuntu 24.04 in WSL with a regular user and install these packages in Ubuntu.");
-            ui.monospace("sudo apt update && sudo apt install -y squashfs-tools python3 openssl dpkg diffutils ca-certificates");
+            note(ui,"The installer builds the firmware on this PC. Installation and recovery work over your local network without Internet access.");
             ui.add_space(9.);
-            note(ui,"Stock recovery uses the latest installation folder and at least 362 MiB free beside it. Recovery works without WSL.");
+            note(ui,"Allow 3 GiB of free space for installation. If Documents and your local app data are on different drives, allow 3 GiB on each.");
+            ui.add_space(9.);
+            note(ui,"For recovery, keep the complete folder from the latest installation attempt on this bridge and at least 362 MiB free on the same drive.");
         });
     }
 }
@@ -953,7 +920,7 @@ mod tests {
     }
 
     #[test]
-    fn prompts_take_priority_over_history_and_last_wait_survives_failure() {
+    fn power_prompt_clears_on_detection_and_last_wait_survives_failure() {
         let ctx = Context::default();
         let mut app = App::new(&ctx, false);
         let (tx, rx) = mpsc::channel();
@@ -976,7 +943,6 @@ mod tests {
         assert!(matches!(app.step.as_ref().unwrap().action, Action::Busy));
         assert_eq!(app.step.as_ref().unwrap().title, "Bridge detected");
         report.done("Read-only system boot verified");
-        app.show_history = true;
         report.waiting("Waiting for a tap on the bridge");
         tx.send(Event::Progress(Step {
             index: 4,
@@ -986,7 +952,7 @@ mod tests {
         }))
         .unwrap();
         app.poll(&ctx);
-        assert!(!app.show_history);
+        assert!(matches!(app.step.as_ref().unwrap().action, Action::Tap(60)));
         tx.send(Event::End(Err("Connection lost".into()))).unwrap();
         app.poll(&ctx);
         assert_eq!(
@@ -1030,13 +996,37 @@ mod tests {
     }
 
     #[test]
-    fn setup_and_approval_screens_render_without_a_device() {
+    fn adapter_scan_preserves_a_valid_choice_and_clears_a_missing_one() {
+        let ctx = Context::default();
+        let mut app = App::new(&ctx, false);
+        app.consent = true;
+        let scan = |app: &mut App, ports: &[&str]| {
+            let (tx, rx) = mpsc::channel();
+            app.scan = Some(rx);
+            assert!(!app.enabled());
+            tx.send(ports.iter().map(|s| s.to_string()).collect())
+                .unwrap();
+            app.poll(&ctx);
+        };
+        scan(&mut app, &["COM1", "COM2"]);
+        assert!(!app.enabled());
+        scan(&mut app, &["COM2"]);
+        assert_eq!(app.port, "COM2");
+        assert!(app.enabled());
+        scan(&mut app, &["COM1", "COM2"]);
+        assert_eq!(app.port, "COM2");
+        assert!(app.enabled());
+        scan(&mut app, &[]);
+        assert!(app.port.is_empty());
+        assert!(!app.enabled());
+    }
+
+    #[test]
+    fn setup_fits_one_page_at_supported_window_sizes() {
         let ctx = Context::default();
         let mut app = App::new(&ctx, false);
         app.port = "COM1".into();
         app.ports.push(app.port.clone());
-        app.builder = "Linux".into();
-        app.builders.push(app.builder.clone());
         assert!(!app.enabled());
         app.consent = true;
         assert!(app.enabled());
@@ -1044,17 +1034,45 @@ mod tests {
             app.restore = restore;
             if restore {
                 assert!(!app.enabled());
+                app.archive = Some(PathBuf::from(
+                    r"C:\Users\Example\Documents\SolioBridge\backups_2026-12-28_20-21-19",
+                ));
+                assert!(app.enabled());
             }
-            let input = RawInput {
-                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(960., 660.))),
-                ..Default::default()
-            };
-            let result = ctx.run(input, |ctx| {
-                app.sidebar(ctx);
-                CentralPanel::default().show(ctx, |ui| app.setup(ui));
-            });
-            assert!(!result.shapes.is_empty());
+            for size in [vec2(830., 570.), vec2(830., 640.), vec2(960., 660.)] {
+                for scale in [1., 1.25, 1.5] {
+                    let mut input = RawInput {
+                        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+                        ..Default::default()
+                    };
+                    input
+                        .viewports
+                        .get_mut(&ViewportId::ROOT)
+                        .unwrap()
+                        .native_pixels_per_point = Some(scale);
+                    let _ = ctx.run(input, |ctx| {
+                        app.sidebar(ctx);
+                        CentralPanel::default()
+                            .frame(Frame::new().inner_margin(PAGE_MARGIN))
+                            .show(ctx, |ui| {
+                                let height = ui.available_height();
+                                app.setup(ui);
+                                let used = ui.min_size().y;
+                                assert!(
+                                    used <= height,
+                                    "{used} > {height} at {size:?}, scale {scale}, restore={restore}"
+                                );
+                            });
+                    });
+                }
+            }
         }
+    }
+
+    #[test]
+    fn approval_screens_render_without_a_device() {
+        let ctx = Context::default();
+        let mut app = App::new(&ctx, false);
         let (tx, rx) = mpsc::channel();
         for action in [
             Action::Ready(tx.clone()),

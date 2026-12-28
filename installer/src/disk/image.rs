@@ -10,7 +10,7 @@ use std::path::Path;
 pub const SIZE: u64 = 983_040 * 512;
 pub const LENGTH: u64 = 609_274 * 512;
 pub(super) const START: u64 = 372_884 * 512;
-pub(super) const OFFSET: u64 = 60_559 * 512;
+pub(crate) const OFFSET: u64 = 60_559 * 512;
 const LIMIT: u64 = 262_337 * 512;
 pub(crate) const PUBLIC: &str = "0901776ff29c6bb3a973154ba884b908d735cf4fa9e3cfc70ebdbb52799449fe";
 
@@ -18,7 +18,7 @@ pub(crate) fn digest(data: &[u8]) -> String {
     hex::encode(Sha256::digest(data))
 }
 
-pub(super) fn regular(path: &Path) -> Result<File> {
+pub(crate) fn regular(path: &Path) -> Result<File> {
     ensure!(
         fs::symlink_metadata(path)?.file_type().is_file(),
         "Expected a regular file in the backup."
@@ -49,7 +49,7 @@ pub(super) fn write_new(path: &Path, data: &[u8]) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn manifest(path: &Path) -> Result<String> {
+pub(crate) fn manifest(path: &Path) -> Result<String> {
     let mut text = String::new();
     regular(path)?.take(65_537).read_to_string(&mut text)?;
     ensure!(text.len() <= 65_536 && text.is_ascii(), "Invalid manifest.");

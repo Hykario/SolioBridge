@@ -34,4 +34,8 @@ jobs:
         with:
           persist-credentials: false
       - run: cargo fmt --manifest-path installer/Cargo.toml --check
+      - name: Check licenses for the Windows release
+        run: |
+          cargo fetch --locked --target x86_64-pc-windows-gnu --manifest-path installer/Cargo.toml
+          python3 -B installer/tools/installer_notices.py --check
       - run: cargo test --release --locked --manifest-path installer/Cargo.toml
