@@ -1,0 +1,9 @@
+init text eol=lf
+*.py text eol=lf
+boot-gateway text eol=lf
+board-init text eol=lf
+init-ram text eol=lf
+*.sh text eol=lf
+*.cjs text eol=lf
+*.html text eol=lf
+*.json text eol=lf

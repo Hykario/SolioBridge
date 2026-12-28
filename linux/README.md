@@ -1,0 +1,197 @@
+# SolioBridge for ARM64 Linux
+
+[Installation overview](../firmware/README.md) · [Storage and rollback](#write-or-restore-p6) · [Browser access](#browser-access-over-ethernet) · [Virtual lab](#zigbee2mqtt-gateway) · [Hardware reference](../docs/README.md)
+
+## Installing on Bridge-MT V1.1
+
+This procedure keeps SONOFF's authenticated Linux 6.1.111-rt42 kernel and device tree on p5. It replaces only the start of p6 with an ARM64 Alpine system. The [measured V1.1 layout and boot settings](../docs/usb-flash.md#firmware-readiness-check) apply to stock V1.1.0, SDK build 197, with a 480 MiB SD NAND. Stop if the version or layout differs. The p7 factory filesystem is the separate maintenance system.
+
+Use the [bidirectional 3.3 V UART connections](../docs/usb-flash.md#confirmed-u-boot-console-access), reliable USB-C power and a trusted wired network with DHCP. Leave the FLASH pads open. Keep the CH340 (USB ID `1A86:7523`) attached to the PC across reboots. Close other serial tools. See [release prerequisites](../firmware/README.md#requirements) for host setup. Commands below run from the project root. Replace `PORT` with your CH340 port and `<leased-ip>` with the current DHCP address.
+
+### Build and try the root in RAM
+
+For a first installation use the [bundled image](../firmware/README.md) on an unchanged SONOFF system. A bridge already running custom firmware needs the original backups and the [upgrade procedure](../docs/usb-flash.md#updating-p6-with-a-personalized-ethernet-build). Never take a new custom disk capture as a substitute for stock.
+
+1. Run `python linux/bridge_trial.py --published --port PORT` and power-cycle the bridge **only when prompted**. The launcher waits for the U-Boot banner, checks the saved boot command, changes the console and init for one boot, and runs the unchanged kernel authentication and boot sequence. It never saves the environment.
+2. The bridge receives the pinned public root on a temporary TCP listener. The launcher verifies SHA-256 over UART before mounting it from [zram](https://docs.kernel.org/admin-guide/blockdev/zram.html). The custom startup runs under chroot. Check `http://<leased-ip>:8082/health` for `bridge-mt-c405809beee0`, broker `Online` and gateway `Setup ready`. **Keep power connected for backup.**
+3. Run `python linux/bridge_backup.py --published --port PORT <leased-ip>`. Each of the two 503,316,480-byte reads uses a separate TLS session with a fresh key sent over UART. Wait for successful exit after `Partition map and both kernel CRCs passed.` Keep the entire private folder, including both raw images, the checksum manifest and the exact tested root in `release/`. Keep a second private copy on separate storage.
+4. To enable the dashboard and Zigbee2MQTT, continue with the [Ethernet build and RAM test](../docs/usb-flash.md#updating-p6-with-a-personalized-ethernet-build). Installing the basic root alone leaves both web apps on loopback.
+
+### Write or restore p6
+
+Start from [the installation table](../docs/usb-flash.md#test-install-and-verify). Use the archive covering the **latest attempted write** for `NEW`, even after interruption. Never mix boards. Keep the two original captures, `SHA256SUMS`, `release/`, `transport/` and `access/` together. The `PRIVATE` and `PERSISTENT` markers belong to the release. Preserve earlier archives separately.
+
+**Power-cycle only at the UART prompt. Keep power connected during transfers, writes and verification.** The tools boot the signed kernel with the factory p7 filesystem read-only. The main partitions must be unmounted. A dry run ends in recovery. A successful write verifies the entire disk before restarting.
+
+| Goal | Command from the repository root |
+| --- | --- |
+| Check both recovery payloads and preserved regions without writing | `python linux/bridge_flash.py --port PORT NEW --check-restore` |
+| Restore the original SONOFF system and factory data | `python linux/bridge_flash.py --port PORT NEW --restore` |
+| Create a private comparison image for a first install | `python linux/bridge_clone.py NEW/first.img NEW/second.img NEW/expected.raw --root NEW/release/root.squashfs` |
+
+For persistent releases the installer captures live p8 under `NEW/p8-*/data.img` before an upgrade or rollback and verifies it against the unmounted partition. Future upgrades preserve those exact bytes. A first persistent installation requires p8 to match the original stock capture.
+
+Radio builds include the Wi-Fi and Bluetooth drivers and firmware files in the p6 image. Recovery uses the archived release and original disk reads, so it works without fetching packages. Treat each p8 snapshot as sensitive. It can contain saved Wi-Fi credentials and Zigbee network keys. Disk recovery cannot restore the separate coordinator chip.
+
+**Stock rollback replaces the bridge's current settings.** The [recovery tool](bridge_data.py) compares live p8 with stock and rehearses the changed extents before any write. The [p8 writer](p8-write.sh) handles at most 16 MiB at a time and verifies the old data, staged block and readback. Once p8 matches the stock backup, the [p6 writer](p6-write.sh) verifies every byte outside the replaced p6 prefix, restores the prefix and verifies the complete factory disk. A stopped recovery can be checked again from p7. Preserve the earliest pre-restore snapshot, since later captures may represent a partial restore. Never flash the comparison image or override a failed guard.
+
+### Browser access over Ethernet
+
+Use a browser on the same subnet. Find the `bridge-mt-test` lease on your router or read the wired IPv4 address from the UART startup message. Enter that address in the browser. HTTP on port 80 redirects to HTTPS on port 443. **Check the self-signed certificate’s SHA-256 fingerprint against `NEW/access/fingerprint.txt` before entering any password.** Stop if it differs.
+
+| URL | Function |
+| --- | --- |
+| `https://<ip>/` | SolioBridge settings, panel controls, MQTT test, storage status and logs |
+| `https://<ip>:8080/` | Zigbee2MQTT frontend or onboarding |
+| `http://<ip>:8082/health` | Read-only Ethernet status. Never enter a password here. |
+
+#### First password
+
+On a fresh installation, after a factory reset or on a bridge without a saved administrator password, complete setup in one browser at one IP address. There is no default password. Creating the password leaves existing network and application settings in place.
+
+1. Select **Start setup**. The light flashes blue and the speaker asks you to approve the browser.
+2. Within **60 seconds**, tap the bridge button once. An approval tap lasts at least 40 ms and less than one second. Only approve a request you started. If the page says another browser is setting up the bridge, leave the button alone and wait for that request to expire.
+3. The light flashes green and the page advances automatically. Within **five minutes** of the tap, enter a password of **15–128 characters** twice and select **Save and sign in**. Restart setup if either deadline expires.
+
+The password works for both web apps. Each IP address has its own session, shared across both apps for up to 12 hours. Signing out, rebooting or changing that address or netmask ends the session. A RAM trial loses its password and settings on reboot.
+
+#### Storage and Zigbee2MQTT
+
+On the installed Ethernet build, [startup](bridge-storage.sh) checks the ext4 identity before mounting partition 8. The existing on-disk directory name is retained for upgrades. Only `/bridgemax/app` on p8 is exposed as `/data/app`. It holds the salted password hash, gateway and panel settings, native Zigbee2MQTT data and the Mosquitto database. Retained MQTT messages are checkpointed every 30 minutes and on orderly broker shutdown. A sudden power cut can lose recent changes. Browser sessions and logs are temporary. RAM trials never mount p8.
+
+On the first installed boot or after reset the [coordinator check](../docs/software.md#serial-compatibility) automatically configures Zigbee2MQTT for an eligible unused factory network on the built-in Ember adapter. Subsequent boots use the saved configuration. The dashboard should report **Running** and **Mosquitto Online**. Open Zigbee2MQTT from Overview. Joining stays closed until you choose **Permit join**. The broker listens on loopback only. Keep a separate Zigbee2MQTT backup before changing coordinator settings.
+
+A RAM trial intentionally shows **Setup ready** and Zigbee2MQTT onboarding because it cannot read the saved configuration. Leave that form untouched. If an installed system unexpectedly shows onboarding, check for `storage: p8` on the health page and review the gateway log before changing the network.
+
+The [web service](ethernet.cjs) binds each address separately and drops privileges to `nobody` before enabling HTTP and TLS handlers.
+
+#### Browser tests
+
+Complete password setup in the browser first. [The test](../tests/test_ethernet.py) checks the HTTP redirect, certificate pins and shared login. Enter the bridge password at the hidden prompt or add `--password-file PATH` for a private, single-line UTF-8 file outside Git. Use `--access NEW/access` for the device certificate. Add `--wifi` when testing a connected Wi-Fi address.
+
+| State | Test |
+| --- | --- |
+| Running with the built-in radio and local MQTT | `python tests/test_ethernet.py IP --access NEW/access --running` checks the panel, MQTT connection and live Zigbee2MQTT WebSocket, including the coordinator and closed pairing window. |
+| RAM trial or fresh onboarding | `python tests/test_ethernet.py IP --access NEW/access` leaves the native form untouched. |
+| Unpaired persistent onboarding only | Add `--before-reboot` to save a temporary dashboard topic and request a clean reboot. After startup, use `--after-reboot` to verify the topic and restore the default. |
+
+### Wi-Fi and Bluetooth
+
+Open **Network** in SolioBridge. Wi-Fi starts enabled and Bluetooth starts off. Changes take effect immediately. The installed build stores both switches and one Wi-Fi profile in root-only `/bridgemax/wireless.json` on p8. A dashboard export omits these settings. The file can contain a Wi-Fi key or SAE password. Protect p8 snapshots accordingly.
+
+1. Leave Ethernet connected during initial configuration. Choose a Wi-Fi network from the list, enter its password and select **Connect**. Use **Other network** for a hidden SSID. Open and personal WPA2 networks are supported. WPA3-only operation needs separate hardware verification. Enterprise Wi-Fi is unavailable.
+2. Read the Wi-Fi IPv4 address under **Network** or find the `soliobridge` DHCP client on your router. Both web apps use the same ports on Wi-Fi. Sign in at the Wi-Fi address before unplugging Ethernet.
+3. **Forget network** removes the Wi-Fi profile. Forgetting or switching to a different SSID restores Wi-Fi addressing to DHCP. Updating the password for the same SSID preserves its IPv4 settings. Turning Wi-Fi off preserves the profile and disables both the client and setup network. Reconnect Ethernet to re-enable it.
+
+**Without Ethernet** the bridge tries the saved network first. When Wi-Fi is enabled and no station address is available, the setup network becomes eligible after 35 seconds with a saved profile or 8 seconds without one. A wired link suppresses setup even if its DHCP server fails.
+
+Join the open `SolioBridge-Setup-XXXX` network, stay connected if the phone reports no Internet and open `https://192.168.4.1/`. **Check the SHA-256 fingerprint against `NEW/access/fingerprint.txt` before entering any password.** The certificate is the same on every interface and can warn about a different address. [Create the first password](#first-password) or sign in. This page only allows Wi-Fi scanning and connection. The setup network supplies local DHCP without a router or DNS service. It closes when Ethernet returns or Wi-Fi obtains an address. Rejoin your router network and sign in at the bridge’s new IP.
+
+If the fingerprint differs, stop before signing in. Check that the selected setup network is still connected and that the client has a `192.168.4.20` to `192.168.4.49` address. On a PC with multiple adapters, verify the route to `192.168.4.1` uses that Wi-Fi interface and check the fingerprint again.
+
+Enable **Bluetooth** and select **Scan for BLE devices** for a five-second scan. Results show signal strength and advertised names when available. They stay in memory and clear when Bluetooth is disabled. Pairing, advertising and BTHome decoding are outside the current controls.
+
+### IPv4 settings
+
+Ethernet and Wi-Fi default to DHCP. For router reservations, use the separate MAC addresses in `NEW/access/eth0` and `NEW/access/wlan0`. When both links are up, Ethernet takes priority for the default route and DNS. Unplugging Ethernet removes its routes and DNS until it reconnects.
+
+1. Open **Network** and expand **IPv4 settings** for a connected interface. Ethernet needs a cable link and Wi-Fi must be associated. Change one interface at a time.
+2. Select **Automatic (DHCP)** or **Static address**. For static, choose an unused host address outside the DHCP pool and the reserved `192.168.4.0/24` setup network. Use a prefix from 1 to 30 or a contiguous mask such as `255.255.255.0`. The optional gateway must be another host in the same subnet. Enter up to two IPv4 DNS servers separated by a comma or space.
+3. Select **Apply IPv4 settings**. Open the new address from the same subnet, verify the certificate and sign in again if prompted. For DHCP, check the router for the assigned address. Select **Keep these settings** within **90 seconds**. The target interface must have a working link and an assigned address.
+
+Without confirmation the previous profile returns automatically. A DHCP server may assign a different address. If a saved static address fails its conflict check on boot or reconnection, the bridge shows **Temporary DHCP**. Apply and confirm DHCP to remove the conflicting profile. Confirmed settings live in root-only `/bridgemax/ipv4.json` on p8 and are excluded from the dashboard export.
+
+### Light, button and speaker
+
+Under **System**, use **Test LED colors** to cycle red, green and blue, or **Play test tone** to check the speaker. Green normally means running, amber indicates startup or setup, and red calls for checking the gateway and broker. A tap sounds a beep if enabled. Hold for **two seconds** and release **before five seconds** to toggle the status light. Both preferences persist on p8. Setup and reset prompts use the light and speaker independently of those preferences.
+
+### Physical factory reset
+
+**Back up first.** The dashboard export covers only gateway settings. Keep a separate Zigbee2MQTT backup. Reset erases the bridge password, gateway and panel preferences, Wi-Fi credentials, Bluetooth and IPv4 settings, Zigbee2MQTT files and local MQTT data. It preserves the installed firmware, certificate, hardware addresses, original SONOFF files and the state of the Zigbee coordinator chip. Restoring SONOFF requires the [separate rollback procedure](#write-or-restore-p6).
+
+On a persistent installation, use the physical button even if you have forgotten the password. The dashboard only displays instructions. If the saved administrator or gateway configuration is malformed, the manager keeps the button available and blocks login and enrollment. Restore a verified backup or use the procedure below.
+
+1. Hold the button. At **five seconds** the light turns amber and the speaker asks you to keep holding. Release during this warning to cancel.
+2. At **ten seconds** the light flashes red and the speaker asks you to release. Release before **25 seconds** of total hold time. Continuing to hold for 25 seconds cancels the reset.
+3. As the red flashes slow down, wait at least **0.3 seconds**, then tap once for less than a second. Complete the tap within **15 seconds of releasing**. To cancel, let the timer expire without tapping.
+4. On confirmation, the light turns red and the speaker announces the reset. Keep power connected through the reboot. Find the new DHCP address or join the setup network, then [create a new password](#first-password).
+
+### Optional base rebuild from source
+
+The bundled firmware works without this step. To build a development base, use a regular Linux account with Python 3.12+, Node.js, npm, bsdtar, GNU cpio, squashfs-tools with XZ and network access. The stock kernel supplies the drivers. The PCUPID development kernel and its SDK are separate.
+
+```bash
+(cd linux && BSDTAR=bsdtar python3 -c 'from lab import build; build(z2m=True, portable=True)')
+bash linux/board-root.sh --stock-root
+(cd dev/work/linux/out/stock-root && sha256sum -c SHA256SUMS)
+```
+
+Omit `--published` from **both** the RAM trial and backup commands for this locally built base. The tools use `dev/work/linux/out/stock-root/root.squashfs`. The bundled release supplies the encrypted transfer helper for a different build. The first release predates the Ethernet changes, so a fresh source build will have a different hash. Optional QEMU coverage uses `python tests/test_hardware_lan.py --stock-root` with an XZ-capable root-test kernel.
+
+## Zigbee2MQTT gateway
+
+The QEMU lab uses a virtual disk and local ports. Its data and test controls are separate from physical firmware. Use Python 3.12+, Node.js 24, npm 10+, QEMU for AArch64 and bsdtar. Set `QEMU` and `BSDTAR` to the appropriate executable paths. Outputs and private SDK inputs stay under `dev/work/linux/`.
+
+| Task | Commands |
+| --- | --- |
+| Gateway | `python linux/lab.py --z2m` to build, `--reuse` to restart or `--rollback` to use the other slot. Open [dashboard](http://127.0.0.1:18081/) or [onboarding](http://127.0.0.1:18080/). |
+| Disposable gateway tests | Start `python linux/lab.py --reuse --fixture`, run `python tests/test_dashboard.py` and `python tests/test_gateway.py`. Relaunch and run `python tests/test_gateway.py --after-reboot`. |
+| Broker and serial | With the disposable fixture in TCP mode, run `node tests/test_recovery.cjs`, `python tests/test_load.py --seconds 120` and `python tests/test_broker_limit.py` separately. The serial loopback uses a pseudo-terminal. |
+| Installer and storage | `python -B -m unittest discover -s tests -p "test_bridge_*.py"` uses synthetic files. Shell tests need POSIX sh and GNU coreutils. |
+| Reset and identity | Run `python3 -B tests/test_factory_reset.py` and `python3 -B tests/test_network_identity.py` on Linux or WSL with OpenSSL. These use temporary directories and a fake console. |
+| Button, IPv4 and login | Run `node --test tests/test_panel.cjs tests/test_ipv4.cjs tests/test_radio.cjs tests/test_ethernet_proxy.cjs`. Then run `node tests/test_enrollment.cjs` separately. The two browser tests use the same local ports and require OpenSSL, Playwright and Chromium. |
+| Zigbee defaults | After building the lab dependencies, run `node --test tests/test_zigbee.cjs` to check the pinned onboarding logic and simulate Ember startup without a coordinator. |
+| HTTPS proxy | `node tests/test_ethernet_proxy.cjs` uses OpenSSL, installed app dependencies and a mock upstream on loopback. |
+| Diskless ARM64 | `python linux/ram.py` checks the native binding, local MQTT and onboarding. `python linux/lab.py --interactive` starts the minimal shell. |
+| Separate app bundle | See [standalone ARM64 app](standalone.md). |
+
+The dashboard bundles [Inter](https://github.com/rsms/inter) under the [SIL Open Font License](Inter-LICENSE.txt).
+
+## Bridge-MT V1.1 hardware profile
+
+These experiments use development kernels. Keep them off the live board. Use a case-sensitive Linux filesystem, an ARM64 cross compiler, binutils, flex, bison, bc, OpenSSL and ELF headers, dtc, U-Boot tools, xz-utils and squashfs-tools. The physical installation uses the original kernel and device tree.
+
+1. Prepare authorized `linux-stable` and `sstar_common` clones in `dev/work/linux/sdk/D3-source`. [The builder](pcupid-build.sh) pins revisions. Run `python linux/ram.py`, then `bash linux/pcupid-build.sh --board-drivers` and `python linux/ram.py --board-drivers --reuse`.
+2. Run `bash linux/board-root.sh`, `bash linux/pcupid-build.sh --root-test` and `python tests/test_board_root.py` for three virtual boots using a separate ext4 settings disk. Use `bash linux/pcupid-sd-check.sh ~/bridge-sd-check` with a dedicated copy of the configured driver tree for the SD experiment.
+3. For the hardware profile use an isolated copy of the patched DLC173 kernel and a private V1.1 device tree. Never pass a vendor update package to the p6 installer.
+
+```sh
+cp -a ~/bridge-dlc173/kernel ~/bridge-hw
+bash linux/hardware-build.sh ~/bridge-hw /path/to/reference.dtb
+bash linux/hardware-aic.sh ~/bridge-hw
+bash linux/board-root.sh --hardware
+cp -a ~/bridge-hw ~/bridge-hw-ram
+bash linux/hardware-ram.sh ~/bridge-hw-ram
+python3 linux/check_ram_tree.py --hardware --reference /path/to/reference.dtb
+python tests/test_hardware_lan.py
+python tests/test_hardware_lan.py --ram
+python tests/test_board_root.py --hardware
+```
+
+The AIC build is optional. Only test peripherals after verifying the driver, pin assignments and electrical limits. See the [roadmap](../docs/roadmap.md) and [board measurements](../docs/usb-flash.md#physical-board-compatibility).
+
+## DLC173 V2.3.3 offline board build
+
+Use the Linux 6.1.111 kernel tarball from the 2025-09-18 PCUPID SDK. Its SHA-256 is pinned in [dlc173-build.sh](dlc173-build.sh) to identify the reviewed source. Run as a non-root Linux user with the ARM64 cross compiler, device-tree-compiler, U-Boot tools, xz-utils and squashfs-tools. Use a fresh directory on a case-sensitive filesystem. First build the SD controller test above for its kernel configuration and the persistent root for its SquashFS.
+
+```sh
+bash linux/dlc173-build.sh /path/to/kernel-Pcupid_DLC173V2.3.3_2025_0918.tar.gz ~/bridge-dlc173
+python3 linux/dlc173-check.py
+```
+
+For an incremental rebuild use `bash linux/pcupid-sd-check.sh ~/bridge-dlc173/kernel`. The build translates the SGS configuration to SSTAR, disables voltage control and writable debug clock controls, and embeds the separate Bridge-MT device tree. The SDK's default board name in the config does not select the embedded tree in this procedure.
+
+With CPU frequency scaling disabled, the SDK clock driver still references `sstar_cpufreq_cpupll_round` from its optional library. The builder checks the source hash and removes the CPU rate-setting and rounding callbacks in the extracted copy. Clock rate reporting remains available.
+
+The [offline checker](dlc173-check.py) compares the kernel, embedded tree, current startup scripts and existing SquashFS against the build artifacts and the stock read limits. It writes `dev/work/linux/out/dlc173-unsigned/offline-review.json`. The root remains under `board-root`. Keep the test data volume and SDK partition template off the device. See the [board compatibility notes](../docs/usb-flash.md#physical-board-compatibility).
+
+### DLC173 diskless RAM test
+
+After building the DLC173 kernel and the checksummed PCUPID driver profile with its RAM archive, use a fresh Linux scratch directory for the copy. Run the Python test on the QEMU host.
+
+```sh
+bash linux/dlc173-ram.sh ~/bridge-dlc173/kernel ~/bridge-dlc173-ram
+python linux/ram.py --dlc173
+```
+
+The 57,182,720-byte ARM64 Image includes the gzip initramfs. QEMU supplies its own device tree, four virtual Cortex-A35 CPUs and 507 MiB RAM. It skips `sstar_init_late` because the virtual machine lacks the physical power registers. No external initrd, disk or NIC is attached. Linux 6.1.111-rt42 started Node, completed a loopback MQTT round trip and served the Zigbee2MQTT onboarding form before shutting down. This test excludes the dashboard, actual radio and physical boot path. The raw Image exceeds the stock 10 MiB read window and must stay out of p5.

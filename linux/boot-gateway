@@ -1,0 +1,47 @@
+#!/bin/sh
+set -eu
+cd /opt
+if ! grep -qw 'lab.builtin=1' /proc/cmdline; then
+    for m in virtio_mmio failover net_failover virtio_net af_packet virtio_blk crc16 mbcache jbd2 ext4; do
+        insmod "$m.ko"
+    done
+fi
+mkdir -p /data
+if grep -qw 'lab.newdisk=1' /proc/cmdline; then
+    # The launcher only supplies this flag for a newly created blank file.
+    mke2fs -q -t ext4 -m 0 /dev/vda
+fi
+mount -t ext4 -o nodev,nosuid,noexec,noatime /dev/vda /data
+mkdir -p /data/app/z2m
+chown nobody /data/app /data/app/z2m
+chmod 700 /data/app
+ip link set lo up
+ip link set eth0 up
+# QEMU forwards management to .15 even when the primary static address changes.
+mode=dhcp
+addr=10.0.2.15
+dns=10.0.2.3
+if [ -f /data/app/network ]; then
+    read -r mode addr dns < /data/app/network || mode=dhcp
+fi
+if [ "$mode" = static ] && echo "$addr" | grep -Eq '^10\.0\.2\.(15|[2-9][0-9]|1[0-9][0-9]|2[0-4][0-9]|25[0-4])$'; then
+    ip addr add "$addr/24" dev eth0
+    [ "$addr" = 10.0.2.15 ] || ip addr add 10.0.2.15/24 dev eth0
+    ip route add default via 10.0.2.2
+    echo "nameserver $dns" >/etc/resolv.conf
+    echo static >/run/netmode
+elif udhcpc -i eth0 -n -t 3 -T 2; then
+    echo dhcp >/run/netmode
+else
+    ip addr add 10.0.2.15/24 dev eth0
+    ip route add default via 10.0.2.2
+    echo nameserver 10.0.2.3 >/etc/resolv.conf
+    echo fallback >/run/netmode
+fi
+ip addr show eth0
+if grep -qw lab.fixture=1 /proc/cmdline; then
+    socat PTY,link=/tmp/test-radio,raw,echo=0,user=nobody EXEC:/bin/cat &
+fi
+su -s /bin/sh nobody -c 'cd /opt && umask 077 && export HOME=/data/app ZIGBEE2MQTT_DATA=/data/app/z2m && exec node manager.cjs' || true
+sync
+umount /data

@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in · SolioBridge</title>
+  <style>
+    *{box-sizing:border-box}
+    body{margin:0;min-height:100vh;min-height:100dvh;display:grid;place-items:center;background:#f6f8fc;color:#181c24;font:15px/1.5 system-ui,sans-serif}
+    main{padding:36px 34px 32px;width:min(420px,94vw);background:white;border:1px solid #dae1eb;border-radius:16px;box-shadow:0 12px 40px #18284a0a}
+    header{display:flex;align-items:center;gap:10px;font-size:20px;font-weight:650;letter-spacing:-.04em}
+    svg{width:34px}
+    h1{font-size:23px;letter-spacing:-.035em;margin:28px 0 6px}
+    p{margin:0 0 24px;color:#596379}
+    label{font-size:14px;font-weight:550}
+    button,input{display:block;width:100%;font-size:16px;border:1px solid #b9c3d6;border-radius:8px;padding:11px 12px;margin:6px 0 16px}
+    input:focus-visible,button:focus-visible{outline:3px solid #8eafff;outline-offset:2px}
+    button{color:white;background:#295adc;border-color:#2454d0;cursor:pointer;margin-bottom:0;font-weight:600}
+    button:hover{background:#1b49c3}
+    [role=alert]{color:#a1272e;font-size:14px;margin:0 0 10px}
+    [role=alert]:empty{display:none}
+    .cancel{background:white;color:#295adc;border-color:#cdd7eb;margin-top:12px}
+    .cancel:hover{background:#f1f5ff}
+    .step{margin:24px 0 -18px;font-size:13px;font-weight:600;color:#295adc}
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" aria-hidden="true">
+        <defs><clipPath id="solio"><rect width="100" height="100" rx="16"/></clipPath></defs>
+        <g clip-path="url(#solio)">
+          <path fill="#009FF4" d="M0 0H100V100H0Z"/>
+          <path fill="#FFCD00" d="M72 8H84L92.5 16.5V28.5L84 37H72L63.5 28.5V16.5Z"/>
+          <g fill="#071C45">
+            <path d="M77 18 74.4 15.6 75.1 15 77.3 17.5H78.7L80.9 15 81.6 15.6 79 18 80.2 19V20.8L79 22H77L75.8 20.8V19Z"/>
+            <path d="M76.5 22 72 19.8H71L68 21.3 71 24.4H72.2ZM79.5 22 84 19.8H85L88 21.3 85 24.4H83.8Z"/>
+            <path d="M76 23H80L81.1 24.5H74.9ZM74.4 25.9H81.6L81.3 27.4H74.7ZM75.5 28.8H80.5L78 31.4Z"/>
+          </g>
+          <path fill="none" stroke="#FFF" stroke-width="2.5" d="M-7 69 35 17 85 66 M4 69 35 26 70 63"/>
+          <path fill="#061A41" d="M13 95 31.3 11H40.6L59 96H48.4L36 23 23 95Z"/>
+          <path fill="white" d="M-2 69Q51 53 102 68V73Q50 56 -2 73Z"/>
+          <path fill="#061A41" d="M-2 71.4Q51 55.8 102 70.4V78.5Q50 62 -2 79Z"/>
+          <path fill="#009FF4" d="M6 92C27 71 41 96 62 89 74 85 82 80 94 88V100H6Z"/>
+          <path fill="white" d="M6 92C27 71 41 96 62 89 74 85 82 80 94 88 78 81 67 98 47 94 31 91 22 83 6 92Z"/>
+        </g>
+      </svg>SolioBridge
+    </header>
+    <!-- owner:start -->
+    <h1>Sign in to {{service}}</h1>
+    <p>Use your bridge password to access the dashboard and Zigbee2MQTT.</p>
+    <form method="post" action="/bridge-login">
+      <input type="hidden" name="username" value="SolioBridge" autocomplete="username">
+      <label for="password">Bridge password</label>
+      <input type="password" id="password" name="password" autocomplete="current-password" maxlength="128" required autofocus>
+      <p role="alert">{{message}}</p>
+      <button type="submit">Sign in</button>
+    </form>
+    <!-- owner:end -->
+  </main>
+</body>
+</html>

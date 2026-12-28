@@ -1,0 +1,33 @@
+/* Offline candidate for soldered four-bit SD NAND. No power GPIO assigned. */
+#include "drivers/sgs_common/include/pcupid/drv_puse.h"
+#include "drivers/sgs_common/include/pcupid/padmux.h"
+/ {
+    model = "Bridge MT SD probe candidate (unverified)";
+    chosen {
+        bootargs = "console=ttyS0,115200n8 root=/dev/mmcblk0p6 rootwait rootfstype=squashfs ro init=/linuxrc LX_MEM=0x1000000000,0x1FB00000 cma=2M";
+    };
+    aliases { mmc0 = &sgs_sdmmc0; };
+    soc {
+        padmux {
+            compatible = "sgs,padmux";
+            schematic =
+                <PAD_GPIOE_00 PINMUX_FOR_SD_BOOT_MODE_1 MDRV_PUSE_EMMC_D1>,
+                <PAD_GPIOE_01 PINMUX_FOR_SD_BOOT_MODE_1 MDRV_PUSE_EMMC_D0>,
+                <PAD_GPIOE_02 PINMUX_FOR_SD_BOOT_MODE_1 MDRV_PUSE_EMMC_CLK>,
+                <PAD_GPIOE_03 PINMUX_FOR_SD_BOOT_MODE_1 MDRV_PUSE_EMMC_CMD>,
+                <PAD_GPIOE_04 PINMUX_FOR_SD_BOOT_MODE_1 MDRV_PUSE_EMMC_D3>,
+                <PAD_GPIOE_05 PINMUX_FOR_SD_BOOT_MODE_1 MDRV_PUSE_EMMC_D2>;
+        };
+    };
+};
+&sgs_sdmmc0 {
+    status = "okay";
+    non-removable;
+    cap-sd-highspeed;
+    no-mmc;
+    no-sdio;
+    no-1-8-v;
+    fake-cdz = /bits/ 8 <1>;
+    /delete-property/ cdz-pad;
+    /delete-property/ pwr-pad;
+};

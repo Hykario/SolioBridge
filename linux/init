@@ -1,0 +1,32 @@
+#!/bin/sh
+set -eu
+export PATH=/sbin:/bin:/usr/sbin:/usr/bin
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev
+exec </dev/console >/dev/console 2>&1
+mkdir -p /dev/pts /run /tmp
+mount -t devpts devpts /dev/pts
+mount -t tmpfs -o size=32m,mode=1777 tmpfs /tmp
+hostname bridge-lab
+echo "Bridge-MT Linux lab | ARM64 | QEMU virt"
+arch=$(uname -m)
+n=$(grep -c '^processor' /proc/cpuinfo)
+mem=$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)
+echo "Alpine $(cat /etc/alpine-release) | $(uname -r) | $arch | $n CPUs | $mem KiB usable"
+cat /proc/cpuinfo | head -10
+echo "bridge-ram-test" >/tmp/probe
+if [ "$arch" = aarch64 ] && [ "$n" = 4 ] && [ "$mem" -gt 393216 ] && [ "$(cat /tmp/probe)" = bridge-ram-test ]; then
+    echo "BRIDGE_LAB_TEST_PASS"
+else
+    echo "BRIDGE_LAB_TEST_FAIL"
+fi
+if grep -q lab.z2m=1 /proc/cmdline; then
+    /opt/boot-gateway || echo GATEWAY_FAILED
+fi
+case " $(cat /proc/cmdline) " in
+  *" lab.interactive=1 "*)
+    echo "Volatile console. Type exit to shut down."
+    setsid /bin/sh -c 'exec /bin/sh -i </dev/ttyAMA0 >/dev/ttyAMA0 2>&1' || true ;;
+esac
+poweroff -f

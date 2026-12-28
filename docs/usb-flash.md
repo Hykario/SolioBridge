@@ -1,0 +1,191 @@
+# SolioBridge installation and hardware tests on Bridge-MT V1.1
+
+[Desktop installer](../firmware/README.md#desktop-installer) · [Ethernet upgrade](#updating-p6-with-a-personalized-ethernet-build) · [Restore SONOFF](../firmware/README.md#restore-sonoff) · [UART wiring](#confirmed-u-boot-console-access) · [Partition map](#live-storage-inspection)
+
+## Firmware readiness check
+
+The physical Bridge-MT V1.1 running SONOFF V1.1.0, SDK 197, booted the custom XZ SquashFS from the start of p6. The installer uses UART and wired Ethernet. **Leave the FLASH jumper open.** Preserve IPL, IPL_CUST, TF-A, OP-TEE, U-Boot, the signed kernel on p5 and the factory filesystem on p7. Recovery depends on them.
+
+### Physical tests on stock V1.1.0, SDK build 197
+
+These observations apply to the tested builds and board revision. Recheck a new build in RAM before installing it.
+
+| Check | Observed result |
+| --- | --- |
+| Maintenance and recovery | The signed kernel mounted p6 (179:6) or p7 (179:7) read-only with `/bin/sh` as PID 1. Ethernet worked with p6 and p8 unmounted. |
+| RAM trial | UART verified SHA-256 on the received file and zram. The public 42,291,200-byte image reached setup. The private image passed the browser checks with temporary data. An isolated rebuild with the same access files matched byte for byte. |
+| Browser entry | Chromium followed the HTTP 308 redirect to the wired IP on HTTPS 443. The dashboard and Zigbee2MQTT on 8080 shared one login. Port 80 refused a login POST. In the RAM trial the web process reported UID and GID 65534 with no effective capabilities. |
+| Installation | The personalized image occupied 12,196 blocks of 4,096 bytes from LBA 60,559 (49,954,816 bytes). The 503,316,480-byte readback matched the expected disk SHA-256 including the unchanged live p8 snapshot before startup. |
+| Installed services | U-Boot authenticated Linux 6.1.111-rt42. Chromium verified sign-in, all five dashboard tabs, local MQTT, Zigbee2MQTT 2.14.4 Home and Devices navigation, and sign-out. Both services rejected anonymous data requests. |
+| Persistent storage | The installed build reported `storage: p8`. The dashboard export matched the pre-upgrade settings. A physical tap approved one browser for first-password setup. Both web apps shared the login. |
+| Data verification | After an orderly shutdown the verified p8 snapshot passed `e2fsck -fn` on a private copy. It contained the gateway settings, native Zigbee2MQTT YAML, coordinator backup and Mosquitto database. The native and factory backups agreed on the coordinator, channel, network IDs and network key. The saved WPA2 profile was owned by root with mode `0600` and contained a derived key. |
+| Radio | The [MG24](software.md#serial-compatibility) reported EZSP 14 and EmberZNet 8.0.2 build 397. Zigbee2MQTT resumed the matching factory network without onboarding. The browser received live WebSocket state, coordinator and device information with joining closed. A separate offline test used copies of this unit’s factory records in a fresh directory. Zigbee2MQTT accepted the generated settings without onboarding. |
+| Zigbee smart button | The operator confirmed that the paired button worked. With operation mode set to `event`, Zigbee2MQTT showed a `single` action on press, 100% battery and a link quality reading of 180 LQI. |
+| Wi-Fi and Bluetooth | The [AIC8800D80 trial](software.md#wi-fi-and-bluetooth) verified setup DHCP and HTTPS access. Chromium at 390 pixels verified automatic Wi-Fi scanning and submitted a temporary profile. Setup rejected backup and radio power requests. The installed Network page switched Wi-Fi off and back on, found five networks and returned nine BLE devices after enabling Bluetooth. |
+| IPv4 | In RAM, leaving an Ethernet trial unconfirmed restored DHCP after 90 seconds. On the installed build, mobile Chromium applied and confirmed static IPv4 independently on each interface using its existing lease address, then restored and confirmed DHCP on both. Simulated tests cover conflicting addresses and a boot with both profiles static. |
+| Reconnection | Both MACs matched the private archive before and after an orderly restart. The password, DHCP leases, Wi-Fi profile, Bluetooth setting and standalone Zigbee2MQTT state survived. During post-boot checks one login returned a wait page and one Wi-Fi navigation failed. Three subsequent Wi-Fi browser runs passed, as did 24 fresh HTTP redirects and certificate-pinned sign-in page loads on each interface. The transient failures remain unexplained. |
+| Panel | [Physical button, RGB and speaker trials](software.md#peripheral-support-on-the-stock-kernel) passed. The installed gateway logged a tap and a three-second hold. The hold turned off the light and the System page restored green. Browser controls cycled colors and played a tone. Chromium checked layouts at 380 and 1,280 pixels. |
+
+The [UART launcher](../linux/bridge_trial.py) changes the console and init for one boot. Recovery selects p7. Leave the saved U-Boot environment intact.
+
+The [rollback rehearsal](../linux/README.md#write-or-restore-p6) passed on the physical bridge both before installation and after p8 changed. It verified all four changed extents without writing. After returning from p7, the original MQTT topic and both browser interfaces passed a second check. Physical stock restoration, sudden power loss and formation of a new Zigbee network remain untested.
+
+### Updating p6 with a personalized Ethernet build
+
+Start with the [original stock backup](../linux/README.md#build-and-try-the-root-in-ram) for this same physical bridge. Keep that archive and all installed releases intact. On the [Linux build host](../firmware/README.md#requirements), substitute the actual values for these placeholders in commands run from the project root.
+
+| Placeholder | Value |
+| --- | --- |
+| `STOCK` | Original backup folder with two matching stock disk captures and their checksum file. |
+| `NEW` | A new folder such as `dev/local-backups/ethernet-01`. The script creates it and refuses to overwrite an existing folder. |
+| `IP` | Intended private IPv4 address for the browser certificate. Reserve it on the router for the Ethernet MAC in `NEW/access/eth0`. The temporary recovery lease can differ. |
+| `PORT` | Serial adapter on the UART host. Check the port assigned to the CH340 before connecting. |
+| `CURRENT` | Archive of the installed personalized release with its matching `access/` directory. |
+
+For a **first installation**, run `python linux/bridge_macs.py --port PORT STOCK` after both stock reads have passed, before running `prepare.sh`. Power-cycle when prompted. The [reader](../linux/bridge_macs.py) boots p7 read-only, verifies the data volume, mounts p8 read-only without journal replay and runs the vendor address reader with its companion service. The command leaves p8 unmounted. Keep `STOCK/factory-macs.json` in the same private archive. It is bound to the verified stock digest.
+
+Run `bash firmware/prepare.sh STOCK NEW IP`. For the same board at the same address, `bash firmware/prepare.sh STOCK NEW IP CURRENT` reuses the current access files. The [preparation script](../firmware/prepare.sh) verifies both stock reads, copies them to the new archive and checks the published bootstrap against its pinned SHA-256. It extracts the base, installs the gateway, dashboard and HTTPS code from this checkout, then repacks the XZ filesystem with [board-root.sh](../linux/board-root.sh). It checks the partition map, kernel CRCs and release before exiting. It never opens a serial port.
+
+The [radio packer](../linux/radio-pack.py) adds the stock `aic_load_fw`, `aic8800_fdrv` and `aic_btusb` modules for Linux `6.1.111-rt42` and 15 files from `/lib/firmware/aic8800D80/`. It extracts only the [listed radio files](../linux/radio-pack.json) from p6 in `NEW/first.img` and checks each digest. Use the same board's original V1.1.0 capture. Keep development kernel modules out of this build. The [Alpine packages](../firmware/README.md#requirements) supply only `hostapd`, `hostapd_cli` and `dnsmasq`.
+
+[Provisioning](../linux/ethernet_access.py) creates a self-signed certificate valid for 365 days and uses the board’s factory Ethernet and Wi-Fi addresses. For upgrades pass `CURRENT` to preserve the installed addresses and HTTPS identity. Use `NEW/access/eth0` and `NEW/access/wlan0` for separate DHCP reservations. The private key, certificate, MAC addresses and fingerprint of the original p8 filesystem UUID go into `NEW/release/root.squashfs`. The administrator chooses a password on the bridge. The image contains no default password or password verifier.
+
+**Keep the whole archive private, including `release/PRIVATE`, `release/PERSISTENT` and `transport/`.** The [transfer code](../linux/bridge_trial.py) allows only the pinned public base over a plain TCP connection. The host verifies the received image over UART. That image supplies the TLS helper for transferring the personalized filesystem and the original p6 bytes. Do not copy a personalized image into the public firmware folder.
+
+#### Test, install and verify
+
+1. On the UART host run `python linux/bridge_trial.py --port PORT --ethernet NEW`. Power-cycle only when prompted. The launcher boots the signed kernel with p7 read-only, loads the personalized root into RAM and starts it under chroot. This test leaves p8 unmounted. The provisioned MAC can change the lease after startup. Check `/health` on port 8082. Use the current eth0 address reported by the trial.
+2. Verify the certificate and [create a temporary password](../linux/README.md#first-password). From the same subnet, run `python tests/test_ethernet.py IP --access NEW/access` using the actual lease. The browser test checks the HTTP redirect, HTTPS certificates, dashboard login, local MQTT, Zigbee2MQTT setup and sign-out. It leaves onboarding untouched. Wait for a pass before installing. The trial password disappears when the bridge restarts.
+3. Rehearse the rollback with `python linux/bridge_flash.py --port PORT NEW --check-restore`. Rehearse the install and then run the write command from the matching row below. Each invocation requires its own power cycle **at the prompt**. Keep power connected during verification and writing.
+
+| Current disk | Read-only install check | Write after checks pass |
+| --- | --- | --- |
+| Unchanged stock | `python linux/bridge_flash.py --port PORT NEW` | `python linux/bridge_flash.py --port PORT NEW --install` |
+| Known custom release | `python linux/bridge_flash.py --port PORT NEW --previous CURRENT` | `python linux/bridge_flash.py --port PORT NEW --previous CURRENT --install` |
+
+The physical test installed the basic root first, then upgraded it using the previous release as the starting state. The direct stock-to-Ethernet path uses the same disk checks and was exercised offline. The installer checks the complete current disk, writes only the new p6 prefix, verifies the entire disk against the expected result and reboots. Confirm `storage` is `p8` in the health response. For the built-in coordinator with local MQTT and `gateway` reporting `Running`, run `python tests/test_ethernet.py IP --access NEW/access --running`. For onboarding omit `--running`. See [browser access](../linux/README.md#browser-access-over-ethernet) for the URLs and certificate check.
+
+**To return to stock**, use [Restore SONOFF](../firmware/README.md#restore-sonoff) with the latest attempted personalized release archive or follow the [recovery CLI procedure](../linux/README.md#write-or-restore-p6). Restoring stock also replaces the current contents of p8. Keep the saved p8 snapshot private.
+
+If a proposed release is shorter than the installed one, the installer refuses the upgrade. This protects the rollback range. Use the current archive to restore stock first. Stock startup can change the data partition. If the disk no longer matches, preserve the original archive, repeat the stock backup procedure for the changed disk and prepare a fresh release before trying another install. Never override a disk hash failure.
+
+## Confirmed U-Boot console access
+
+Use the [shield-side pad map](README.md#ch340-listening-test). Verify 3.3 V logic compatibility in both directions. Connect GND to GND, TX1 to CH340 RXD and RX1 to CH340 TXD. Leave adapter supply pins disconnected and power the board over USB-C.
+
+At 115200 baud, 8N1 with no flow control, the launcher sends one Space as soon as `In:    serial` appears. This interrupted the zero-second countdown on U-Boot 2021.10, SDK 197, and produced the `SigmaStar #` prompt. Ethernet became available under Linux. Let the launcher handle the console during installation.
+
+### Secure Boot status
+
+On V1.1, SDK 197, the UART log pairs each early `IMG_LOAD` filename and size with an `IMG_VERIFY` number and an authentication result. All four loads matched the corresponding p1 files in both stock captures. The numbers identify boot images, not partitions.
+
+| Boot stage reporting success | Image number | File on p1 | Bytes |
+| --- | ---: | --- | ---: |
+| IPL | 1 | `IPL_CUST` | 24,704 |
+| IPL_CUST | 2 | `TF_A` | 49,790 |
+| IPL_CUST | 5 | `OPTEE` | 380,320 |
+| IPL_CUST | 4 | `UBOOT` | 338,252 |
+
+The [PCUPID boot guide](https://doc.comake.online/Pcupid_DLC173V2.3.3_disp_sigdoc_en/platform/BSP/partitionfile_en.html) describes Boot ROM validating IPL. This unit logged `OTP AUTH` during the later IPL_CUST check. That message alone does not establish how the ROM checked IPL or how the fuses are configured.
+
+`printenv bootcmd bootcmdbp` showed that the saved command reads 0x5000 sectors (10 MiB) from p5 to `0x23000000`, calls `sigauth 23000000 0x21000000`, then `bootm 0x23000000`. The alternate `bootcmdbp` was undefined. On both normal and recovery boots, U-Boot reported successful RSA-2048 authentication of a 3,854,820-byte image before the separate checksum check. This size matches the inner kernel header and compressed payload, including the embedded Linux device tree. Acceptance of an unsigned kernel remains untested.
+
+## Live storage inspection
+
+U-Boot identified MSC 0 as LYXSD SD NAND on a four-bit, 48 MHz bus. Linux reported 983,040 sectors of 512 bytes each (480 MiB). Both disk captures confirmed these DOS partition entries.
+
+| Partition | Start sector | Sector count | Type (hex) | Observed use |
+| --- | ---: | ---: | --- | --- |
+| 1 | 8649 | 8649 | 06 | FAT16 with `IPL`, `IPL_CUST`, `UBOOT`, `OPTEE` and `TF_A` |
+| 2 | 17298 | 961 | 83 | All 492,032 bytes were `0xff` in both stock reads. Purpose unknown. Preserve. |
+| 3 | 18259 | 21142 | 83 | Stock `/misc`. FirmwareFS metadata includes audio and boot logo settings. |
+| 4 | 39401 | 942741 | 05 | Extended partition containing the logical partition chain for p5–p8 |
+| 5 | 39417 | 21126 | 83 | Signed kernel and device tree |
+| 6 | 60559 | 262337 | 83 | Normal root, read-only SquashFS |
+| 7 | 322912 | 49956 | 83 | Factory root, read-only SquashFS |
+| 8 | 372884 | 609274 | 83 | ext4, stock `/data` and SolioBridge data in `/bridgemax/app` |
+
+**Preserve the extended partition chain.** The last sector of p8 is 982,157, which is 16 sectors beyond the last sector described by p4. Both are within the disk. Do not let a partition editor resize or repair this layout.
+
+- **Before p1**, sector 632 contains U-Boot environment strings including `bootcmd` and `bootargs`. Keep the entire disk capture. Partition files alone omit this region.
+- **p1** contains separate U-Boot and OP-TEE device trees. Offline decompilation found a four-bit, 48 MHz MMC0 configuration in U-Boot. Its power and card-detect pads are both `0xffff`, while Linux specifies PAD16 and PAD15. Do not copy the Linux power settings into a replacement loader without board measurements.
+- **p5** contains two nested legacy images. Both header and payload CRCs passed. The outer payload spans 3,855,108 bytes. The ARM64 header at byte 64 reports 3,854,756 payload bytes, with load and entry addresses of `0x20200000`. XZ data begins at byte 128. Preserve the 288-byte trailer beginning with `SSTARSBT`. Its complete format is unverified.
+- **Stock p6** uses SquashFS 4.0 with XZ, 128 KiB blocks, 6,180 inodes and 81,089,774 bytes used. The default boot arguments select `init=/linuxrc` and `console=null`. **p7** reports 13,807,740 bytes used. Keep these read-only boot filesystems separate from application data.
+
+### Partition 8
+
+On this board p8 is **311,948,288 bytes**. The kernel reports device `259:0` for p8 and `179:6` for p6. The original ext4 filesystem has 304,636 blocks of 1,024 bytes with 191,960 free before provisioning. Journal replay and a read-only filesystem check passed on a disposable offline copy. A read-only inspection on the board must use `ro,noload` to avoid [journal replay](https://docs.kernel.org/6.1/admin-guide/ext4.html).
+
+The [startup script](../linux/bridge-storage.sh) checks the board geometry and the volume identity recorded at build time. It keeps the original files under a root-only mount and exposes only the application subdirectory with `nodev,nosuid,noexec,noatime`. It never formats or resizes the volume. A normal p6 boot requires the expected volume. On a mount failure, use the p7 recovery console and check the archive, partition map and filesystem on a private copy.
+
+### Backup and offline clone
+
+Two independent [logical disk reads](../linux/bridge_backup.py) matched byte for byte at 503,316,480 bytes each. The [offline clone builder](../linux/bridge_clone.py) verified the partition map, p5 images and stock p6 superblock. It placed the new root at byte 31,006,208 in a separate file and checked that every byte outside the payload stayed unchanged.
+
+An offline rollback test used the captured p8 from the reboot test. Applying the four changed extents from the original backup and then restoring the original p6 prefix reproduced the complete factory SHA-256. Keep both backups, the data snapshots and the clone private. See [backup coverage](software.md#what-is-backed-up).
+
+## Physical board compatibility
+
+The physical tests used the installed kernel and device tree. The [development kernel](../linux/README.md#bridge-mt-v11-hardware-profile) is unsigned and has only been checked off the board.
+
+### Stock device tree comparison
+
+The inner p5 kernel payload decompressed to 12,306,944 bytes. Its 103,519-byte device tree starts at byte 11,919,760. This is the packaged tree before U-Boot changes. Keep the extracted tree private. After building the diskless test, use `python3 linux/check_ram_tree.py --reference /path/to/reference.dtb` with device-tree-compiler.
+
+| Area | Verified configuration |
+| --- | --- |
+| Memory | Boot reports `LX_MEM=0x1000000000,0x1FB00000` (507 MiB) and protects the top 5 MiB. The draft keeps the stock 2 MiB reservation at `0x1006800000` and an additional SDK 256 KiB TF-A reservation at `0x1006400000`. Ignore the packaged 1 GiB and `/dev/mtdblock0` defaults. |
+| CPU and timers | The RAM draft matches the stock Cortex-A35 cores, PSCI, 6 MHz timer, 24 MHz oscillator and serial0 registers, interrupts and mux. |
+| UART8 | The stock tree enables DMA and digital mux 10, with GPIOB_00/01 set to UART8 mode 2. The [coordinator answered on ttyS8](software.md#serial-compatibility). The PCB test pads remain unmapped. |
+
+## SD controller and packaging review
+
+The stock tree maps SDMMC0 to GPIOE_00 through GPIOE_05 (D1, D0, CLK, CMD, D3, D2) with fixed card presence. It assigns EMMC_RST to GPIOE_06 (PAD15) and EMMC_PWR to GPIOE_07 (PAD16). The boot log shows PAD16 switching to `SD_BOOT_MODE_1`. Power and reset polarity remain unverified. The [development tree](../linux/pcupid-storage.dtsi) assumes powered storage and leaves power control unassigned.
+
+### PCUPID SDK review
+
+DLC173 V2.3.3 (2025-09-18) ships Comake Pi D1 eMMC configurations. Its `sdmmc.ext4fs.tfa.partition.config` assumes 4 GiB, kernel on p2, writable root on p3 and customer data on p6. **Never apply that layout or a full factory upgrade to this board.**
+
+The [offline build](../linux/README.md#dlc173-v233-offline-board-build) produced a 3,185,108-byte unsigned Linux 6.1.111-rt42 image with a 43,390-byte embedded tree. The decompressed image matched the SDK helpers' output. The 42,569,728-byte development SquashFS passed three boots with a separate QEMU kernel. These tests cover packaging and virtual startup only.
+
+### Replacing the kernel on p5
+
+The [hardware profile](../linux/README.md#bridge-mt-v11-hardware-profile) produced a separate 3,969,156-byte unsigned image with a 52,598-byte device tree. Rebuilding the tree from this board's p5 DTB reproduced it byte for byte. The image fits the 10 MiB read window, but uses one legacy header and has no verified [boot authorization](#secure-boot-status). Normal p6 startup and p7 recovery both load Linux from p5.
+
+Before any p5 write on a spare bridge, verify all three requirements.
+
+1. Demonstrate a recovery method that can restore the original p5 without booting it. The current [p7 procedure](../linux/README.md#write-or-restore-p6) restores p6 and p8 only. A complete backup alone cannot start that procedure.
+2. Obtain a board-supported way to authenticate and boot a development kernel. Start in RAM with storage disabled. Verify the console, memory reservations and Ethernet before testing read-only storage access.
+3. Check maintenance and hardware support. The tested development configuration lacks zram for [RAM trials](../linux/bridge_trial.py) and TEE support for the [factory address reader](../linux/bridge_macs.py). The [development tree](../linux/hardware_tree.py) also drops the stock `/firmware/optee` node. An isolated Kconfig check accepted `BLK_DEV`, `ZRAM`, `TEE` and `OPTEE` as built-ins. Physical tests of those changes, both roots and the radio modules remain outstanding.
+
+Keep the [board-specific DDR initialization](https://doc.comake.online/Pcupid_DLC173V2.3.3_disp_sigdoc_en/platform/BSP/partitionfile_en.html) on p1. Changing p1 would additionally require a verified [independent loader](#usb-ram-boot-compatibility) for this DDR3 board.
+
+### USB RAM boot compatibility
+
+The tested IPL `cfffe2e` reported `BGA2 COMPAT DDR3 1866` and 512 MB, consistent with the [RAM marking](software.md#hardware-budget). All four BGA2 USB loaders in DLC173 V2.3.3 report DDR4 startup strings. The [PCUPID factory procedure](https://doc.comake.online/Pcupid_DLC173V2.3.3_disp_sigdoc_zh/customer/DispCam/EnvironmentSetup/burn_zh.html) requires compatible boot components. No matching Bridge-MT loader or blank-media recovery package has been verified.
+
+## Confirmed USB-C update mode
+
+On SDK 197, `ufu 0` with a USB-C data cable exposed **GCREADER UBOOT USB Device** (`1B20:0301`) on Windows. The console enabled 512-byte bulk IN and OUT endpoints. Only enumeration was tested.
+
+**Never initialize, format or copy files to this 512-byte device.** In the SDK's `boot/cmd/sstar/ufu/f_firmware_update.c`, SCSI READ(10) returns 512 zero bytes and the capacity handler reports zeros. This interface cannot supply a disk backup. U-Boot did not list mass-storage export (`ums`).
+
+See the [DP, DM, VBUS and GND pads](hardware/usb-pads.png) and the [shield-side markings](README.md#other-shield-side-markings).
+
+## FLASH pad measurements
+
+On the [component side](README.md#component-side), locate the empty switch footprint below SDO. Orient the FLSD chip to the left and FLASH lettering to the right. The measurements below call the upper-right silver pad A and the lower-left pad B.
+
+On the [shield side](README.md#shield-side), orient the Ethernet socket to the left above the blue capacitor. The leftmost gold pad in the 3V3, 1V8 and CPU row is 3V3. The single FLASH pad below that row connects to B.
+
+| Probe points | Resistance |
+| --- | ---: |
+| A (upper right) to GND | 0 Ω |
+| B (lower left, nearest FLSD) to GND | 300 kΩ |
+| A to B | 282 kΩ |
+| B to SCK | ~300 kΩ |
+| B to SDO | ~300 kΩ |
+| B to shield-side 3V3 | 300 kΩ |
+| B to shield-side FLASH test pad | 0 Ω |
+
+The powered reading was steady at about 3.3 V, presumed B to GND with the jumper open. Startup coverage, resistance test power state and probe polarity were not recorded. The readings do not establish that B is safe to ground or identify its connection to the FLSD chip. **Leave the pads open.**

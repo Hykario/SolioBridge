@@ -1,0 +1,26 @@
+{
+  "alpine": {
+    "dnsmasq-2.91-r1.apk": "ee0643977bc4db3ca618d3bca6ec31d1cecd28b3fc911f5cc9f2f434c299d83a",
+    "hostapd-2.11-r4.apk": "b60dda7a19b8b5b67c5a29319718695fca6ebb6168bfde0874c803b8d1d84ec6"
+  },
+  "stock": {
+    "lib/firmware/aic8800D80/aic_powerlimit_8800d80.txt": "00c6e0a326ba67d7dc2fb28079e5f8e53aa2e4abe59603e5fb2b43db503e2324",
+    "lib/firmware/aic8800D80/aic_userconfig_8800d80.txt": "56c039d10af63c888b18890f508968a143f034de279fd2c4ec7ee65133e3dbdb",
+    "lib/firmware/aic8800D80/calibmode_8800d80.bin": "4ede0b9c1a224aca0d37de4968d8b034c07629b2d77eaaa91a4d2103d56879b6",
+    "lib/firmware/aic8800D80/fmacfw_8800d80_h_u02.bin": "7ac0a2f6a9007fed64e6f90398a5f5fa271e056df70e07e669b528c2281c9e50",
+    "lib/firmware/aic8800D80/fmacfw_8800d80_h_u02_ipc.bin": "ef5f06d85c251cba35e5375b014027d8e75affa2250787d18a30575a12849867",
+    "lib/firmware/aic8800D80/fmacfw_8800d80_u02.bin": "de1c3cb1225f6fbc6bf53433d3aede05481acf628b5cf764d0afd65f53e0adeb",
+    "lib/firmware/aic8800D80/fmacfw_8800d80_u02_ipc.bin": "de64bce11a2192c9975b7eaf9b9efd7fba0695d9a3d390e96322b75f2482d19e",
+    "lib/firmware/aic8800D80/fw_adid_8800d80_u02.bin": "a526cbd02fcdc495f049f3ad6b5933cb08cd984b16790c716a060d582fee1a56",
+    "lib/firmware/aic8800D80/fw_ble_scan_ad_filter.bin": "9cc0dde69252c2f9ed281195a638878991cc54d88c86bbbbed89d64ab9fc7317",
+    "lib/firmware/aic8800D80/fw_patch_8800d80_u02.bin": "f0e2f5bbc17bc327ca7f1574ff55370dfd863d931514347bb4abc18a74f6218f",
+    "lib/firmware/aic8800D80/fw_patch_8800d80_u02_ext0.bin": "ca738f5ea5aca6021c4f48b60ff35e835dfdaf072a8490e3ba8ba0a42440e3e5",
+    "lib/firmware/aic8800D80/fw_patch_8800d80_u04.bin": "3e3f966e18610f5cb154a47a884c8a805e9307223df3e17a703582778f162337",
+    "lib/firmware/aic8800D80/fw_patch_table_8800d80_u02.bin": "9decb77435b7e9713e33e32da483d683b7329ed93b672b2d1b134031d7da5f67",
+    "lib/firmware/aic8800D80/fw_patch_table_8800d80_u04.bin": "6d7862576f665aa4a73ae4728ff418870c784fc6e2b965ed0417396fd7d5d9e2",
+    "lib/firmware/aic8800D80/lmacfw_rf_8800d80_u02.bin": "6f86dd3800d4c03c0fd11d3f8bc9dd2707369bb9bdc6a9a4767e1eea16760eb5",
+    "lib/modules/6.1.111-rt42/aic8800_fdrv.ko": "a2f0db2529b4c0b0b1bfeb0dad0f59396212c0f2c3b95f737a937a9c569cace0",
+    "lib/modules/6.1.111-rt42/aic_btusb.ko": "2812329f41879064c6d2377f14aaeec512cedb7ab0b19058db72b5ab17544a76",
+    "lib/modules/6.1.111-rt42/aic_load_fw.ko": "0de257bdab4fe42454af8f86a74a83b3be13bc6795db28d11cdea8380a3cface"
+  }
+}

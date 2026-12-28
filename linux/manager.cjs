@@ -1,0 +1,625 @@
+// The board's authenticated Ethernet service forwards to these loopback listeners.
+const fs = require("node:fs"),
+  http = require("node:http"),
+  net = require("node:net"),
+  os = require("node:os");
+const { spawn } = require("node:child_process"),
+  { once } = require("node:events");
+const { createInterface } = require("node:readline");
+const mqtt = require("mqtt"),
+  yaml = require("js-yaml");
+const read = (p) => fs.readFileSync(p, "utf8");
+const cmd = read("/proc/cmdline"),
+  arg = (k) =>
+    cmd
+      .split(/\s/)
+      .find((x) => x.startsWith("lab." + k + "="))
+      ?.split("=")[1];
+const board = fs.existsSync("/etc/bridge-board");
+const wired = board && fs.existsSync("/etc/bridge-web");
+const persistent = wired
+  ? fs.existsSync("/run/bridge-persistent")
+  : !board || read("/proc/mounts").includes(" /data ext4 rw,");
+const fixture = !board && arg("fixture") === "1",
+  host = "127.0.0.1:" + (board ? "8081" : arg("port"));
+const dir = "/data/app/",
+  file = dir + "gateway.json",
+  zfile = dir + "z2m/configuration.yaml",
+  coordinator = dir + "coordinator.ieee";
+const defaults = {
+  mode: "setup",
+  local: board,
+  server: wired ? "mqtt://127.0.0.1:1883" : "mqtt://10.0.2.2:1883",
+  topic: "zigbee2mqtt",
+  user: "",
+  password: "",
+  ha: true,
+  port: "/dev/ttyS8",
+  network: "dhcp",
+  address: "10.0.2.15",
+  dns: "10.0.2.3",
+};
+function validate(data) {
+  const c = {};
+  for (const [k, v] of Object.entries(defaults)) {
+    if (
+      typeof data[k] !== typeof v ||
+      (typeof v === "string" && (data[k].length > 256 || /[\x00-\x1f]/.test(data[k])))
+    )
+      throw Error("Invalid " + k);
+    c[k] = data[k];
+  }
+  if (!["setup", "standalone", "tcp"].includes(c.mode) || !["dhcp", "static"].includes(c.network))
+    throw Error("Select a supported mode.");
+  if (wired && (c.mode === "tcp" || c.network !== "dhcp"))
+    throw Error("Use DHCP and a Zigbee2MQTT mode on the bridge.");
+  if (!/^10\.0\.2\.(15|[2-9][0-9]|1\d\d|2[0-4]\d|25[0-4])$/.test(c.address) || !net.isIPv4(c.dns))
+    throw Error("Use 10.0.2.15 or .20–254 and an IPv4 DNS server.");
+  if (!/^\/dev\/tty(S\d+|USB\d+|ACM\d+|LAB)$/.test(c.port) && !(fixture && c.port === "/tmp/test-radio"))
+    throw Error("Invalid serial path.");
+  if (!/^[a-zA-Z0-9_-]+$/.test(c.topic)) throw Error("Use a simple base topic.");
+  if (!/^mqtts?:\/\/[a-z0-9.-]+(:\d{1,5})?$/i.test(c.server) || new URL(c.server).port === "0")
+    throw Error("Invalid MQTT URL.");
+  return c;
+}
+let cfg = { ...defaults }, owner, recovery = false;
+try {
+  if (fs.existsSync(file)) cfg = validate(JSON.parse(read(file)));
+  if (wired) owner = require("./owner.cjs").create({ file: dir + "admin.json", write });
+} catch (error) {
+  if (!wired || !persistent) throw error;
+  // Corrupt settings must never reopen enrollment. Keep only the physical
+  // controls running so that the owner can still request an explicit reset.
+  recovery = true;
+  console.error("Invalid saved settings. Restore from backup or use the physical reset.");
+}
+function write(path, data) {
+  if (fs.existsSync(path) && read(path) === data) return;
+  fs.writeFileSync(path + ".new", data, { mode: 0o600, flush: true });
+  fs.renameSync(path + ".new", path);
+  const fd = fs.openSync(require("node:path").dirname(path), "r");
+  try {
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+function save(c) {
+  if (!wired) write(dir + "network", [c.network, c.address, c.dns].join(" ") + "\n");
+  write(file, JSON.stringify(c));
+  cfg = c;
+}
+const logs = [];
+function log(s) {
+  s = String(s)
+    .replace(/\x1b\[[\d;]*m/g, "")
+    .replace(/mqtts?:\/\/[^/\s]*@/gi, "mqtt://***@");
+  if (cfg.password) s = s.replaceAll(cfg.password, "***");
+  if (/password|network.key|auth.token/i.test(s)) s = "[sensitive line hidden]";
+  logs.push(new Date().toISOString().slice(11, 19) + "  " + s.slice(0, 400));
+  if (logs.length > 120) logs.shift();
+}
+function monitor(proc, source, parse = () => {}) {
+  for (const input of [proc.stdout, proc.stderr])
+    createInterface({ input }).on("line", (line) => {
+      log(source + "  " + line);
+      parse(line);
+    });
+  proc.on("error", (e) => log(e.message));
+}
+function broker(c) {
+  return c.local
+    ? { server: "mqtt://127.0.0.1:1883" }
+    : { server: c.server, user: c.user || undefined, password: c.password || undefined };
+}
+function test(c) {
+  const b = broker(c);
+  return new Promise((resolve) => {
+    const client = mqtt.connect(b.server, {
+      username: b.user,
+      password: b.password,
+      reconnectPeriod: 0,
+      connectTimeout: 5000,
+    });
+    const timer = setTimeout(() => finish(false), 7500);
+    function finish(ok) {
+      clearTimeout(timer);
+      resolve(ok);
+      client.end(true);
+    }
+    client.once("connect", () => finish(true));
+    client.on("error", () => finish(false));
+  });
+}
+let child,
+  mosq,
+  bridge,
+  serial,
+  peer,
+  timer,
+  phase = "Stopped",
+  restarts = 0,
+  attempt = 0,
+  brokerReady = false;
+let brokerTimer,
+  brokerAttempt = 0,
+  brokerRestarts = 0,
+  brokerFailed = false;
+function resetBrokerRetries() {
+  clearTimeout(brokerTimer);
+  brokerTimer = undefined;
+  brokerAttempt = 0;
+  brokerFailed = false;
+}
+function startBroker() {
+  if (!cfg.local || mosq || brokerTimer || brokerFailed) return;
+  const started = Date.now();
+  const bind = board ? "127.0.0.1" : "0.0.0.0";
+  let config = "listener 1883 " + bind + "\nallow_anonymous true\nlog_dest stdout\n";
+  if (wired && persistent) {
+    const store = dir + "mosquitto/";
+    fs.mkdirSync(store, { mode: 0o700, recursive: true });
+    config += "persistence true\npersistence_location " + store +
+      "\nautosave_interval 1800\nautosave_on_changes false\n";
+  }
+  write(dir + "mosquitto.conf", config);
+  const p = (mosq = spawn("/usr/sbin/mosquitto", ["-c", dir + "mosquitto.conf"]));
+  monitor(p, "MQTT");
+  p.once("close", () => {
+    if (mosq === p) {
+      mosq = null;
+      brokerReady = false;
+      if (Date.now() - started > 300000) brokerAttempt = 0;
+      if (brokerAttempt >= 3) {
+        brokerFailed = true;
+        log("MQTT  Broker restart limit reached. Restart the service to retry.");
+        return;
+      }
+      const delay = [3, 10, 30][brokerAttempt++];
+      log("MQTT  Broker exited. Retrying in " + delay + "s");
+      brokerTimer = setTimeout(() => {
+        brokerTimer = undefined;
+        if (!cfg.local) return;
+        brokerRestarts++;
+        startBroker();
+      }, delay * 1000);
+    }
+  });
+  async function ready() {
+    for (let i = 0; i < 5 && mosq === p; i++) {
+      if (await test(cfg)) {
+        if (mosq === p) brokerReady = true;
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 700));
+    }
+    if (mosq === p) log("Broker startup probe failed");
+  }
+  ready().catch(() => log("Broker probe failed"));
+}
+function adoptCoordinator() {
+  if (!wired || !persistent) return;
+  const { adopt } = require("./bridge-zigbee.cjs");
+  if (!adopt({ source: "/run/bridge-radio", dir, cfg, defaults, write, yaml })) return;
+  save({ ...cfg, mode: "standalone" });
+  log("Z2M  Resuming the existing MG24 network with joining closed");
+}
+function configure(requested) {
+  const exists = fs.existsSync(zfile);
+  if (wired && exists && !requested) return;
+  const z = exists ? yaml.load(read(zfile)) : { version: 5 };
+  if (wired && exists && cfg.mode === "setup") {
+    // Explicitly reopen setup. Native onboarding clears this field after a
+    // successful startup. Ordinary restarts must leave the entire YAML alone.
+    if (!z.onboarding) write(zfile, yaml.dump({ ...z, onboarding: true }));
+    return;
+  }
+  z.version = 5;
+  // A missing data file always needs confirmation before touching the radio.
+  z.onboarding = wired && (cfg.mode === "setup" || !requested);
+  z.serial = { ...z.serial, adapter: "ember", baudrate: 115200, rtscts: false, port: cfg.port };
+  z.mqtt = { ...z.mqtt, user: undefined, password: undefined, ...broker(cfg), base_topic: cfg.topic };
+  z.homeassistant = { ...z.homeassistant, enabled: cfg.ha };
+  z.frontend = { ...z.frontend, enabled: true, port: 8080, ...(board && {host: "127.0.0.1"}) };
+  z.advanced = {
+    network_key: "GENERATE",
+    pan_id: "GENERATE",
+    ext_pan_id: "GENERATE",
+    ...z.advanced,
+    log_output: ["console"],
+  };
+  write(zfile, yaml.dump(z));
+}
+
+function tcp() {
+  const { SerialPortStream } = require("@serialport/stream");
+  const binding = require("@serialport/bindings-cpp").autoDetect();
+  phase = "Opening radio";
+  const port = (serial = new SerialPortStream({
+    binding,
+    path: cfg.port,
+    baudRate: 115200,
+    rtscts: false,
+    xon: false,
+    xoff: false,
+  }));
+  function failed(e) {
+    if (serial !== port) return;
+    log(e?.message || "Serial port closed");
+    closeTCP();
+    phase = "Radio unavailable";
+  }
+  port.on("error", failed);
+  port.on("close", () => failed());
+  port.once("open", () => {
+    if (serial !== port) return port.close();
+    const server = (bridge = net.createServer((socket) => {
+      if (peer) return socket.destroy();
+      peer = socket;
+      phase = "Client attached";
+      socket.setNoDelay();
+      socket.on("error", (e) => log(e.message));
+      socket.pipe(port, { end: false });
+      port.pipe(socket);
+      socket.on("close", () => {
+        port.unpipe(socket);
+        socket.unpipe(port);
+        if (peer === socket) {
+          peer = null;
+          phase = "Listening";
+        }
+      });
+    }));
+    server.on("error", failed);
+    server.listen(6638, board ? "127.0.0.1" : "0.0.0.0", () => {
+      phase = "Listening";
+      log("Single-client coordinator socket ready");
+    });
+  });
+}
+function closeTCP() {
+  const port = serial;
+  serial = null;
+  bridge?.close();
+  bridge = null;
+  peer?.destroy();
+  peer = null;
+  if (port?.isOpen) port.close();
+}
+function launch(requested = false) {
+  if (cfg.mode === "tcp") return tcp();
+  try {
+    if (wired || cfg.mode === "standalone") configure(requested);
+  } catch (e) {
+    phase = "Configuration error";
+    log("Cannot update native settings");
+    return;
+  }
+  phase = "Starting";
+  const env = { ...process.env };
+  if (board) env.Z2M_ONBOARD_URL = "http://127.0.0.1:8080";
+  if (wired) Object.assign(env, {
+    ZIGBEE2MQTT_CONFIG_FRONTEND_ENABLED: "true",
+    ZIGBEE2MQTT_CONFIG_FRONTEND_HOST: "127.0.0.1",
+    ZIGBEE2MQTT_CONFIG_FRONTEND_PORT: "8080",
+    ZIGBEE2MQTT_CONFIG_FRONTEND_BASE_URL: "/",
+  });
+  if (wired) delete env.Z2M_ONBOARD_FORCE_RUN;
+  else if (cfg.mode === "setup") env.Z2M_ONBOARD_FORCE_RUN = "1";
+  const started = Date.now();
+  const args = ["node_modules/zigbee2mqtt/index.js"];
+  if (wired && persistent && fs.existsSync(coordinator)) {
+    env.BRIDGE_RESUME = "1";
+    args.unshift("--require", "./bridge-zigbee.cjs");
+  }
+  const p = (child = spawn(process.execPath, args, { env }));
+  monitor(p, "Z2M", (line) => {
+    if (child !== p) return;
+    if (line.includes("Onboarding page is available")) phase = "Setup ready";
+    if (line.includes("Starting zigbee-herdsman")) phase = "Opening radio";
+    if (line.includes("Zigbee2MQTT started!")) phase = "Running";
+  });
+  p.once("close", (code, signal) => {
+    if (child !== p) return;
+    child = null;
+    log("Zigbee2MQTT exited " + (signal || code));
+    if (Date.now() - started > 300000) attempt = 0;
+    if (attempt >= 3) {
+      phase = "Restart limit";
+      log("Automatic retries paused after three failures");
+      return;
+    }
+    const wait = [3, 10, 30][attempt++];
+    phase = "Retry in " + wait + "s";
+    timer = setTimeout(() => {
+      restarts++;
+      launch();
+    }, wait * 1000);
+  });
+}
+async function terminate(p) {
+  if (!p || p.exitCode !== null || p.signalCode) return;
+  const done = once(p, "close");
+  p.kill("SIGTERM");
+  const force = setTimeout(() => p.kill("SIGKILL"), 8000);
+  try {
+    await done;
+  } finally {
+    clearTimeout(force);
+  }
+}
+async function stop(all = false) {
+  clearTimeout(timer);
+  attempt = 0;
+  phase = "Stopping";
+  const old = child;
+  child = null;
+  closeTCP();
+  await terminate(old);
+  if (all) {
+    resetBrokerRetries();
+    const b = mosq;
+    mosq = null;
+    brokerReady = false;
+    await terminate(b);
+  }
+  phase = "Stopped";
+}
+let peak = 0,
+  low = Infinity,
+  cpu = null,
+  previous;
+const panelDriver = wired ? require("./panel.cjs") : null;
+const radio = wired ? require("./radio.cjs") : null;
+// Deliberately absent from handle() and the web proxy. Only the physical
+// hold, release and confirmation sequence calls this function.
+async function factoryReset() {
+  if (!wired || !persistent || busy || rebootPending) throw Error("Gateway busy");
+  rebootPending = true;
+  try {
+    await stop(true);
+    write("/run/bridge-control/factory-reset", "1");
+  } catch (error) {
+    rebootPending = false;
+    if (!recovery) {
+      startBroker();
+      launch();
+    }
+    throw error;
+  }
+}
+const panel = panelDriver?.start({
+  gateway: () => panelDriver.indicator(phase, !cfg.local || brokerReady),
+  factoryReset: persistent ? factoryReset : undefined,
+  enrollment: owner?.enrollment,
+  claim: owner?.claim,
+  log,
+  write,
+});
+function meter() {
+  const [user, nice, sys, idle, wait, irq, soft, steal] = read("/proc/stat")
+    .split("\n")[0]
+    .trim()
+    .split(/\s+/)
+    .slice(1)
+    .map(Number);
+  const total = user + nice + sys + idle + wait + irq + soft + steal;
+  if (previous && total > previous.total)
+    cpu = Math.round(100 * (1 - (idle + wait - previous.idle) / (total - previous.total)));
+  previous = { total, idle: idle + wait };
+}
+function status() {
+  const mem = read("/proc/meminfo"),
+    mib = (s, key) => Math.round(Number(s.match(new RegExp(key + ":\\s+(\\d+)"))?.[1] || 0) / 1024);
+  let z = "",
+    temp = null;
+  try {
+    if (child) z = read("/proc/" + child.pid + "/status");
+  } catch {}
+  try {
+    temp = Number(read("/sys/class/thermal/thermal_zone0/temp")) / 1000;
+  } catch {}
+  const available = mib(mem, "MemAvailable"),
+    disk = fs.statfsSync(dir);
+  low = Math.min(low, available);
+  peak = Math.max(peak, mib(z, "VmHWM"));
+  const { password, ...config } = cfg;
+  return {
+    config,
+    panel: panel?.status(),
+    radio: radio?.status(),
+    board,
+    persistent,
+    hasPassword: !!password,
+    fixture,
+    phase,
+    cpu,
+    temp,
+    restarts,
+    available,
+    total: mib(mem, "MemTotal"),
+    low,
+    peak,
+    z2m: mib(z, "VmRSS"),
+    manager: mib(read("/proc/self/status"), "VmRSS"),
+    uptime: Math.round(os.uptime()),
+    version: require("./node_modules/zigbee2mqtt/package.json").version,
+    // Reserved blocks are unavailable to the unprivileged gateway account.
+    storage: Math.round(((disk.blocks - disk.bfree + disk.bavail) * disk.bsize) / 1048576),
+    free: Math.round((disk.bavail * disk.bsize) / 1048576),
+    slot: arg("slot"),
+    build: wired ? read("/etc/bridge-hardware").trim() : arg("build"),
+    network: read("/run/netmode").trim(),
+    address: os.networkInterfaces().eth0?.find((i) => i.family === "IPv4")?.address,
+    dns: read("/etc/resolv.conf").match(/nameserver\s+([^\s]+)/)?.[1],
+    brokerRestarts,
+    broker: mosq
+      ? brokerReady
+        ? "Online"
+        : "Starting"
+      : brokerTimer
+        ? "Retrying"
+        : brokerFailed
+          ? "Failed"
+          : "Off",
+    logs,
+  };
+}
+let busy = false, rebootPending = false;
+if (recovery) return;
+const page = fs.readFileSync("index.html");
+async function handle(route, data, send) {
+  if (route === "/radio" && radio) {
+    try {
+      const [code, result] = await radio.request(data);
+      return send(code, result);
+    } catch { return send(503, "Radio service unavailable."); }
+  }
+  if (route === "/panel" && panel) return panel.handle(data, send);
+  if (route === "/backup") return send(200, { format: "bridgemax-1", settings: cfg });
+  if (route === "/reboot") {
+    if (!wired || !persistent) return send(403, "Persistent Ethernet profile required.");
+    await stop(true);
+    rebootPending = true;
+    send(200, "Rebooting");
+    setTimeout(() => {
+      try {
+        fs.writeFileSync("/run/bridge-control/reboot", "1");
+      } catch {
+        rebootPending = false;
+        log("Reboot request failed. Restart the gateway service.");
+      }
+    }, 750);
+    return;
+  }
+  if (route === "/shutdown") {
+    await stop(true);
+    send(200, "Powering off");
+    setTimeout(() => process.exit(0), 450);
+    return;
+  }
+  if (route === "/broker-crash" && fixture && mosq && brokerReady) {
+    mosq.kill("SIGKILL");
+    return send(200, "Fixture broker crash injected");
+  }
+  if (route === "/crash" && fixture && child) {
+    child.kill("SIGKILL");
+    return send(200, "Crash injected");
+  }
+  if (route === "/restart") {
+    await stop();
+    resetBrokerRetries();
+    startBroker();
+    launch();
+    return send(200, "Service restarted");
+  }
+  if (route === "/stop") {
+    await stop();
+    return send(200, "Stopped until next boot");
+  }
+  if (route === "/restore" && data.format !== "bridgemax-1") return send(400, "Unknown backup format");
+  if (!["/test", "/apply", "/restore"].includes(route)) return send(404, "Unknown operation");
+  const options = route === "/restore" ? data.settings : data;
+  if (route !== "/restore" && options.password === null) options.password = cfg.password;
+  const next = validate(options);
+  if (route === "/test") {
+    if (next.local && !mosq) return send(409, "Save with the local broker enabled first.");
+    const ok = await test(next);
+    return send(
+      ok ? 200 : 422,
+      ok ? "Broker accepted the connection." : "Connection failed. Check address and credentials.",
+    );
+  }
+  const changed = ["address", "network", "dns"].some((k) => cfg[k] !== next[k]);
+  await stop(next.local !== cfg.local);
+  save(next);
+  startBroker();
+  launch(true);
+  log("Saved " + cfg.mode + " mode" + (persistent ? " to persistent storage" : " for this boot"));
+  return send(200, (persistent ? "Settings saved." : "Settings saved until reboot.") +
+    (changed && !board ? " Restart the VM for network changes." : ""));
+}
+meter();
+setInterval(() => {
+  meter();
+  status();
+}, 1500);
+log(board
+  ? persistent ? "Persistent storage mounted at /data" : "Temporary storage in RAM · Settings last until reboot"
+  : "Mounted persistent settings disk · slot " + arg("slot"));
+try {
+  adoptCoordinator();
+} catch {
+  log("Z2M  Automatic setup unavailable. Check the original empty coordinator backup and p8 storage.");
+}
+startBroker();
+launch();
+http
+  .createServer(async (req, res) => {
+    const send = (code, message) => {
+      res.writeHead(code, {
+        "Content-Type": "application/json",
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+      });
+      res.end(JSON.stringify(message));
+    };
+    if (req.headers.host !== host) return send(403, "Use loopback");
+    if (req.method === "GET" && req.url === "/inter.woff2") {
+      res.writeHead(200, { "Content-Type": "font/woff2", "Cache-Control": "max-age=86400" });
+      return res.end(fs.readFileSync("inter.woff2"));
+    }
+    if (req.method === "GET" && req.url === "/") {
+      res.writeHead(200, {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "no-store",
+        "X-Frame-Options": "DENY",
+      });
+      return res.end(page);
+    }
+    if (req.method === "GET" && req.url === "/status") return send(200, status());
+    if (req.method === "GET" && req.url === "/setup-status" && radio) {
+      const r = radio.status();
+      if (!r?.wifi?.setup || r.lan) return send(503, "Setup unavailable.");
+      return send(200, {radio: {wifi: r.wifi, lan: false}});
+    }
+    if (
+      req.method !== "POST" ||
+      req.headers.origin !== "http://" + host ||
+      req.headers["content-type"] !== "application/json"
+    )
+      return send(403, "Invalid request");
+    const auth = req.url === "/_owner" && owner;
+    if ((!auth && busy) || rebootPending) return send(409, "Another operation is in progress");
+    let body = "";
+    try {
+      req.setEncoding("utf8");
+      for await (const part of req) {
+        body += part;
+        if (body.length > 8192) return send(413, "Request too large");
+      }
+      if (auth && !rebootPending) return send(200, await owner.handle(JSON.parse(body)));
+      if (busy || rebootPending) return send(409, "Another operation is in progress");
+      busy = true;
+      try {
+        await handle(req.url, JSON.parse(body), send);
+      } finally {
+        busy = false;
+      }
+    } catch (e) {
+      send(
+        400,
+        e.message.startsWith("Use ") || e.message.startsWith("Invalid ")
+          ? e.message
+          : "Check the settings and disk space.",
+      );
+    }
+  })
+  .listen(8081, board ? "127.0.0.1" : "0.0.0.0");
+
+if (board && fs.existsSync("/etc/bridge-hardware")) {
+  require("./lan-status.cjs")(() => ({
+    gateway: phase,
+    broker: brokerReady ? "Online" : cfg.local ? "Starting" : "External",
+  }));
+}

@@ -1,0 +1,32 @@
+#!/bin/sh
+# Readiness test only. Never mount a disk or open a radio.
+set -eu
+export PATH=/sbin:/bin:/usr/sbin:/usr/bin
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev
+exec </dev/console >/dev/console 2>&1
+mkdir -p /dev/pts /run /tmp /data
+mount -t devpts devpts /dev/pts
+mount -t tmpfs -o size=32m,mode=1777 tmpfs /tmp
+mount -t tmpfs -o size=24m,nodev,nosuid,noexec tmpfs /data
+mkdir -p /data/app/z2m
+chown nobody /data/app /data/app/z2m
+chmod 700 /data/app
+ip link set lo up
+hostname bridge-ram
+echo "Bridge-MT RAM self-test | $(uname -rm)"
+echo "CPU count $(grep -c '^processor' /proc/cpuinfo)"
+grep -E 'MemTotal|MemAvailable' /proc/meminfo
+for entry in /sys/class/net/* /sys/class/mmc_host/* /dev/ttyS8; do
+    if [ -e "$entry" ]; then echo "Detected $entry"; fi
+done
+cd /opt
+if su -s /bin/sh nobody -c 'cd /opt && umask 077 && export HOME=/data/app ZIGBEE2MQTT_DATA=/data/app/z2m && exec node ram-test.cjs'; then
+    echo BRIDGE_RAM_PASS
+else
+    echo BRIDGE_RAM_FAIL
+fi
+grep MemAvailable /proc/meminfo
+poweroff -f
+while true; do sleep 60; done

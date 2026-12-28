@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" aria-hidden="true">
+  <defs><clipPath id="solio"><rect width="100" height="100" rx="16"/></clipPath></defs>
+  <g clip-path="url(#solio)">
+    <path fill="#009FF4" d="M0 0H100V100H0Z"/>
+    <path fill="#FFCD00" d="M72 8H84L92.5 16.5V28.5L84 37H72L63.5 28.5V16.5Z"/>
+    <g fill="#071C45">
+      <path d="M77 18 74.4 15.6 75.1 15 77.3 17.5H78.7L80.9 15 81.6 15.6 79 18 80.2 19V20.8L79 22H77L75.8 20.8V19Z"/>
+      <path d="M76.5 22 72 19.8H71L68 21.3 71 24.4H72.2ZM79.5 22 84 19.8H85L88 21.3 85 24.4H83.8Z"/>
+      <path d="M76 23H80L81.1 24.5H74.9ZM74.4 25.9H81.6L81.3 27.4H74.7ZM75.5 28.8H80.5L78 31.4Z"/>
+    </g>
+    <path fill="none" stroke="#FFF" stroke-width="2.5" d="M-7 69 35 17 85 66 M4 69 35 26 70 63"/>
+    <path fill="#061A41" d="M13 95 31.3 11H40.6L59 96H48.4L36 23 23 95Z"/>
+    <path fill="white" d="M-2 69Q51 53 102 68V73Q50 56 -2 73Z"/>
+    <path fill="#061A41" d="M-2 71.4Q51 55.8 102 70.4V78.5Q50 62 -2 79Z"/>
+    <path fill="#009FF4" d="M6 92C27 71 41 96 62 89 74 85 82 80 94 88V100H6Z"/>
+    <path fill="white" d="M6 92C27 71 41 96 62 89 74 85 82 80 94 88 78 81 67 98 47 94 31 91 22 83 6 92Z"/>
+  </g>
+</svg>

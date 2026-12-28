@@ -1,0 +1,171 @@
+#!/bin/sh
+# Read-only root. Only use a separately provisioned Bridge-MT data volume.
+set -eu
+export PATH=/sbin:/bin:/usr/sbin:/usr/bin
+trap 'echo "Bridge startup stopped"; while :; do sleep 3600; done' EXIT
+mount -t proc proc /proc
+if [ -f /etc/bridge-stock-root ]; then
+    grep -qs ' /dev devtmpfs ' /proc/mounts || mount -t devtmpfs devtmpfs /dev
+    # console=null can leave PID 1 with no standard streams. Report only
+    # this build, the kernel release and the first wired lease on the UART.
+    if grep -qw console=null /proc/cmdline; then
+        exec </dev/null >/dev/null 2>&1
+    fi
+    uart=/dev/ttyS0
+    if [ -b /dev/vda ] && [ -c /dev/ttyAMA0 ]; then uart=/dev/ttyAMA0; fi
+    if [ -c "$uart" ]; then
+        (
+            stty -F "$uart" 115200 cs8 -cstopb -parenb
+            echo "BRIDGE_STOCK_ROOT build=$(cat /etc/bridge-hardware) kernel=$(uname -r)"
+            for i in $(seq 1 120); do
+                for dev in eth0 eth1; do
+                    if [ -s "/run/lease-$dev" ]; then
+                        mode=DHCP
+                        if [ "$(cat "/run/mode-$dev" 2>/dev/null)" = static ]; then mode=STATIC; fi
+                        echo "Bridge-MT $mode $dev $(cat "/run/lease-$dev")"
+                        exit 0
+                    fi
+                done
+                sleep 1
+            done
+        ) >"$uart" &
+    fi
+fi
+mount -t sysfs sysfs /sys
+mount -t tmpfs -o size=8m,mode=755 tmpfs /run
+mount -t tmpfs -o size=32m,mode=1777 tmpfs /tmp
+mkdir -p /dev/pts
+mount -t devpts devpts /dev/pts
+hostname bridge-mt
+ip link set lo up
+echo offline >/run/netmode
+if [ -f /etc/bridge-hardware ]; then
+    hostname bridge-mt-test
+    touch /run/resolv.conf
+    /usr/sbin/bridge-hardware network &
+fi
+volume=
+for arg in $(cat /proc/cmdline); do
+    case "$arg" in
+        bridge.data=*) volume=${arg#bridge.data=} ;;
+    esac
+done
+if [ "$$" = 1 ] && [ -f /etc/bridge-web/p8.sha256 ] && [ ! -b /dev/vda ]; then
+    test -z "$volume"
+    volume=bridge-p8
+fi
+case "$volume" in
+    bridge-p8)
+        test "$$" = 1
+        test -f /etc/bridge-web/p8.sha256
+        mount -t tmpfs -o size=1m,mode=755,nodev,nosuid,noexec tmpfs /data
+        /usr/sbin/bridge-storage start
+        /usr/sbin/bridge-storage watch &
+        ;;
+    "")
+        echo "No data volume configured. Settings are temporary."
+        mount -t tmpfs -o size=24m,mode=755,nodev,nosuid,noexec tmpfs /data ;;
+    /dev/vdb|/dev/mmcblk0p[1-9]|/dev/sda1)
+        if [ "$volume" = /dev/sda1 ]; then
+            test -f /etc/bridge-hardware
+            for i in $(seq 1 20); do [ ! -b "$volume" ] || break; sleep 1; done
+        fi
+        mount -t ext4 -o ro,noload,nodev,nosuid,noexec "$volume" /data
+        test "$(cat /data/.bridge-volume)" = bridge-mt-v1
+        umount /data
+        mount -t ext4 -o nodev,nosuid,noexec,noatime "$volume" /data ;;
+    *) echo "Invalid data volume"; exit 1 ;;
+esac
+if [ ! -f /run/bridge-persistent ]; then
+    mkdir -p /data/app/z2m
+    chown nobody /data/app /data/app/z2m
+    chmod 700 /data/app
+fi
+cd /opt
+if [ -f /etc/bridge-web/key.pem ]; then
+    if [ ! -b /dev/vda ]; then
+        /opt/bridge-panel.sh init || echo "Panel initialization failed"
+        /opt/bridge-speaker.sh init || echo "Speaker unavailable"
+        # Answer ARP only for the incoming interface on dual-homed networks.
+        echo 1 >/proc/sys/net/ipv4/conf/all/arp_ignore
+        echo 2 >/proc/sys/net/ipv4/conf/all/arp_announce
+        /usr/sbin/bridge-hardware radios || echo "Check USB radio support"
+        (
+            while :; do
+                /usr/bin/node /opt/radio.cjs || true
+                # Never leave an unsupervised setup network broadcasting.
+                rm -f /run/lease-setup0
+                if [ -e /sys/class/net/setup0 ]; then
+                    ip link set setup0 down || true
+                    iw dev setup0 del || true
+                fi
+                sleep 5
+            done
+        ) &
+    fi
+    for link in eth0 wlan0 setup0; do (
+        while :; do
+            # Only the binder needs privilege. It drops to nobody before
+            # accepting HTTP or TLS and exits when the lease changes.
+            if [ -s "/run/lease-$link" ]; then
+                /usr/bin/node /opt/ethernet.cjs "$link" || true
+            fi
+            sleep 2
+        done
+    ) &
+    done
+fi
+if [ -f /etc/bridge-hardware ]; then
+    if [ -b /dev/vda ] && grep -qw bridge.tools_test=1 /proc/cmdline; then
+        iw --version
+        wpa_supplicant -v
+        bluetoothctl --version
+        /usr/lib/bluetooth/bluetoothd --version
+        dbus-daemon --version
+        aplay --version
+        amixer --version
+        test -r /usr/lib/bridge/test.wav
+        test -c /dev/null
+        echo BRIDGE_HARDWARE_TOOLS_PASS
+    fi
+    # Give the gateway access to ttyS8 before Zigbee2MQTT first opens it.
+    /usr/sbin/bridge-hardware start || echo "Optional peripherals unavailable"
+fi
+gateway() {
+    su -s /bin/sh nobody -c 'umask 077; HOME=/data/app ZIGBEE2MQTT_DATA=/data/app/z2m exec node manager.cjs'
+}
+if [ -b /dev/vda ] && grep -qw bridge.selftest=1 /proc/cmdline; then
+    post() {
+        wget -qO /dev/null --header='Origin: http://127.0.0.1:8081' \
+            --header='Content-Type: application/json' --post-data="$2" "http://127.0.0.1:8081/$1"
+    }
+    gateway &
+    pid=$!
+    for i in $(seq 1 60); do
+        if wget -qO /run/status http://127.0.0.1:8081/status 2>/dev/null &&
+            grep -q '"broker":"Online"' /run/status; then break; fi
+        sleep 1
+    done
+    grep -q '"broker":"Online"' /run/status
+    wget -qO /run/page http://127.0.0.1:8081/
+    cmp /run/page /opt/index.html
+    if [ -z "$volume" ]; then
+        grep -q '^tmpfs /data tmpfs ' /proc/mounts
+        echo BRIDGE_VOLATILE_PASS
+    elif [ -f /data/app/gateway.json ]; then
+        grep -q '"topic":"persistence_test"' /run/status
+        echo BRIDGE_PERSISTENCE_PASS
+    else
+        post apply '{"mode":"setup","local":true,"server":"mqtt://127.0.0.1:1883","topic":"persistence_test","user":"","password":"","ha":true,"port":"/dev/ttyS8","network":"dhcp","address":"10.0.2.15","dns":"10.0.2.3"}'
+        echo BRIDGE_ROOT_PASS
+    fi
+    post shutdown '{}'
+    wait "$pid"
+    sync
+    umount /data
+    poweroff -f
+fi
+while :; do
+    gateway || true
+    sleep 5
+done

@@ -1,0 +1,5 @@
+{
+  "dependencies": {
+    "zigbee2mqtt": "^2.14.4"
+  }
+}

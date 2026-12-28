@@ -1,0 +1,85 @@
+# SolioBridge hardware and software on Bridge-MT V1.1
+
+The [tested installation](usb-flash.md#physical-tests-on-stock-v110-sdk-build-197) runs an ARM64 Alpine root on SONOFF's signed Linux 6.1.111-rt42 kernel. Before installation, the board ran stock firmware V1.1.0, SDK 197 and web application 2.6.0.12.
+
+## Hardware budget
+
+| Component | Evidence |
+| --- | --- |
+| SigmaStar SSD2355 | Four Cortex-A35 cores. Boot reported 1500 MHz and AArch64. The custom system ran ARM64 Node.js 24.24.0. |
+| Memory | The RAM chip is marked `QN3B256M16H-16A`. The [MES50H manual, section 2.2.3](https://www.meyesemi.com/upload/202506161424537.pdf#page=10) identifies the matching base part with suffix `:P` as 4 Gbit DDR3. Boot reported 512 MB DDR3 and U-Boot exposed 507 MiB. |
+| Storage | Crystal Flash [FLSD04GHFLT](https://www.jlc-smt.com/lcsc/detail/C56204103.html), 4 Gbit SD NAND, LGA-8. The [logical disk](usb-flash.md#live-storage-inspection) holds 480 MiB. SD/SPI support does not establish a safe in-circuit reader connection. |
+| Zigbee | MG24 coordinator on `/dev/ttyS8`. The [nearby RX and TX pads](README.md#component-side) are electrically unconfirmed. |
+
+## Checking a live boot
+
+Find the current `bridge-mt-test` lease on the router or UART. On the trusted LAN run `python linux/check_lan_boot.py IP` with that IPv4 address. The [checker](../linux/check_lan_boot.py) verifies the wired address, matching build ID and increasing uptime in two HTTP health samples. With no health response it checks the stock web console. Omitting `IP` uses the stock hostname `bridgemt.local`.
+
+RAM trials and installed builds expose the same health service. The current Ethernet build reports `temporary` during a trial and `p8` during normal startup. Confirm installation with a fresh boot. HTTP health checks cannot authenticate the device. Use the [HTTPS certificate check](../linux/README.md#browser-access-over-ethernet) before signing in.
+
+## Serial compatibility
+
+Give only one process access to the coordinator. Use the Ember adapter at 115200 baud with `serial.rtscts: false`. The stock service's initial options show XON and XOFF disabled, then the Ember ASH driver enables software flow control. This behavior appears in the V1.1.0 diagnostic logs `node/bridge/bridge.log` and `node/bridge/log.log`. The [TX1 boot console](README.md#ch340-listening-test) is a separate UART.
+
+In the personalized RAM trial, with the gateway stopped, zigbee-herdsman 11.3.0 opened ttyS8 as the gateway user and negotiated EZSP 14. It read EmberZNet 8.0.2 build 397, matching stock zigbee-herdsman 10.0.7.
+
+On a persistent boot, [storage initialization](../linux/bridge-storage.sh) can copy two original files from `/.bridge-cube/data` on p8 into restricted RAM. The [coordinator check](../linux/bridge-zigbee.cjs) requires an empty EZSP 14 backup, a database with just the matching coordinator, default gateway settings and an empty Zigbee2MQTT directory. It saves the network parameters in private Zigbee2MQTT settings, selects standalone mode and records the coordinator identity on p8. A customized setup or a populated network is ineligible.
+
+For adopted networks, the startup checks are tied to zigbee-herdsman 11.3.0. They reject a different MG24, missing network, network mismatch or channel change. If startup stops, check the board identity and restore the matching settings. Keep the existing database and coordinator backup. Before changing herdsman, recheck the Ember API and run `node --test tests/test_zigbee.cjs` with the project dependencies installed.
+
+## Peripheral support on the stock kernel
+
+The following checks used the actual V1.1 board with the signed kernel under p7, the Alpine tools in RAM and the unprivileged gateway account. The observer confirmed all three colors and both test tones.
+
+| Peripheral | Verified interface |
+| --- | --- |
+| RGB status LED | [PWM setup](../linux/bridge-panel.sh) uses `pwmchip6` for red, `pwmchip8` for green and `pwmchip7` for blue. Each uses `pwm0`, normal polarity and a 100,000 ns period. The color trial used 25% duty. |
+| Button | `gpio-keys` on `/dev/input/event0` emitted 24-byte ARM64 EV_KEY events with code 108. A press emitted 0 and release emitted 1. Ignore the initial release. Discover the device by name. |
+| Speaker | [ALSA setup](../linux/bridge-speaker.sh) selects card 0, `ONLY_RIGHT`, DAC source `DMA`, mute off and raw volume 463 on both channels. The 200 ms, 48 kHz stereo test tone played on `hw:0,0`. |
+
+The [System controls](../linux/README.md#light-button-and-speaker) allow explicit color and speaker tests. A tap never starts the color cycle. The [physical reset procedure](../linux/README.md#physical-factory-reset) uses a timed hold, release and separate confirmation tap. The [panel service](../linux/panel.cjs) checks the input timestamps and a monotonic timer. Reset does not enable Zigbee pairing.
+
+The [speech builder](../linux/panel-voice.py) matches the active speech levels of eight English prompts, limits peaks to 28,000 out of 32,768 and outputs 48 kHz stereo PCM16. On V1.1 the two setup prompts measured near −15 dBFS RMS in the files and were clearly audible through the built-in speaker at mixer setting 463. This measures the digital signal only. The test tone and mixer gain are independent of speech normalization.
+
+Reset uses a durable request on the verified p8 volume. At boot, before binding the app directory or starting services, [storage initialization](../linux/bridge-storage.sh) clears SolioBridge data, recreates the private app directory and syncs before removing the request. An interrupted cleanup can run again. [Temporary-directory tests](../tests/test_factory_reset.py) cover interruption, scope and mount guards. [Panel tests](../tests/test_panel.cjs) cover hold and confirmation timing. [Browser tests](../tests/test_enrollment.cjs) cover ownership, password validation and sign-in after restart. These tests do not erase the physical bridge.
+
+### Wi-Fi and Bluetooth
+
+The V1.1 USB adapter enumerated as `a69c:8d80` and changed to `a69c:8d81` after firmware loading. The personalized build uses the original [AIC8800D80 modules and firmware](usb-flash.md#updating-p6-with-a-personalized-ethernet-build) for ARM64 Linux `6.1.111-rt42`. [Startup](../linux/bridge-hardware.sh) follows the V1.1.0 load order in `/etc/init.d/S36load_wifibt_modules`. Load `aic_load_fw.ko`, wait for the operational USB ID, then load `aic8800_fdrv.ko` and `aic_btusb.ko`. Check for `wlan0` and `hci0`.
+
+In a physical RAM trial with p8 unmounted, the bridge scanned nearby Wi-Fi networks and found BLE devices in five-second BlueZ scans. With `eth0` administratively down and its DHCP client paused, a Windows Wi-Fi client joined the open channel 6 setup network, received a local address and used the [restricted HTTPS page](../linux/README.md#wi-fi-and-bluetooth). A nonexistent network produced a connection error and left setup accessible. Bringing Ethernet back removed `setup0`. The [Bridge-MT manual](https://support.sonoff.tech/bridge-mt-usermanual/) describes BTHome and eWeLink-Remote on stock firmware. A BLE scan alone does not decode those formats.
+
+On the installed image, selecting a WPA2 personal network produced a separate Wi-Fi DHCP lease on the same subnet as Ethernet. The saved profile reconnected after an orderly reboot. Chromium verified the dashboard, authenticated Zigbee2MQTT WebSocket and local MQTT test at both addresses with the same pinned certificate. With the Ethernet cable physically unplugged, the wired address disappeared, Wi-Fi passed the same tests and the setup network stayed off.
+
+On this V1.1 unit, SONOFF’s factory reader returned two distinct globally administered unicast MACs. Stock `S39network` assigns `sta_mac` to Ethernet, and `S36load_wifibt_modules` assigns `sap_mac` to Wi-Fi. The [factory reader](../linux/bridge_macs.py) uses the same mapping. This confirms factory provisioning, without establishing whether either address is burned into a chip.
+
+The USB driver alone selected different station addresses across boots. [Startup](../linux/bridge-hardware.sh) passes the provisioned address to `aic8800_fdrv.ko` as `wifi_mac_addr` on each load. This is a runtime setting. It leaves adapter flash and eFuses untouched. Compare `NEW/access/wlan0` with `/sys/class/net/wlan0/address` during the RAM trial and with the router's DHCP table after installation. Keep the wired and Wi-Fi reservations separate.
+
+## Stock firmware updates
+
+On Bridge-MT V1.1 with stock V1.1.0, SDK 197, the local web console sends separate WebSocket actions for `sys.checkFirmware` and `sys.upgradeFirmware`. The stock backend checks the regional device service using the installed firmware version and device authentication. The service supplies a download URL and SHA-256 digest for an eligible release. Checking can start a background download. An upgrade request can queue installation while the download is still running.
+
+For offline inspection, look in a verified p8 snapshot for `/.bridge/ota/downloaded/SStarOta.bin.gz`. The stock updater moves it to `/SStarOta.bin.gz` on p8 when staging installation. Keep the package private. Compare its SHA-256 with the recorded version digest, list the outer tar members and inspect the core offline. Never run a package script or the vendor installer on a live SolioBridge system.
+
+### V1.2.0 package observed on V1.1
+
+The original p8 capture and a later snapshot contained the same 98,022,215-byte package. Its SHA-256 matched the V1.2.0 download record. The only tar member was `SStarOta_core.bin.gz`. All three image records passed their container checksums. **This package contains no p1 bootloader or p5 kernel update.** Its stock p6 image would replace SolioBridge.
+
+| Target | Image | Bytes | Expected selection by V1.1.0 |
+| --- | --- | ---: | --- |
+| p3 | `misc.fwfs` | 655,360 | Selected. Matches the corresponding stock bytes. |
+| p6 | `rootfs.sqfs` | 83,623,936 | Selected. Includes the original three AIC modules for `6.1.111-rt42` and changed radio firmware files. |
+| p7 | `rootfs_recovery.sqfs` | 14,331,904 | Skipped. Its mask is `0x2`. |
+
+This is an offline interpretation of the V1.1.0 scripts and the [PCUPID OTA mask rules](https://doc.comake.online/Pcupid_DLC173V2.3.3_disp_sigdoc_en/customer/Common/Development/ota_en.html). The p6 `reboot_to_ota` script has the recovery write commented out. The p7 `S01recovery` script requests mask `0x1`, which matches p3 and p6. No physical OTA installation was performed. Check each release independently before drawing conclusions about [kernel updates](usb-flash.md#replacing-the-kernel-on-p5).
+
+## What is backed up
+
+Keep both matching stock reads and the complete archive from the latest attempted installation private. The [p7 recovery procedure](../linux/README.md#write-or-restore-p6) needs the original boot chain, p5 kernel and p7 filesystem. It restores p8 and the replaced part of p6. A factory reset or update offers no verified rollback to V1.1.0.
+
+| Data | Coverage |
+| --- | --- |
+| Logical SD NAND | Two matching 503,316,480-byte images include all partitions and their tables. ROM, OTP and external chips are outside the captures. The untouched tail of p6 and the original files on p8 can still contain personal data. |
+| Stock configuration | The web console's diagnostic archive contained no separate settings or pairing export. The stock logs reported zero joined devices. |
+| Coordinator | The original p8 image contains `/.bridge-cube/data/coordinator_backup.json` and `nodeDatabase.db`. These private files contain network data. The separate MG24 firmware is outside the disk image. |
+| Custom settings | An installed persistent build uses p8 for the gateway, panel preferences, Zigbee2MQTT, broker database and private wireless profile. Recovery saves the live partition to a verified private image before restoring stock. A dashboard settings export covers only the gateway configuration. |
