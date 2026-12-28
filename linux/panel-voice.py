@@ -115,6 +115,19 @@ def render(tool, message, output):
         wav.writeframes(frames.tobytes())
 
 
+def render_prompts(out):
+    if platform.machine() != "x86_64" or sys.platform != "linux":
+        raise SystemExit(
+            "Build speech on x86_64 Linux or WSL with glibc 2.38+ and dpkg-deb."
+        )
+    with tempfile.TemporaryDirectory() as tmp:
+        for path, digest in PACKAGES.items():
+            subprocess.run(["dpkg-deb", "-x", package(path, digest), tmp], check=True)
+        out.mkdir()
+        for name, message in PROMPTS.items():
+            render(Path(tmp), message, out / f"{name}.wav")
+
+
 def main():
     if sys.argv[1:] == ["--cache-only"]:
         for path, digest in PACKAGES.items():
@@ -122,17 +135,7 @@ def main():
         return
     if sys.argv[1:] or os.geteuid() == 0 or not Path("etc/bridge-stock-root").is_file():
         raise SystemExit("Run inside the extracted Bridge-MT root as a regular user.")
-    if platform.machine() != "x86_64" or sys.platform != "linux":
-        raise SystemExit(
-            "Build speech on x86_64 Linux or WSL with glibc 2.38+ and dpkg-deb."
-        )
-    out = Path("usr/lib/bridge/voice")
-    with tempfile.TemporaryDirectory() as tmp:
-        for path, digest in PACKAGES.items():
-            subprocess.run(["dpkg-deb", "-x", package(path, digest), tmp], check=True)
-        out.mkdir()
-        for name, message in PROMPTS.items():
-            render(Path(tmp), message, out / f"{name}.wav")
+    render_prompts(Path("usr/lib/bridge/voice"))
 
 
 if __name__ == "__main__":

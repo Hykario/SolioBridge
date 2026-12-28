@@ -23,6 +23,19 @@ jobs:
       - name: Verify the pinned base image
         run: python -B linux/bridge_trial.py --verify-public firmware/root.squashfs
       - name: Run offline Python tests
-        run: xvfb-run -a python -B -m unittest discover -s tests
+        run: python -B -m unittest discover -s tests
       - name: Run offline Node tests
         run: node --test tests/bridge-bluetooth.test.cjs tests/test_ipv4.cjs tests/test_panel.cjs tests/test_radio.cjs
+  installer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: cargo fmt --manifest-path installer/Cargo.toml --check
+      - name: Check licenses for the Windows release
+        run: |
+          cargo fetch --locked --manifest-path installer/Cargo.toml
+          python3 -B installer/tools/installer_notices.py --check
+      - run: cargo test --release --locked --manifest-path installer/Cargo.toml

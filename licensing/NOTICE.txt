@@ -1,0 +1,26 @@
+SolioBridge
+Copyright (C) 2026 SolioBridge contributors
+
+SolioBridge's original code is free software. You can redistribute it and/or
+modify it under version 3 only of the GNU General Public License, published by
+the Free Software Foundation (SPDX-License-Identifier: GPL-3.0-only).
+
+This software is distributed in the hope that it will be useful, but WITHOUT
+ANY WARRANTY, including the implied warranty of MERCHANTABILITY or FITNESS
+FOR A PARTICULAR PURPOSE. See GPL-3.0.txt in the installer license folder
+or LICENSE at the root of the source tree for the complete terms.
+
+Third-party software, fonts, libraries and other materials retain their own
+licenses. The license folder contains their notices. The Alpine programs in
+the firmware are separate programs. No project license is granted for SONOFF
+firmware, device-specific keys, third-party marks or private backups.
+
+Source code and instructions
+https://github.com/Hykario/SolioBridge
+https://github.com/Hykario/SolioBridge/releases
+
+For a release download, get the source tree for the exact same tag and
+SolioBridge-Third-Party-Sources.tar alongside the executable. Verify both
+release files against SHA256SUMS. See licensing/README.md for the component
+inventory, build instructions and source archive layout. If you received a
+copy elsewhere, obtain the matching source from that distributor.

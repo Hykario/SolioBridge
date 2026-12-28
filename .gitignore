@@ -1,5 +1,6 @@
 # Private development data never belongs in a release or a commit.
 /dev/
+/installer/target/
 /work/
 /local-backups/
 /.venv/
@@ -24,6 +25,7 @@ node_modules/
 *.rar
 *.tar
 *.tar.*
+!/installer/assets/public.tar.gz
 *.tgz
 *.apk
 *.deb

@@ -1,0 +1,47 @@
+use super::*;
+
+/// Optional build rehearsal. A user's own installer run is input only. No
+/// serial access and no install path. Never make these files CI artifacts.
+#[test]
+#[ignore = "requires a verified private installer run"]
+fn offline_personalized_build() -> Result<()> {
+    use crate::{bundle, disk, job, web};
+    use std::{env, fs, path::PathBuf};
+    let src =
+        PathBuf::from(env::var_os("SOLIO_TEST_RUN").expect("Set SOLIO_TEST_RUN")).join("stock");
+    let source = disk::plan(&src)?;
+    let activity = crate::activity::Reporter::default();
+    let (root, _, public) = job::preflight(&activity)?;
+    let scratch = tempfile::Builder::new()
+        .prefix("test-")
+        .tempdir_in(root.join("dev/local-backups"))?;
+    let stock = scratch.path().join("stock");
+    let release = scratch.path().join("release");
+    fs::create_dir(&stock)?;
+    for item in ["first.img", "second.img", "SHA256SUMS", "factory-macs.json"] {
+        fs::copy(src.join(item), stock.join(item))?;
+    }
+    build(
+        scratch.path(),
+        &public,
+        &source,
+        Ipv4Addr::new(192, 168, 10, 20),
+    )?;
+    bundle::save_tools(&release)?;
+    let destination = tempfile::tempdir()?;
+    let saved = crate::backups::publish(
+        scratch.path(),
+        destination.path(),
+        time::OffsetDateTime::now_utc(),
+    )?;
+    ensure!(crate::backups::single_run(destination.path()).as_ref() == Some(&saved));
+    let (release, _, job) = job::recovery(&saved, &activity)?;
+    ensure!(job.stock == source.stock && job.identity == source.identity);
+    let access = release.join("access");
+    let fp = web::fingerprint(&access)?;
+    ensure!(fs::read_to_string(access.join("fingerprint.txt"))?
+        .lines()
+        .eq(["Certificate SHA-256", fp.as_str()]));
+    ensure!(!access.join("password.txt").exists());
+    Ok(())
+}

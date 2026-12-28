@@ -1,0 +1,16 @@
+Private SolioBridge recovery files for one physical Bridge-MT only.
+Keep this complete run, including stock and release, on separate private storage.
+Use Restore SONOFF in the installer with the latest attempted installation folder.
+The installer needs the CH340, wired Ethernet, working p7 and stable USB-C power.
+Recovery replaces current settings. The MG24 radio keeps its own state.
+Keep every p8 snapshot. Never write a whole-disk file to the bridge.
+
+Emergency command line recovery from this folder requires Python 3.13 or newer
+with OpenSSL PSK and pyserial. Read linux/README.md before proceeding.
+Replace PORT with your CH340 port and power-cycle only at the prompt.
+
+Read-only rehearsal
+python tools/bridge_flash.py --port PORT . --check-restore
+
+Deliberate restore of stock p8 and p6 after a successful rehearsal
+python tools/bridge_flash.py --port PORT . --restore

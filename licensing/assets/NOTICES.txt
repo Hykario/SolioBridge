@@ -1,0 +1,505 @@
+SolioBridge installer assets
+===========================
+
+These notices cover the separate programs and spoken prompts distributed
+in installer/assets/public.tar.gz. They retain their own terms.
+
+dnsmasq 2.91-r1 (Alpine Linux v3.23, aarch64)
+---------------------------------------------
+
+usr/sbin/dnsmasq
+https://pkgs.alpinelinux.org/package/v3.23/main/aarch64/dnsmasq
+
+The upstream notice in src/dnsmasq.c reads as follows.
+
+dnsmasq is Copyright (c) 2000-2025 Simon Kelley
+
+   This program is free software; you can redistribute it and/or modify
+   it under the terms of the GNU General Public License as published by
+   the Free Software Foundation; version 2 dated June, 1991, or
+   (at your option) version 3 dated 29 June, 2007.
+
+   This program is distributed in the hope that it will be useful,
+   but WITHOUT ANY WARRANTY; without even the implied warranty of
+   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+   GNU General Public License for more details.
+
+   You should have received a copy of the GNU General Public License
+   along with this program.  If not, see <http://www.gnu.org/licenses/>.
+
+Additional source credits include
+dnssec.c is Copyright (c) 2012 Giovanni Bajo <rasky@develer.com>
+and Copyright (c) 2012-2025 Simon Kelley
+ipset.c is Copyright (c) 2013 Jason A. Donenfeld <Jason@zx2c4.com>. All Rights Reserved.
+tables.c is Copyright (c) 2014 Sven Falempin  All Rights Reserved.
+
+The SolioBridge package carries Alpine's executable unchanged. The archive
+licensing/assets/dnsmasq-2.91-r1-source.tar contains dnsmasq-2.91.tar.xz
+with both upstream license texts (COPYING and COPYING-v3), and the Alpine
+build recipe, patches and packaging files for this version. The project
+also supplies the GPL texts in licensing/texts/GPL-2.txt and LICENSE.
+See licensing/assets/README.md in the matching SolioBridge source release
+for source package details and verification instructions.
+
+hostapd and hostapd_cli 2.11-r4 (Alpine Linux v3.23, aarch64)
+------------------------------------------------------------
+
+usr/sbin/hostapd and usr/bin/hostapd_cli
+https://pkgs.alpinelinux.org/package/v3.23/main/aarch64/hostapd
+https://w1.fi/releases/hostapd-2.11.tar.gz
+
+hostapd - user space IEEE 802.11 AP and IEEE 802.1X/WPA/WPA2/EAP
+	  Authenticator and RADIUS authentication server
+================================================================
+
+Copyright (c) 2002-2024, Jouni Malinen <j@w1.fi> and contributors
+All Rights Reserved.
+
+This program is licensed under the BSD license (the one with
+advertisement clause removed).
+
+If you are submitting changes to the project, please see CONTRIBUTIONS
+file for more instructions.
+
+
+
+License
+-------
+
+This software may be distributed, used, and modified under the terms of
+BSD license:
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+1. Redistributions of source code must retain the above copyright
+   notice, this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright
+   notice, this list of conditions and the following disclaimer in the
+   documentation and/or other materials provided with the distribution.
+
+3. Neither the name(s) of the above-listed copyright holder(s) nor the
+   names of its contributors may be used to endorse or promote products
+   derived from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+Additional upstream notices
+----------------------------
+
+src/drivers/nl80211_copy.h
+
+802.11 netlink interface public header
+
+Copyright 2006-2010 Johannes Berg <johannes@sipsolutions.net>
+Copyright 2008 Michael Wu <flamingice@sourmilk.net>
+Copyright 2008 Luis Carlos Cobo <luisca@cozybit.com>
+Copyright 2008 Michael Buesch <m@bues.ch>
+Copyright 2008, 2009 Luis R. Rodriguez <lrodriguez@atheros.com>
+Copyright 2008 Jouni Malinen <jouni.malinen@atheros.com>
+Copyright 2008 Colin McCabe <colin@cozybit.com>
+Copyright 2015-2017	Intel Deutschland GmbH
+Copyright (C) 2018-2023 Intel Corporation
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+src/utils/radiotap.c and src/utils/radiotap.h
+
+The ISC alternative applies to the radiotap parser.
+Copyright 2007 Andy Green <andy@warmcat.com>
+Copyright 2009 Johannes Berg <johannes@sipsolutions.net>
+Copyright (c) 2017		Intel Deutschland GmbH
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+src/wps/wps_upnp.c
+
+Copyright (c) 2006-2007 Sony Corporation. All Rights Reserved.
+
+ File Name: upnp_wps_device.c
+ Description: EAP-WPS UPnP device source
+
+  Redistribution and use in source and binary forms, with or without
+  modification, are permitted provided that the following conditions
+  are met:
+
+    * Redistributions of source code must retain the above copyright
+      notice, this list of conditions and the following disclaimer.
+    * Redistributions in binary form must reproduce the above copyright
+      notice, this list of conditions and the following disclaimer in
+      the documentation and/or other materials provided with the
+      distribution.
+    * Neither the name of Sony Corporation nor the names of its
+      contributors may be used to endorse or promote products derived
+      from this software without specific prior written permission.
+
+  THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+  "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+  LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+  A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+  OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+  SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+  LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+  DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+  THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+  (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+  OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+Portions from Intel libupnp files, e.g. genlib/net/http/httpreadwrite.c
+typical header:
+
+Copyright (c) 2000-2003 Intel Corporation
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+* Redistributions of source code must retain the above copyright notice,
+this list of conditions and the following disclaimer.
+* Redistributions in binary form must reproduce the above copyright notice,
+this list of conditions and the following disclaimer in the documentation
+and/or other materials provided with the distribution.
+* Neither name of Intel Corporation nor the names of its contributors
+may be used to endorse or promote products derived from this software
+without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL INTEL OR
+CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY
+OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+Spoken prompts
+--------------
+
+The eight PCM WAV prompts were synthesized from SolioBridge text with
+CMU Flite 2.2, voice cmu_us_slt, on the build host. SolioBridge applies
+gain control, fades, sample rate conversion and stereo duplication.
+The public archive contains the rendered prompts. Flite, the voice model
+and ALSA stay on the build host. The following credits describe the tools
+and voice used to produce this audio.
+
+https://github.com/festvox/flite/blob/v2.2/COPYING
+
+Language Technologies Institute
+                     Carnegie Mellon University
+                      Copyright (c) 1999-2017
+                        All Rights Reserved.
+
+  Permission is hereby granted, free of charge, to use and distribute
+  this software and its documentation without restriction, including
+  without limitation the rights to use, copy, modify, merge, publish,
+  distribute, sublicense, and/or sell copies of this work, and to
+  permit persons to whom this work is furnished to do so, subject to
+  the following conditions:
+   1. The code must retain the above copyright notice, this list of
+      conditions and the following disclaimer.
+   2. Any modifications must be clearly marked as such.
+   3. Original authors' names are not deleted.
+   4. The authors' names are not used to endorse or promote products
+      derived from this software without specific prior written
+      permission.
+
+  CARNEGIE MELLON UNIVERSITY AND THE CONTRIBUTORS TO THIS WORK
+  DISCLAIM ALL WARRANTIES WITH REGARD TO THIS SOFTWARE, INCLUDING
+  ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS, IN NO EVENT
+  SHALL CARNEGIE MELLON UNIVERSITY NOR THE CONTRIBUTORS BE LIABLE
+  FOR ANY SPECIAL, INDIRECT OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+  WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN
+  AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
+  ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
+  THIS SOFTWARE.
+
+https://github.com/festvox/flite/blob/v2.2/lang/cmu_us_slt/cmu_us_slt.c
+
+Language Technologies Institute
+                     Carnegie Mellon University
+                      Copyright (c) 1999-2007
+                        All Rights Reserved.
+
+  Permission is hereby granted, free of charge, to use and distribute
+  this software and its documentation without restriction, including
+  without limitation the rights to use, copy, modify, merge, publish,
+  distribute, sublicense, and/or sell copies of this work, and to
+  permit persons to whom this work is furnished to do so, subject to
+  the following conditions:
+   1. The code must retain the above copyright notice, this list of
+      conditions and the following disclaimer.
+   2. Any modifications must be clearly marked as such.
+   3. Original authors' names are not deleted.
+   4. The authors' names are not used to endorse or promote products
+      derived from this software without specific prior written
+      permission.
+
+  CARNEGIE MELLON UNIVERSITY AND THE CONTRIBUTORS TO THIS WORK
+  DISCLAIM ALL WARRANTIES WITH REGARD TO THIS SOFTWARE, INCLUDING
+  ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS, IN NO EVENT
+  SHALL CARNEGIE MELLON UNIVERSITY NOR THE CONTRIBUTORS BE LIABLE
+  FOR ANY SPECIAL, INDIRECT OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+  WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN
+  AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
+  ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
+  THIS SOFTWARE.
+
+             Author:  Alan W Black (awb@cs.cmu.edu)
+               Date:  November 2007
+
+Additional author attributions from the hostapd 2.11 source distribution
+------------------------------------------------------------------------
+
+These credits include optional features upstream.
+
+Copyright (C) 2018-2023 Intel Corporation
+Copyright (C) 2019 Intel Corporation
+Copyright (C) 2019, Intel Corporation
+Copyright (C) 2022, Qualcomm Innovation Center, Inc.
+Copyright (C) 2024, Qualcomm Innovation Center, Inc.
+Copyright (c) 2000-2003 Intel Corporation
+Copyright (c) 2002-2003, Jouni Malinen <j@w1.fi>
+Copyright (c) 2002-2004, Instant802 Networks, Inc.
+Copyright (c) 2002-2005, Jouni Malinen <j@w1.fi>
+Copyright (c) 2002-2006, Jouni Malinen <j@w1.fi>
+Copyright (c) 2002-2007, Jouni Malinen <j@w1.fi>
+Copyright (c) 2002-2009, 2011-2022, Jouni Malinen <j@w1.fi>
+Copyright (c) 2002-2009, 2012, 2014-2022, Jouni Malinen <j@w1.fi>
+Copyright (c) 2002-2009, 2012-2015, Jouni Malinen <j@w1.fi>
+Copyright (c) 2002-2009, Jouni Malinen <j@w1.fi>
+Copyright (c) 2002-2010, Jouni Malinen <j@w1.fi>
+Copyright (c) 2002-2012, Jouni Malinen <j@w1.fi>
+Copyright (c) 2002-2013, Jouni Malinen <j@w1.fi>
+Copyright (c) 2002-2014, Jouni Malinen <j@w1.fi>
+Copyright (c) 2002-2015, Jouni Malinen <j@w1.fi>
+Copyright (c) 2002-2017, Jouni Malinen <j@w1.fi>
+Copyright (c) 2002-2018, Jouni Malinen <j@w1.fi>
+Copyright (c) 2002-2019, Jouni Malinen <j@w1.fi>
+Copyright (c) 2002-2021, Jouni Malinen <j@w1.fi>
+Copyright (c) 2002-2022, Jouni Malinen <j@w1.fi>
+Copyright (c) 2002-2024, Jouni Malinen <j@w1.fi>
+Copyright (c) 2003-2004, Instant802 Networks, Inc.
+Copyright (c) 2003-2005, Jouni Malinen <j@w1.fi>
+Copyright (c) 2003-2006, Jouni Malinen <j@w1.fi>
+Copyright (c) 2003-2007, Jouni Malinen <j@w1.fi>
+Copyright (c) 2003-2009, 2011-2012, Jouni Malinen <j@w1.fi>
+Copyright (c) 2003-2009, Jouni Malinen <j@w1.fi>
+Copyright (c) 2003-2011, Jouni Malinen <j@w1.fi>
+Copyright (c) 2003-2012, Jouni Malinen <j@w1.fi>
+Copyright (c) 2003-2015, Jouni Malinen <j@w1.fi>
+Copyright (c) 2003-2016, Jouni Malinen <j@w1.fi>
+Copyright (c) 2003-2017, Jouni Malinen <j@w1.fi>
+Copyright (c) 2003-2018, Jouni Malinen <j@w1.fi>
+Copyright (c) 2003-2019, Jouni Malinen <j@w1.fi>
+Copyright (c) 2003-2022, Jouni Malinen <j@w1.fi>
+Copyright (c) 2003-2024, Jouni Malinen <j@w1.fi>
+Copyright (c) 2004, 2Wire, Inc
+Copyright (c) 2004, Gunter Burchardt <tira@isx.de>
+Copyright (c) 2004, Jouni Malinen <j@w1.fi>
+Copyright (c) 2004, Sam Leffler <sam@errno.com>
+Copyright (c) 2004, Video54 Technologies
+Copyright (c) 2004-2005, Jouni Malinen <j@w1.fi>
+Copyright (c) 2004-2006, 2012, Jouni Malinen <j@w1.fi>
+Copyright (c) 2004-2006, Jouni Malinen <j@w1.fi>
+Copyright (c) 2004-2007, 2012, Jouni Malinen <j@w1.fi>
+Copyright (c) 2004-2007, Jouni Malinen <j@w1.fi>
+Copyright (c) 2004-2008, 2012, Jouni Malinen <j@w1.fi>
+Copyright (c) 2004-2008, 2012-2015, Jouni Malinen <j@w1.fi>
+Copyright (c) 2004-2008, 2012-2019, Jouni Malinen <j@w1.fi>
+Copyright (c) 2004-2008, Jouni Malinen <j@w1.fi>
+Copyright (c) 2004-2009, 2011-2015, Jouni Malinen <j@w1.fi>
+Copyright (c) 2004-2009, 2012, Jouni Malinen <j@w1.fi>
+Copyright (c) 2004-2009, Jouni Malinen <j@w1.fi>
+Copyright (c) 2004-2011, Jouni Malinen <j@w1.fi>
+Copyright (c) 2004-2012, Jouni Malinen <j@w1.fi>
+Copyright (c) 2004-2013, Jouni Malinen <j@w1.fi>
+Copyright (c) 2004-2014, Jouni Malinen <j@w1.fi>
+Copyright (c) 2004-2015, Jouni Malinen <j@w1.fi>
+Copyright (c) 2004-2016, Jouni Malinen <j@w1.fi>
+Copyright (c) 2004-2017, Jouni Malinen <j@w1.fi>
+Copyright (c) 2004-2018, Jouni Malinen <j@w1.fi>
+Copyright (c) 2004-2019, Jouni Malinen <j@w1.fi>
+Copyright (c) 2004-2022, Jouni Malinen <j@w1.fi>
+Copyright (c) 2004-2024, Jouni Malinen <j@w1.fi>
+Copyright (c) 2005, Jouni Malinen <j@w1.fi>
+Copyright (c) 2005, Sam Leffler <sam@errno.com>
+Copyright (c) 2005-2006, Devicescape Software, Inc.
+Copyright (c) 2005-2006, Jouni Malinen <j@w1.fi>
+Copyright (c) 2005-2007, 2012-2017, Jouni Malinen <j@w1.fi>
+Copyright (c) 2005-2007, Jouni Malinen <j@w1.fi>
+Copyright (c) 2005-2008, 2012, Jouni Malinen <j@w1.fi>
+Copyright (c) 2005-2008, Jouni Malinen <j@w1.fi>
+Copyright (c) 2005-2009, 2011, Jouni Malinen <j@w1.fi>
+Copyright (c) 2005-2009, 2011-2019, Jouni Malinen <j@w1.fi>
+Copyright (c) 2005-2009, Jouni Malinen <j@w1.fi>
+Copyright (c) 2005-2010, 2012, Jouni Malinen <j@w1.fi>
+Copyright (c) 2005-2012, Jouni Malinen <j@w1.fi>
+Copyright (c) 2005-2015, Jouni Malinen <j@w1.fi>
+Copyright (c) 2005-2019, Jouni Malinen <j@w1.fi>
+Copyright (c) 2006, Devicescape Software, Inc.
+Copyright (c) 2006, Jouni Malinen <j@w1.fi>
+Copyright (c) 2006-2007 <j@w1.fi>
+Copyright (c) 2006-2007 Sony Corporation
+Copyright (c) 2006-2007 Sony Corporation. All Rights Reserved.
+Copyright (c) 2006-2007, Jouni Malinen <j@w1.fi>
+Copyright (c) 2006-2009, Jouni Malinen <j@w1.fi>
+Copyright (c) 2006-2011, Jouni Malinen <j@w1.fi>
+Copyright (c) 2006-2014, Jouni Malinen <j@w1.fi>
+Copyright (c) 2006-2015, Jouni Malinen <j@w1.fi>
+Copyright (c) 2006-2018, Jouni Malinen <j@w1.fi>
+Copyright (c) 2006-2019, Jouni Malinen <j@w1.fi>
+Copyright (c) 2007, Johannes Berg <johannes@sipsolutions.net>
+Copyright (c) 2007, Jouni Malinen <j@w1.fi>
+Copyright (c) 2007-2008 Intel Corporation
+Copyright (c) 2007-2008, Intel Corporation
+Copyright (c) 2007-2008, Jouni Malinen <j@w1.fi>
+Copyright (c) 2007-2009, 2012, Jouni Malinen <j@w1.fi>
+Copyright (c) 2007-2009, Jouni Malinen <j@w1.fi>
+Copyright (c) 2007-2010, Jouni Malinen <j@w1.fi>
+Copyright (c) 2007-2012, Jouni Malinen <j@w1.fi>
+Copyright (c) 2007-2014, Jouni Malinen <j@w1.fi>
+Copyright (c) 2007-2016, Jouni Malinen <j@w1.fi>
+Copyright (c) 2008, Atheros Communications
+Copyright (c) 2008, Jouni Malinen <j@w1.fi>
+Copyright (c) 2008-2009 Atheros Communications
+Copyright (c) 2008-2011, Jouni Malinen <j@w1.fi>
+Copyright (c) 2008-2012 Jouke Witteveen
+Copyright (c) 2008-2012, Jouni Malinen <j@w1.fi>
+Copyright (c) 2008-2016, Jouni Malinen <j@w1.fi>
+Copyright (c) 2008-2019, Jouni Malinen <j@w1.fi>
+Copyright (c) 2009, 2012, Jouni Malinen <j@w1.fi>
+Copyright (c) 2009, Atheros Communications
+Copyright (c) 2009, Atheros Communications, Inc.
+Copyright (c) 2009, Dan Harkins <dharkins@lounge.org>
+Copyright (c) 2009, Jouni Malinen <j@w1.fi>
+Copyright (c) 2009-2010, Atheros Communications
+Copyright (c) 2009-2010, Jouni Malinen <j@w1.fi>
+Copyright (c) 2009-2012, Masashi Honma <masashi.honma@gmail.com>
+Copyright (c) 2009-2013, Jouni Malinen <j@w1.fi>
+Copyright (c) 2009-2014, Jouni Malinen <j@w1.fi>
+Copyright (c) 2009-2015, Jouni Malinen <j@w1.fi>
+Copyright (c) 2009-2019, Jouni Malinen <j@w1.fi>
+Copyright (c) 2010, Atheros Communications
+Copyright (c) 2010, Atheros Communications, Inc.
+Copyright (c) 2010, Dan Harkins <dharkins@lounge.org>
+Copyright (c) 2010, Jouni Malinen <j@w1.fi>
+Copyright (c) 2010-2011, Atheros Communications
+Copyright (c) 2010-2011, Atheros Communications, Inc.
+Copyright (c) 2010-2011, Jouni Malinen <j@w1.fi>
+Copyright (c) 2010-2012, Jouni Malinen <j@w1.fi>
+Copyright (c) 2011, Atheros Communications
+Copyright (c) 2011, Jouni Malinen <j@w1.fi>
+Copyright (c) 2011-2012, Qualcomm Atheros
+Copyright (c) 2011-2012, Qualcomm Atheros, Inc.
+Copyright (c) 2011-2013 Qualcomm Atheros, Inc.
+Copyright (c) 2011-2013, Jouni Malinen <j@w1.fi>
+Copyright (c) 2011-2013, Qualcomm Atheros, Inc.
+Copyright (c) 2011-2014, Jouni Malinen <j@w1.fi>
+Copyright (c) 2011-2014, Qualcomm Atheros, Inc.
+Copyright (c) 2011-2017, Qualcomm Atheros
+Copyright (c) 2011-2017, Qualcomm Atheros, Inc.
+Copyright (c) 2011-2019, Jouni Malinen <j@w1.fi>
+Copyright (c) 2012, Jouni Malinen <j@w1.fi>
+Copyright (c) 2012, Michael Braun <michael-dev@fami-braun.de>
+Copyright (c) 2012-2013, Jouni Malinen <j@w1.fi>
+Copyright (c) 2012-2013, Qualcomm Atheros, Inc.
+Copyright (c) 2012-2014, Qualcomm Atheros, Inc.
+Copyright (c) 2012-2016, Jouni Malinen <j@w1.fi>
+Copyright (c) 2013 Cozybit, Inc.
+Copyright (c) 2013 Qualcomm Atheros, Inc.
+Copyright (c) 2013, Jouni Malinen <j@w1.fi>
+Copyright (c) 2013, Mark Kettenis
+Copyright (c) 2013, Qualcomm Atheros, Inc.
+Copyright (c) 2013-2014, Qualcomm Atheros, Inc.
+Copyright (c) 2013-2017, Qualcomm Atheros, Inc.
+Copyright (c) 2014, Jouni Malinen <j@w1.fi>
+Copyright (c) 2014, Qualcomm Atheros, Inc.
+Copyright (c) 2014-2015, Jouni Malinen <j@w1.fi>
+Copyright (c) 2014-2017, Jouni Malinen <j@w1.fi>
+Copyright (c) 2014-2017, Qualcomm Atheros, Inc.
+Copyright (c) 2014-2019, Jouni Malinen <j@w1.fi>
+Copyright (c) 2015 Google, Inc.
+Copyright (c) 2015, Jouni Malinen <j@w1.fi>
+Copyright (c) 2015, Pali Rohár <pali.rohar@gmail.com>
+Copyright (c) 2015, Qualcomm Atheros, Inc.
+Copyright (c) 2015-2017, Jouni Malinen <j@w1.fi>
+Copyright (c) 2016, Jouni Malinen <j@w1.fi>
+Copyright (c) 2016, Qualcomm Atheros, Inc.
+Copyright (c) 2016, Sabrina Dubroca <sd@queasysnail.net> and Red Hat, Inc.
+Copyright (c) 2016-2017, Jouni Malinen <j@w1.fi>
+Copyright (c) 2016-2017, Qualcomm Atheros, Inc.
+Copyright (c) 2017              Intel Deutschland GmbH
+Copyright (c) 2017, Jouni Malinen <j@w1.fi>
+Copyright (c) 2017, Qualcomm Atheros, Inc.
+Copyright (c) 2018, Mathy Vanhoef
+Copyright (c) 2018-2019, Toke Høiland-Jørgensen <toke@toke.dk>
+Copyright (c) 2018-2020, The Linux Foundation
+Copyright (c) 2019 John Crispin <john@phrozen.org>
+Copyright (c) 2019, The Linux Foundation
+Copyright (c) 2019-2020, The Linux Foundation
+Copyright (c) 2020, Broadcom Corporation.
+Copyright (c) 2020, The Linux Foundation
+Copyright (c) 2021, Jouni Malinen <j@w1.fi>
+Copyright (c) 2021, Patrick Steinhardt <ps@pks.im>
+Copyright (c) 2021-2022, Qualcomm Innovation Center, Inc.
+Copyright (c) 2021-2023, Qualcomm Innovation Center, Inc.
+Copyright (c) 2022, Jouni Malinen <j@w1.fi>
+Copyright (c) 2022, Qualcomm Innovation Center, Inc.
+Copyright (c) 2024, Qualcomm Innovation Center, Inc.
+Copyright 2002-2003, Instant802 Networks, Inc.
+Copyright 2003, Instant802 Networks, Inc.
+Copyright 2003, Jouni Malinen <j@w1.fi>
+Copyright 2003-2004, Instant802 Networks, Inc.
+Copyright 2003-2006, Jouni Malinen <j@w1.fi>
+Copyright 2005, Devicescape Software, Inc.
+Copyright 2005-2006, Devicescape Software, Inc.
+Copyright 2006-2010 Johannes Berg <johannes@sipsolutions.net>
+Copyright 2007          Andy Green <andy@warmcat.com>
+Copyright 2008 Atheros Communications
+Copyright 2008 Atheros Communications.
+Copyright 2008 Colin McCabe <colin@cozybit.com>
+Copyright 2008 Jouni Malinen <jouni.malinen@atheros.com>
+Copyright 2008 Luis Carlos Cobo <luisca@cozybit.com>
+Copyright 2008 Michael Buesch <m@bues.ch>
+Copyright 2008 Michael Wu <flamingice@sourmilk.net>
+Copyright 2008, 2009 Luis R. Rodriguez <lrodriguez@atheros.com>
+Copyright 2009          Johannes Berg <johannes@sipsolutions.net>
+Copyright 2015-2017     Intel Deutschland GmbH
+Copyright(c) 2011 - 2016 Intel Corporation. All rights reserved.
+Copyright(c) 2013 - 2016 Intel Mobile Communications GmbH.
+Copyright(c) 2015 Intel Deutschland GmbH
