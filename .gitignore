@@ -1,5 +1,6 @@
 # Private development data never belongs in a release or a commit.
 /dev/
+/installer/target/
 /work/
 /local-backups/
 /.venv/

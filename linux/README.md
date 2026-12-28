@@ -137,7 +137,8 @@ The QEMU lab uses a virtual disk and local ports. Its data and test controls are
 | Gateway | `python linux/lab.py --z2m` to build, `--reuse` to restart or `--rollback` to use the other slot. Open [dashboard](http://127.0.0.1:18081/) or [onboarding](http://127.0.0.1:18080/). |
 | Disposable gateway tests | Start `python linux/lab.py --reuse --fixture`, run `python tests/test_dashboard.py` and `python tests/test_gateway.py`. Relaunch and run `python tests/test_gateway.py --after-reboot`. |
 | Broker and serial | With the disposable fixture in TCP mode, run `node tests/test_recovery.cjs`, `python tests/test_load.py --seconds 120` and `python tests/test_broker_limit.py` separately. The serial loopback uses a pseudo-terminal. |
-| Installer and storage | `python -B -m unittest discover -s tests -p "test_bridge_*.py"` uses synthetic files. Shell tests need POSIX sh and GNU coreutils. |
+| Desktop installer | `cargo test --locked --release --manifest-path installer/Cargo.toml` tests the Rust workflow with simulated hardware. |
+| Command line recovery and storage | `python -B -m unittest discover -s tests -p "test_bridge_*.py"` uses synthetic files. Shell tests need POSIX sh and GNU coreutils. |
 | Reset and identity | Run `python3 -B tests/test_factory_reset.py` and `python3 -B tests/test_network_identity.py` on Linux or WSL with OpenSSL. These use temporary directories and a fake console. |
 | Button, IPv4 and login | Run `node --test tests/test_panel.cjs tests/test_ipv4.cjs tests/test_radio.cjs tests/test_ethernet_proxy.cjs`. Then run `node tests/test_enrollment.cjs` separately. The two browser tests use the same local ports and require OpenSSL, Playwright and Chromium. |
 | Zigbee defaults | After building the lab dependencies, run `node --test tests/test_zigbee.cjs` to check the pinned onboarding logic and simulate Ember startup without a coordinator. |

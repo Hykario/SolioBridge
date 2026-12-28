@@ -25,10 +25,19 @@ These observations apply to the tested builds and board revision. Recheck a new 
 | IPv4 | In RAM, leaving an Ethernet trial unconfirmed restored DHCP after 90 seconds. On the installed build, mobile Chromium applied and confirmed static IPv4 independently on each interface using its existing lease address, then restored and confirmed DHCP on both. Simulated tests cover conflicting addresses and a boot with both profiles static. |
 | Reconnection | Both MACs matched the private archive before and after an orderly restart. The password, DHCP leases, Wi-Fi profile, Bluetooth setting and standalone Zigbee2MQTT state survived. During post-boot checks one login returned a wait page and one Wi-Fi navigation failed. Three subsequent Wi-Fi browser runs passed, as did 24 fresh HTTP redirects and certificate-pinned sign-in page loads on each interface. The transient failures remain unexplained. |
 | Panel | [Physical button, RGB and speaker trials](software.md#peripheral-support-on-the-stock-kernel) passed. The installed gateway logged a tap and a three-second hold. The hold turned off the light and the System page restored green. Browser controls cycled colors and played a tone. Chromium checked layouts at 380 and 1,280 pixels. |
+| [Physical factory reset](../linux/README.md#physical-factory-reset) | The operator confirmed that the hardware button reset the bridge successfully. The test record does not cover cancellation, interrupted cleanup, rejection of old credentials, first-password setup after reset or whether an eligible factory network resumed without Zigbee2MQTT onboarding. |
 
 The [UART launcher](../linux/bridge_trial.py) changes the console and init for one boot. Recovery selects p7. Leave the saved U-Boot environment intact.
 
-The [rollback rehearsal](../linux/README.md#write-or-restore-p6) passed on the physical bridge both before installation and after p8 changed. It verified all four changed extents without writing. After returning from p7, the original MQTT topic and both browser interfaces passed a second check. Physical stock restoration, sudden power loss and formation of a new Zigbee network remain untested.
+The [rollback rehearsal](../linux/README.md#write-or-restore-p6) passed on the physical bridge both before installation and after p8 changed. It verified all four changed extents without writing. After returning from p7, the original MQTT topic and both browser interfaces passed a second check.
+
+**Physical stock restore**
+
+The operator confirmed that the [Rust desktop installer](../firmware/README.md#desktop-installer) successfully installed SolioBridge and restored SONOFF on the bridge. [Upgrades](#updating-p6-with-a-personalized-ethernet-build) use a separate manual procedure.
+
+In a separate test after an orderly restart, the [Python recovery routines](../linux/bridge_flash.py) used p7 to save the unmounted p8. A separate copy passed `e2fsck -fn` and contained one paired device in the Zigbee2MQTT database. Recovery restored and verified four 16 MiB regions on p8 and the 49,954,816-byte prefix on p6. Before reboot, the SHA-256 of all 503,316,480 bytes matched the original stock capture. U-Boot authenticated the kernel. The bridge returned at a different DHCP address. Its Ethernet MAC matched the factory record bound to the stock capture, and `bridgemt.local` served the original SONOFF web app 2.6.0.12.
+
+Paired device operation after recovery, sudden power loss and formation of a new Zigbee network remain untested.
 
 ### Updating p6 with a personalized Ethernet build
 
@@ -71,7 +80,7 @@ If a proposed release is shorter than the installed one, the installer refuses t
 
 ## Confirmed U-Boot console access
 
-Use the [shield-side pad map](README.md#ch340-listening-test). Verify 3.3 V logic compatibility in both directions. Connect GND to GND, TX1 to CH340 RXD and RX1 to CH340 TXD. Leave adapter supply pins disconnected and power the board over USB-C.
+Use the [shield-side solder points and CH340 wiring diagram](README.md#shield-side). Verify 3.3 V logic compatibility in both directions. Connect GND to GND, TX1 to CH340 RXD and RX1 to CH340 TXD. Leave adapter supply pins disconnected and power the board over USB-C.
 
 At 115200 baud, 8N1 with no flow control, the launcher sends one Space as soon as `In:    serial` appears. This interrupted the zero-second countdown on U-Boot 2021.10, SDK 197, and produced the `SigmaStar #` prompt. Ethernet became available under Linux. Let the launcher handle the console during installation.
 

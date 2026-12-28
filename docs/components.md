@@ -9,6 +9,6 @@ The [base image](../firmware/README.md) is a pinned ARM64 userspace. The install
 | Wi-Fi services | [Pinned radio packages](../linux/radio-pack.json) and [builder](../linux/radio-pack.py) |
 | Voice prompts | [Flite](https://github.com/festvox/flite) and the [prompt builder](../linux/panel-voice.py) |
 | Inter | [Upstream font](https://github.com/rsms/inter) and [included SIL Open Font License](../linux/Inter-LICENSE.txt) |
-| Windows installer | [Pinned packaging dependencies](../ci/requirements-windows.txt) |
+| Windows installer | [Rust dependencies](../installer/Cargo.toml) and [locked versions](../installer/Cargo.lock) |
 
 Third-party components retain their respective licenses. See the upstream projects for source and license notices.

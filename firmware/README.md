@@ -5,7 +5,7 @@ The [base image](root.squashfs) is the exact read-only ARM64 Alpine root that bo
 | Artifact | Purpose |
 | --- | --- |
 | [root.squashfs](root.squashfs) and [SHA256SUMS](SHA256SUMS) | Tested build `bridge-mt-c405809beee0`, 42,291,200 bytes. Serves wired health status on port 8082. Also supplies the RAM helper for encrypted transfers. |
-| [prepare.sh](prepare.sh) and [web services](../linux/ethernet.cjs) | Add the [SolioBridge dashboard](../linux/index.html), [manager](../linux/manager.cjs), panel controls, [Wi-Fi and Bluetooth](../linux/README.md#wi-fi-and-bluetooth), [Zigbee2MQTT setup](../docs/software.md#serial-compatibility) and a unique HTTPS identity. The resulting image and recovery files stay in `dev/local-backups/`. |
+| [prepare.sh](prepare.sh) and [web services](../linux/ethernet.cjs) | Add the [SolioBridge dashboard](../linux/index.html), [manager](../linux/manager.cjs), panel controls, [Wi-Fi and Bluetooth](../linux/README.md#wi-fi-and-bluetooth), [Zigbee2MQTT setup](../docs/software.md#serial-compatibility) and a unique HTTPS identity. Manual builds stay in `dev/local-backups/`. The desktop installer saves complete backups in Documents. |
 | [Installer](../linux/bridge_flash.py) | Checks both backups, stages install and recovery payloads in RAM, verifies the full disk before and after the write, and checks startup after reboot. |
 
 **Never submit these files to the SONOFF web updater, copy them to the USB update device or write them over the whole disk.** The installed Ethernet image contains a per-device TLS private key. Never share that image or a stock backup.
@@ -16,13 +16,33 @@ Use **SolioBridge-Installer.exe** for a first install on unmodified SONOFF Bridg
 
 Build the installer [from source](#run-or-package-the-installer) or use a published installer and its matching `SHA256SUMS` from the same [release](https://github.com/Hykario/SolioBridge/releases). If no installer is listed, use the source instructions. Before launching, compare the entry with `Get-FileHash .\SolioBridge-Installer.exe -Algorithm SHA256` in PowerShell.
 
-The Windows x64 executable bundles Python, serial support and the public firmware files. For installation it needs **3 GiB free**, Internet access to cache verified build packages on first use and an x86-64 Linux builder. On Windows, use Ubuntu 24.04 in WSL with a regular user. Complete the distribution’s first launch and install the build tools inside Ubuntu with `sudo apt update && sudo apt install squashfs-tools python3 openssl dpkg diffutils ca-certificates`. Recovery runs offline without WSL.
+The native Rust executable includes serial support, TLS and the public firmware files. Windows needs no Python installation. Allow **3 GiB free**, Internet access to cache verified packages on first use and an x86-64 Linux builder. Use Ubuntu 24.04 in WSL with a regular user. The firmware build scripts use Python inside Linux. Install their dependencies in Ubuntu with `sudo apt update && sudo apt install squashfs-tools python3 openssl dpkg diffutils ca-certificates`. Recovery runs offline without WSL.
 
-1. With power disconnected, follow the [3.3 V pad map](../docs/README.md#ch340-listening-test). Connect only ground, TX and RX. Keep VCC and FLASH disconnected. Connect wired Ethernet to a trusted network with DHCP. Leave the CH340 attached to the PC and close other serial tools.
+### Solder the UART wires
+
+Use a CH340 USB-to-UART adapter with **3.3 V logic** in both directions. **Unplug the bridge and the adapter before soldering.**
+
+Leave the metal shield in place. Turn the board so the Ethernet socket is on the left with the blue capacitor below it. Solder one wire to each of the [three gold pads on the right edge](../docs/README.md#shield-side). From top to bottom, connect **GND to GND**, **RX1 to TXD** and **TX1 to RXD**. Follow the printed labels on the adapter because its pin order can vary.
+
+[![Bridge-MT V1.1 shield side and enlarged UART pads. CH340 TXD sends to RX1, TX1 sends to CH340 RXD, and both share GND.](../docs/hardware/uart-wiring.png)](../docs/hardware/uart-wiring.png)
+
+Leave all adapter supply pins and the FLASH jumper disconnected. **Power the bridge through USB-C only when prompted.**
+
+### Install SolioBridge
+
+**Check your Documents location before installing.** The app uses the current Windows Documents folder, including moved, localized and OneDrive locations. If it syncs, private disk images and keys may be uploaded. Allow 3 GiB free on each drive if your installer workspace and Documents are on different drives.
+
+1. Connect Ethernet to a trusted network with DHCP. Plug the CH340 into the PC and close other serial tools.
 2. Launch the installer. Select the adapter and builder if multiple choices appear. Confirm the p6 replacement and choose **Install SolioBridge**. Connect USB-C power when prompted. Keep power connected while the installer handles subsequent boots.
-3. Stay nearby. The installer reads the disk twice, checks both captures, reads factory MACs, obtains the Ethernet lease and builds the private image. During the temporary RAM trial, tap the flashing blue button once within 60 seconds. Leave the browser closed. The installer tests both HTTPS services and MQTT with a temporary password, rehearses recovery and checks the live disk before writing p6.
+3. The installer reads the disk twice, checks both captures, reads factory MACs and builds the private image. At **Test in RAM**, leave the dashboard closed. Click **Ready to tap** when you are beside the bridge. Once the light flashes blue, press and release the button once in less than a second. If you miss the 60-second window, select **Try another 60 seconds**. The builder and backups stay in place during this retry. The installer tests both HTTPS services and MQTT with a temporary password, rehearses recovery and checks the live disk before writing p6.
 4. After whole-disk verification and reboot, choose **Open dashboard**. Match the displayed certificate fingerprint and [create the permanent password](../linux/README.md#first-password). This requires a separate approval tap. Confirm Zigbee2MQTT is running.
-5. Select **Open backups**. Keep the entire installation folder on separate private storage, including `stock/`, `release/`, the recovery tools and any later snapshots. The Windows executable stores runs under `%LOCALAPPDATA%\SolioBridge\<bundle>\dev\local-backups\install-*`. Running from source uses the checkout’s `dev/local-backups/`.
+5. Select **Open backups** to open this run’s folder. You can also select **Copy path** and paste it into the File Explorer address bar. Keep the entire installation folder on separate private storage, including `stock/`, `release/`, the recovery tools and any later snapshots. The desktop installer saves each completed backup in `Documents\SolioBridge\backups_YYYY-MM-DD_HH-MM-SS` before testing in RAM. If a build stops before the archive is ready, keep the staging folder shown on screen.
+
+**Live activity** shows the current operation and how long it has been running. Network startup checks share a retry window, so the remaining time can keep counting down when the service being checked changes. Transfers show measured progress. During the partition 6 write and readback the bridge returns a single result, so the installer shows elapsed time. Keep power connected.
+
+Open **View all** to review completed checks and their times since the start of this run. After an error, use **View activity** before returning to setup. For troubleshooting, share the last activity and the most recent completed checks. Keep the backup path, private files and console logs private.
+
+The ready and retry prompts wait up to ten minutes. A different browser taking ownership, a changed identity or an unexpected storage mode stops the trial. If the installer reports **Stopped before writing**, keep the entire run folder. Close other setup windows, power-cycle to return to stock and start a fresh installation. An earlier stopped session cannot resume in a new installer process.
 
 **Cancellation** takes effect at a safe checkpoint before the write. If the installer cannot verify a write, keep power connected and preserve the latest attempted release. Never retry as a fresh installation. See [interrupted recovery](../linux/README.md#write-or-restore-p6).
 
@@ -30,18 +50,18 @@ The Windows x64 executable bundles Python, serial support and the public firmwar
 
 **A confirmed restore replaces the current SolioBridge system and settings with this bridge’s original SONOFF disk contents.** It does not roll back the separate MG24 coordinator. Back up Zigbee2MQTT separately.
 
-1. Connect the same CH340 and wired LAN. Choose **Restore SONOFF** and select the installation folder from the **latest attempted write** on this device. For a manually prepared persistent build, select the private archive containing `first.img`, `second.img`, `SHA256SUMS`, `release/` and `transport/`. Only use trusted files from this bridge. Leave at least 362 MiB free in the writable archive.
+1. Connect the [same three UART wires](#solder-the-uart-wires) and wired LAN. Choose **Restore SONOFF**. The app looks in the current `Documents\SolioBridge` folder and preselects a single matching backup. With multiple backups, select the folder for the **latest attempted write** on this device. Use **Change folder** or **Choose folder** to browse to a backup elsewhere. Redirecting Documents does not move earlier runs automatically. For a manually prepared persistent build, select the private archive containing `first.img`, `second.img`, `SHA256SUMS`, `release/` and `transport/`. Only use trusted files from this bridge. Leave at least 362 MiB free in the writable archive.
 2. Choose **Check recovery** and power-cycle USB-C at the prompt. The app verifies the archive, checks the data volume identity and saves current p8 under `p8-*/data.img` in the release archive. It verifies the untouched disk regions and rehearses each changed data extent. This stage leaves the device unchanged.
 3. Cancel to keep SolioBridge, or choose **Erase SolioBridge and restore SONOFF** within ten minutes. The app rechecks the archive and device, restores changed p8 blocks and the replaced p6 prefix, then compares the full disk with the original SHA-256 before rebooting. Keep every snapshot if recovery is interrupted.
 4. A successful result confirms the disk contents and authenticated kernel startup. Find the factory lease on the router and verify the SONOFF web console separately. The temporary maintenance address can differ.
 
 ### Run or package the installer
 
-From the checkout use Python 3.13+ with Tk and OpenSSL PSK support. In a virtual environment install `pyserial==3.5`, then run `python linux/installer_ui.py`. On Linux use an ordinary account with access to the serial port. `--check` tests the first available builder and caches the packages without opening a serial port.
+Use stable Rust for `x86_64-pc-windows-gnu` with MinGW-w64 GCC, `windres` and `objdump` on PATH. Set `OPENSSL_DIR` to a matching static OpenSSL installation with PSK support. Without this variable, the build uses the locked OpenSSL source and needs Perl and Make.
 
-To package on Windows x64, run `python -m pip install --require-hashes -r ci/requirements-windows.txt` in a clean Python 3.13 environment, then `python linux/package_installer.py`. The packager checks the Windows executable, desktop and serial modules, TLS libraries and every [public input](../linux/installer_bundle.py) before writing `SHA256SUMS`. Distribute only the executable and checksum from `dev/work/linux/distribution/`.
+From the repository root in PowerShell, run `.\installer\package.ps1`. The [packager](../installer/package.ps1) runs the Rust tests and checks the executable, icon resources and runtime dependencies. Distribute only `SolioBridge-Installer.exe` and `SHA256SUMS` from `dev/work/linux/distribution/`.
 
-Run `python -B -m unittest discover -s tests -p "test_installer*.py"` for simulated installer and recovery checks. The desktop workflow has been tested offline. End-to-end desktop installation and physical stock restoration on a spare bridge remain unverified.
+Run the EXE with `--check` to test the first available builder and cache packages, or `--verify-archive FOLDER` to verify a local private release. Both return exit code zero on success and leave the serial port closed. See the [offline tests](../tests/README.md) and [physical test record](../docs/usb-flash.md#firmware-readiness-check).
 
 ## Requirements
 
@@ -71,4 +91,4 @@ Only a normal boot from p6 activates p8. A RAM trial reports `temporary`. An ins
 
 **Stock rollback replaces the current data on p8.** The recovery tool saves and verifies a private image of the current data first. Use the complete latest release archive with the [updated restore procedure](../linux/README.md#write-or-restore-p6).
 
-For development see [rebuilding the base](../linux/README.md#optional-base-rebuild-from-source). To run offline installer tests use `python -B -m unittest discover -s tests -p "test_bridge_*.py"`. They use synthetic disks and simulated UART responses.
+For development see [rebuilding the base](../linux/README.md#optional-base-rebuild-from-source) and the [desktop and command line test suites](../tests/README.md).
