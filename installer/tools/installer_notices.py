@@ -2,8 +2,11 @@
 """Build standalone Windows installer notices from the exact Cargo dependency graph.
 
 Python 3.11+. From the repository root, prepare Cargo's cache with
-cargo fetch --locked --manifest-path installer/Cargo.toml --target x86_64-pc-windows-gnu
+cargo fetch --locked --manifest-path installer/Cargo.toml
 then run python -B installer/tools/installer_notices.py --check.
+
+On a Linux host, offline cargo metadata also reads host dependencies. Fetch
+the whole lockfile before selecting the Windows graph for the notices.
 
 After a lockfile change, review new crates for bundled code, fonts, data
 and attribution before running without --check and reviewing both diffs.

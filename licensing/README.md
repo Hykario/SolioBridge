@@ -20,11 +20,11 @@ The installer obtains board-specific binaries from the owner’s own device. Kee
 
 ## Preparing a release
 
-1. Review the [base audit](base/README.md) when firmware or dependency inputs change. Use Python 3.11 or later and Git for the source bundler. Check the Windows dependency inventory after fetching the locked target. Release builds use the locked vendored OpenSSL, with no external `OPENSSL_DIR` override.
+1. Review the [base audit](base/README.md) when firmware or dependency inputs change. Use Python 3.11 or later and Git for the source bundler. Fetch the full Cargo lockfile so the offline Windows inventory check can read host dependencies on Linux. Release builds use the locked vendored OpenSSL, with no external `OPENSSL_DIR` override.
 2. Build the installer and its initial checksum. From the repository root run the following commands. The first two commands can also be run before compiling. The last command requires network access on the first run.
 
 ```sh
-cargo fetch --locked --target x86_64-pc-windows-gnu --manifest-path installer/Cargo.toml
+cargo fetch --locked --manifest-path installer/Cargo.toml
 python -B installer/tools/installer_notices.py --check
 python -B licensing/sources.py --dist dev/work/linux/distribution
 ```

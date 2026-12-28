@@ -10,7 +10,7 @@ export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct)}"
 
 (cd firmware && sha256sum --check SHA256SUMS)
 rustup target add "$target"
-cargo fetch --locked --target "$target" --manifest-path installer/Cargo.toml
+cargo fetch --locked --manifest-path installer/Cargo.toml
 python3 -B installer/tools/installer_notices.py --check
 export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc
 export CC_x86_64_pc_windows_gnu=x86_64-w64-mingw32-gcc
