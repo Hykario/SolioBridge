@@ -62,8 +62,12 @@ function validate(data) {
     throw Error("Invalid MQTT URL.");
   return c;
 }
-let cfg = { ...defaults }, owner, recovery = false;
+let cfg = { ...defaults }, owner, snapshots, recovery = false;
 try {
+  if (wired && persistent) {
+    snapshots = require("./snapshot.cjs").store({ dir, write, yaml, validate });
+    snapshots.finish();
+  }
   if (fs.existsSync(file)) cfg = validate(JSON.parse(read(file)));
   if (wired) owner = require("./owner.cjs").create({ file: dir + "admin.json", write });
 } catch (error) {
@@ -96,7 +100,7 @@ function log(s) {
     .replace(/mqtts?:\/\/[^/\s]*@/gi, "mqtt://***@");
   if (cfg.password) s = s.replaceAll(cfg.password, "***");
   if (/password|network.key|auth.token/i.test(s)) s = "[sensitive line hidden]";
-  logs.push(new Date().toISOString().slice(11, 19) + "  " + s.slice(0, 400));
+  logs.push((radio?.timestamp() ?? new Date().toISOString().slice(11, 19)) + "  " + s.slice(0, 400));
   if (logs.length > 120) logs.shift();
 }
 function monitor(proc, source, parse = () => {}) {
@@ -153,7 +157,7 @@ function resetBrokerRetries() {
 }
 function startBroker() {
   if (!cfg.local || mosq || brokerTimer || brokerFailed) return;
-  const started = Date.now();
+  const started = performance.now();
   const bind = board ? "127.0.0.1" : "0.0.0.0";
   let config = "listener 1883 " + bind + "\nallow_anonymous true\nlog_dest stdout\n";
   if (wired && persistent) {
@@ -169,7 +173,7 @@ function startBroker() {
     if (mosq === p) {
       mosq = null;
       brokerReady = false;
-      if (Date.now() - started > 300000) brokerAttempt = 0;
+      if (performance.now() - started > 300000) brokerAttempt = 0;
       if (brokerAttempt >= 3) {
         brokerFailed = true;
         log("MQTT  Broker restart limit reached. Restart the service to retry.");
@@ -204,14 +208,13 @@ function adoptCoordinator() {
   save({ ...cfg, mode: "standalone" });
   log("Z2M  Resuming the existing MG24 network with joining closed");
 }
-function configure(requested) {
+function configure(requested, edit) {
   const exists = fs.existsSync(zfile);
   if (wired && exists && !requested) return;
   const z = exists ? yaml.load(read(zfile)) : { version: 5 };
   if (wired && exists && cfg.mode === "setup") {
-    // Explicitly reopen setup. Native onboarding clears this field after a
-    // successful startup. Ordinary restarts must leave the entire YAML alone.
-    if (!z.onboarding) write(zfile, yaml.dump({ ...z, onboarding: true }));
+    const updated = require("./bridge-zigbee.cjs").editSetup(z, edit);
+    if (updated) write(zfile, yaml.dump(updated));
     return;
   }
   z.version = 5;
@@ -226,6 +229,7 @@ function configure(requested) {
     pan_id: "GENERATE",
     ext_pan_id: "GENERATE",
     ...z.advanced,
+    ...(wired && { enable_external_js: false }),
     log_output: ["console"],
   };
   write(zfile, yaml.dump(z));
@@ -286,10 +290,10 @@ function closeTCP() {
   peer = null;
   if (port?.isOpen) port.close();
 }
-function launch(requested = false) {
+function launch(requested = false, edit) {
   if (cfg.mode === "tcp") return tcp();
   try {
-    if (wired || cfg.mode === "standalone") configure(requested);
+    if (wired || cfg.mode === "standalone") configure(requested, edit);
   } catch (e) {
     phase = "Configuration error";
     log("Cannot update native settings");
@@ -306,7 +310,7 @@ function launch(requested = false) {
   });
   if (wired) delete env.Z2M_ONBOARD_FORCE_RUN;
   else if (cfg.mode === "setup") env.Z2M_ONBOARD_FORCE_RUN = "1";
-  const started = Date.now();
+  const started = performance.now();
   const args = ["node_modules/zigbee2mqtt/index.js"];
   if (wired && persistent && fs.existsSync(coordinator)) {
     env.BRIDGE_RESUME = "1";
@@ -323,7 +327,7 @@ function launch(requested = false) {
     if (child !== p) return;
     child = null;
     log("Zigbee2MQTT exited " + (signal || code));
-    if (Date.now() - started > 300000) attempt = 0;
+    if (performance.now() - started > 300000) attempt = 0;
     if (attempt >= 3) {
       phase = "Restart limit";
       log("Automatic retries paused after three failures");
@@ -357,6 +361,7 @@ async function stop(all = false) {
   closeTCP();
   await terminate(old);
   if (all) {
+    await sensors?.stop();
     resetBrokerRetries();
     const b = mosq;
     mosq = null;
@@ -364,6 +369,7 @@ async function stop(all = false) {
     await terminate(b);
   }
   phase = "Stopped";
+  return !old || old.exitCode === 0;
 }
 let peak = 0,
   low = Infinity,
@@ -371,6 +377,8 @@ let peak = 0,
   previous;
 const panelDriver = wired ? require("./panel.cjs") : null;
 const radio = wired ? require("./radio.cjs") : null;
+const sensors = wired && !recovery
+  ? require("./sensors.cjs").create({dir, write, mqtt, broker, terminate, persistent}) : null;
 // Deliberately absent from handle() and the web proxy. Only the physical
 // hold, release and confirmation sequence calls this function.
 async function factoryReset() {
@@ -411,13 +419,9 @@ function meter() {
 function status() {
   const mem = read("/proc/meminfo"),
     mib = (s, key) => Math.round(Number(s.match(new RegExp(key + ":\\s+(\\d+)"))?.[1] || 0) / 1024);
-  let z = "",
-    temp = null;
+  let z = "";
   try {
     if (child) z = read("/proc/" + child.pid + "/status");
-  } catch {}
-  try {
-    temp = Number(read("/sys/class/thermal/thermal_zone0/temp")) / 1000;
   } catch {}
   const available = mib(mem, "MemAvailable"),
     disk = fs.statfsSync(dir);
@@ -428,13 +432,14 @@ function status() {
     config,
     panel: panel?.status(),
     radio: radio?.status(),
+    sensors: sensors?.status(),
     board,
     persistent,
     hasPassword: !!password,
     fixture,
     phase,
     cpu,
-    temp,
+    temp: wired ? require("./diagnostics.cjs").chipTemperature(read) : null,
     restarts,
     available,
     total: mib(mem, "MemTotal"),
@@ -448,6 +453,7 @@ function status() {
     storage: Math.round(((disk.blocks - disk.bfree + disk.bavail) * disk.bsize) / 1048576),
     free: Math.round((disk.bavail * disk.bsize) / 1048576),
     slot: arg("slot"),
+    release: wired ? require("./updates.cjs").policy.version : undefined,
     build: wired ? read("/etc/bridge-hardware").trim() : arg("build"),
     network: read("/run/netmode").trim(),
     address: os.networkInterfaces().eth0?.find((i) => i.family === "IPv4")?.address,
@@ -467,16 +473,47 @@ function status() {
 }
 let busy = false, rebootPending = false;
 if (recovery) return;
+if (radio) radio.announce();
 const page = fs.readFileSync("index.html");
+const icon = !wired && fs.readFileSync("soliobridge.png");
+async function stopForSnapshot(all) {
+  const running = phase === "Running";
+  const before = snapshots.revision();
+  if (!await stop(all)) throw Error("Incomplete Zigbee2MQTT shutdown");
+  if (running) {
+    if (snapshots.revision() === before) throw Error("Missing fresh coordinator backup");
+    snapshots.recordCoordinator();
+  }
+  return running;
+}
 async function handle(route, data, send) {
+  if (snapshots?.pending() && route !== "/reboot" && route !== "/diagnostics")
+    return send(409, "Restore interrupted. Reboot to finish.");
+  if (route === "/updates" && wired && persistent) return require("./updates.cjs").handle(data, send);
+  if (route === "/diagnostics" && wired) return send(200, require("./diagnostics.cjs").report(status()));
   if (route === "/radio" && radio) {
     try {
+      if (typeof data.action === "string" && data.action.startsWith("matter-")) {
+        const [code, result] = await sensors.action(data);
+        return send(code, result);
+      }
       const [code, result] = await radio.request(data);
       return send(code, result);
     } catch { return send(503, "Radio service unavailable."); }
   }
   if (route === "/panel" && panel) return panel.handle(data, send);
-  if (route === "/backup") return send(200, { format: "bridgemax-1", settings: cfg });
+  if (wired && !persistent && ["/backup", "/restore"].includes(route))
+    return send(403, "Backup and restore require persistent storage.");
+  if (route === "/backup") {
+    if (!snapshots) return send(200, { format: "soliobridge-2", settings: cfg, zigbee: null });
+    const resume = !!child || phase.startsWith("Retry in ");
+    try {
+      if (resume) await stopForSnapshot(false);
+      return send(200, snapshots.capture(cfg));
+    }
+    catch { return send(409, "Check the coordinator and Zigbee2MQTT files before backing up."); }
+    finally { if (resume) launch(); }
+  }
   if (route === "/reboot") {
     if (!wired || !persistent) return send(403, "Persistent Ethernet profile required.");
     await stop(true);
@@ -517,11 +554,32 @@ async function handle(route, data, send) {
     await stop();
     return send(200, "Stopped until next boot");
   }
-  if (route === "/restore" && data.format !== "bridgemax-1") return send(400, "Unknown backup format");
+  if (route === "/restore" && (data.format !== "soliobridge-2" || (!snapshots && data.zigbee !== null)))
+    return send(400, "Unknown backup format");
   if (!["/test", "/apply", "/restore"].includes(route)) return send(404, "Unknown operation");
   const options = route === "/restore" ? data.settings : data;
   if (route !== "/restore" && options.password === null) options.password = cfg.password;
   const next = validate(options);
+  if (route === "/restore" && snapshots) {
+    snapshots.valid(data);
+    const resume = !!child || phase.startsWith("Retry in ");
+    const resumeBroker = !!mosq || !!brokerTimer;
+    let restored = false;
+    try {
+      const fresh = await stopForSnapshot(true);
+      cfg = snapshots.restore(data, cfg, fresh);
+      restored = true;
+    } finally {
+      if (!snapshots.pending()) {
+        if (restored || resumeBroker) startBroker();
+        if (!child && (restored || resume)) launch(restored && !data.zigbee);
+      } else {
+        phase = "Configuration error";
+        log("Restore interrupted. Check storage before reboot.");
+      }
+    }
+    return send(200, "Backup restored. Gateway restarting.");
+  }
   if (route === "/test") {
     if (next.local && !mosq) return send(409, "Save with the local broker enabled first.");
     const ok = await test(next);
@@ -531,10 +589,13 @@ async function handle(route, data, send) {
     );
   }
   const changed = ["address", "network", "dns"].some((k) => cfg[k] !== next[k]);
+  const edit = wired && persistent && route === "/apply" && next.mode === "setup"
+    ? { previous: cfg, next, broker: broker(next), reopenSetup: data.reopenSetup === true }
+    : undefined;
   await stop(next.local !== cfg.local);
   save(next);
   startBroker();
-  launch(true);
+  launch(true, edit);
   log("Saved " + cfg.mode + " mode" + (persistent ? " to persistent storage" : " for this boot"));
   return send(200, (persistent ? "Settings saved." : "Settings saved until reboot.") +
     (changed && !board ? " Restart the VM for network changes." : ""));
@@ -542,7 +603,11 @@ async function handle(route, data, send) {
 meter();
 setInterval(() => {
   meter();
-  status();
+  const current = status();
+  if (sensors && !busy && !rebootPending) {
+    try { sensors.tick(cfg, current.radio); }
+    catch { log("Sensor integration unavailable."); }
+  }
 }, 1500);
 log(board
   ? persistent ? "Persistent storage mounted at /data" : "Temporary storage in RAM · Settings last until reboot"
@@ -565,6 +630,18 @@ http
       res.end(JSON.stringify(message));
     };
     if (req.headers.host !== host) return send(403, "Use loopback");
+    if (icon && req.url === "/soliobridge.png") {
+      if (!["GET", "HEAD"].includes(req.method)) return res.writeHead(405, { Allow: "GET, HEAD" }).end();
+      return res.writeHead(200, {
+        "Content-Type": "image/png", "Content-Length": icon.length,
+        "Cache-Control": "max-age=86400", "Cross-Origin-Resource-Policy": "same-origin",
+      }).end(icon);
+    }
+    if (req.method === "GET" && ["/language.js", "/network-ui.js", "/sensors.js", "/updates.js"].includes(req.url)) {
+      const name = req.url.slice(1);
+      res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "no-store" });
+      return res.end((wired || name === "language.js") && fs.existsSync(name) ? fs.readFileSync(name) : "");
+    }
     if (req.method === "GET" && req.url === "/inter.woff2") {
       res.writeHead(200, { "Content-Type": "font/woff2", "Cache-Control": "max-age=86400" });
       return res.end(fs.readFileSync("inter.woff2"));
@@ -596,7 +673,8 @@ http
       req.setEncoding("utf8");
       for await (const part of req) {
         body += part;
-        if (body.length > 8192) return send(413, "Request too large");
+        if (body.length > (req.url === "/restore" && snapshots ? require("./snapshot.cjs").MAX_BODY : 8192))
+          return send(413, "Request too large");
       }
       if (auth && !rebootPending) return send(200, await owner.handle(JSON.parse(body)));
       if (busy || rebootPending) return send(409, "Another operation is in progress");

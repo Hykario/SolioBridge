@@ -7,13 +7,14 @@ The [tested installation](usb-flash.md#physical-tests-on-stock-v110-sdk-build-19
 | Component | Evidence |
 | --- | --- |
 | SigmaStar SSD2355 | Four Cortex-A35 cores. Boot reported 1500 MHz and AArch64. The custom system ran ARM64 Node.js 24.24.0. |
+| Chip temperature | The [SSD2355 product brief, page 2](https://www.sigmastarsemi.com/uploadfile/file/20250811/20250811020912_12136.pdf#page=2) lists an internal sensor. On V1.1 with the signed kernel, the unprivileged gateway account read `Temperature 36` and `Temperature 37` from `/sys/class/sstar/msys/TEMP_R` during a RAM trial. Values are whole °C for the chip. The standard `thermal_zone0/temp` file was absent. |
 | Memory | The RAM chip is marked `QN3B256M16H-16A`. The [MES50H manual, section 2.2.3](https://www.meyesemi.com/upload/202506161424537.pdf#page=10) identifies the matching base part with suffix `:P` as 4 Gbit DDR3. Boot reported 512 MB DDR3 and U-Boot exposed 507 MiB. |
 | Storage | Crystal Flash [FLSD04GHFLT](https://www.jlc-smt.com/lcsc/detail/C56204103.html), 4 Gbit SD NAND, LGA-8. The [logical disk](usb-flash.md#live-storage-inspection) holds 480 MiB. SD/SPI support does not establish a safe in-circuit reader connection. |
 | Zigbee | MG24 coordinator on `/dev/ttyS8`. The [nearby RX and TX pads](README.md#component-side) are electrically unconfirmed. |
 
 ## Checking a live boot
 
-Find the current `bridge-mt-test` lease on the router or UART. On the trusted LAN run `python linux/check_lan_boot.py IP` with that IPv4 address. The [checker](../linux/check_lan_boot.py) verifies the wired address, matching build ID and increasing uptime in two HTTP health samples. With no health response it checks the stock web console. Omitting `IP` uses the stock hostname `bridgemt.local`.
+Find the current Ethernet lease on the router using the archived MAC, or read the startup address over UART. The personalized build defaults to [soliobridge.local](../linux/network.md#local-name). On the trusted LAN run `python linux/check_lan_boot.py IP` with the wired IPv4 address. The [checker](../linux/check_lan_boot.py) verifies the wired address, matching build ID and increasing uptime in two HTTP health samples. With no health response it checks the stock web console. Omitting `IP` uses the stock hostname `bridgemt.local`.
 
 RAM trials and installed builds expose the same health service. The current Ethernet build reports `temporary` during a trial and `p8` during normal startup. Confirm installation with a fresh boot. HTTP health checks cannot authenticate the device. Use the [HTTPS certificate check](../linux/README.md#browser-access-over-ethernet) before signing in.
 
@@ -51,15 +52,21 @@ In a physical RAM trial with p8 unmounted, the bridge scanned nearby Wi-Fi netwo
 
 On the installed image, selecting a WPA2 personal network produced a separate Wi-Fi DHCP lease on the same subnet as Ethernet. The saved profile reconnected after an orderly reboot. Chromium verified the dashboard, authenticated Zigbee2MQTT WebSocket and local MQTT test at both addresses with the same pinned certificate. With the Ethernet cable physically unplugged, the wired address disappeared, Wi-Fi passed the same tests and the setup network stayed off.
 
+The [SAE profile](../linux/network.md#wi-fi) passed an ARM64 supplicant configuration check. The [BTHome v2 decoder and Matter bridge](../linux/sensors.md#build-and-verification) passed simulated advertisement, messaging and commissioning checks. Physical SAE association, actual BTHome readings and a controller on the LAN still need verification.
+
 On this V1.1 unit, SONOFF’s factory reader returned two distinct globally administered unicast MACs. Stock `S39network` assigns `sta_mac` to Ethernet, and `S36load_wifibt_modules` assigns `sap_mac` to Wi-Fi. The [factory reader](../linux/bridge_macs.py) uses the same mapping. This confirms factory provisioning, without establishing whether either address is burned into a chip.
 
 The USB driver alone selected different station addresses across boots. [Startup](../linux/bridge-hardware.sh) passes the provisioned address to `aic8800_fdrv.ko` as `wifi_mac_addr` on each load. This is a runtime setting. It leaves adapter flash and eFuses untouched. Compare `NEW/access/wlan0` with `/sys/class/net/wlan0/address` during the RAM trial and with the router's DHCP table after installation. Keep the wired and Wi-Fi reservations separate.
+
+## Stock Matter bridge
+
+Offline inspection of the Bridge-MT V1.1 stock V1.1.0 p6 filesystem showed that `/etc/init.d/S99matter-bridge-app` launches `/usr/bin/matter-bridge-app`. This 10,402,512-byte ARM64 executable contains C++ `chip::` symbols, `connectedhomeip` source paths and eWeLink, Zigbee and BTHome topic patterns. These point to a vendor integration built on the [open-source Matter SDK](https://github.com/project-chip/connectedhomeip). The stock backend package manifest and module tree showed no dependency on [Luligu’s Matterbridge](https://github.com/Luligu/matterbridge), the Node.js candidate for the [SolioBridge feasibility test](roadmap.md#matter-feasibility-test). The stock executable size does not predict runtime memory use.
 
 ## Stock firmware updates
 
 On Bridge-MT V1.1 with stock V1.1.0, SDK 197, the local web console sends separate WebSocket actions for `sys.checkFirmware` and `sys.upgradeFirmware`. The stock backend checks the regional device service using the installed firmware version and device authentication. The service supplies a download URL and SHA-256 digest for an eligible release. Checking can start a background download. An upgrade request can queue installation while the download is still running.
 
-For offline inspection, look in a verified p8 snapshot for `/.bridge/ota/downloaded/SStarOta.bin.gz`. The stock updater moves it to `/SStarOta.bin.gz` on p8 when staging installation. Keep the package private. Compare its SHA-256 with the recorded version digest, list the outer tar members and inspect the core offline. Never run a package script or the vendor installer on a live SolioBridge system.
+For offline inspection, look in a verified p8 snapshot for `/.bridge/ota/downloaded/SStarOta.bin.gz`. The stock updater moves it to `/SStarOta.bin.gz` on p8 when staging installation. Keep the package private. Compare its SHA-256 with the recorded version digest, list the outer tar members and inspect the core offline. Never run a package script or the vendor installer on a live SolioBridge system. Two [different cache layouts](../linux/recovery.md#downloaded-ota-cache-on-p8) were observed on the same board. The version of the larger one is unconfirmed.
 
 ### V1.2.0 package observed on V1.1
 
@@ -82,4 +89,5 @@ Keep both matching stock reads and the complete archive from the latest attempte
 | Logical SD NAND | Two matching 503,316,480-byte images include all partitions and their tables. ROM, OTP and external chips are outside the captures. The untouched tail of p6 and the original files on p8 can still contain personal data. |
 | Stock configuration | The web console's diagnostic archive contained no separate settings or pairing export. The stock logs reported zero joined devices. |
 | Coordinator | The original p8 image contains `/.bridge-cube/data/coordinator_backup.json` and `nodeDatabase.db`. These private files contain network data. The separate MG24 firmware is outside the disk image. |
-| Custom settings | An installed persistent build uses p8 for the gateway, panel preferences, Zigbee2MQTT, broker database and private wireless profile. Recovery saves the live partition to a verified private image before restoring stock. A dashboard settings export covers only the gateway configuration. |
+| Custom settings | Recovery captures the complete unmounted p8 before restoring stock. It includes the administrator password verifier, network credentials, BTHome keys, Matter state, broker database and application data. |
+| Dashboard | The [encrypted backup](../linux/README.md#backup-and-restore) covers gateway settings and the saved native Zigbee2MQTT configuration, coordinator backup, database and state. Restore requires the original HTTPS key and matching coordinator. Keep the private installation archive. |

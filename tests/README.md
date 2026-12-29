@@ -1,15 +1,38 @@
 # Testing SolioBridge
 
-Run the following from the repository root. The offline suite uses synthetic disks, temporary files, mocked serial traffic and local fixtures. It does not install firmware.
+Run the following from the repository root. The offline suite uses synthetic disks, temporary files, mocked serial traffic and local fixtures. It never installs firmware. Use stable Rust with OpenSSL development libraries, Python 3.13 with OpenSSL PSK support, OpenSSL on `PATH` and Node.js 24. On Windows see [build requirements](../firmware/README.md#run-or-package-the-installer).
 
 ```sh
 python -B linux/bridge_trial.py --verify-public firmware/root.squashfs
 cargo test --locked --release --manifest-path installer/Cargo.toml
 python -B -m unittest discover -s tests
-node --test tests/bridge-bluetooth.test.cjs tests/test_ipv4.cjs tests/test_panel.cjs tests/test_radio.cjs
+python -B -m unittest discover -s ci -p 'test_*.py'
+node --test tests/bridge-bluetooth.test.cjs tests/test_sensors.cjs tests/test_panel.cjs
+node --test tests/test_ipv4.cjs tests/test_network.cjs tests/test_radio.cjs
+node --test tests/test_system.cjs tests/test_updates.cjs tests/test_native_settings.cjs ci/test_sign_update.cjs
 ```
 
-Use stable Rust with OpenSSL development libraries, Python 3.13 with OpenSSL PSK support and Node.js 24. The Rust tests use synthetic serial traffic, loopback TLS, simulated approval and full-size synthetic disk images. On Windows see [build requirements](../firmware/README.md#run-or-package-the-installer). Shell tests use a POSIX shell and GNU utilities. On Windows run the Linux-only reset tests as an unprivileged user in WSL using `python3 -B tests/test_factory_reset.py`. Check the skip count on each platform.
+Check the skip count on each platform. Shell tests need a POSIX shell and GNU utilities. For the Linux-only reset and synthetic p8 checks, use an unprivileged Linux or WSL account with e2fsprogs. Run `python3 -B tests/test_factory_reset.py` and `python3 -B tests/test_p8_cleanup.py`. Python discovery runs only the synthetic evidence tests in `test_network_hardware.py`.
+
+| Area | Offline coverage |
+| --- | --- |
+| Network | Simulated static boot, address conflicts, DHCP recovery, stalled Wi-Fi control replies, WPA2/WPA3 profiles, mDNS name collisions, NTP status and daylight-saving transitions |
+| Bluetooth and panel | Synthetic plain and encrypted BTHome advertisements, wrong keys and duplicate counters, MQTT mapping, speaker volume, mute and visual setup and reset cues |
+| System | Encrypted paired-network files, rejection of altered or mismatched backups, interrupted restore, diagnostic redaction, password changes and session revocation |
+| Updates | Mocked GitHub releases, signature and compatibility checks, package integrity and overwrite protection |
+
+## Browser and protocol tests
+
+These tests run without a bridge. Install Python Playwright and its Chromium browser first. The HTTPS proxy test needs `ws` and the Zigbee test needs Zigbee2MQTT from the [lab app cache](../linux/README.md#zigbee2mqtt-gateway) in `dev/work/linux/app/node_modules/`. Without the cache the sensor suite skips its MQTT.js loopback case. Run the proxy and enrollment scripts one at a time because they bind the same loopback ports.
+
+```sh
+python -B tests/test_network_dashboard.py
+node tests/test_ethernet_proxy.cjs
+node tests/test_enrollment.cjs
+node --test tests/test_zigbee.cjs
+```
+
+The Chromium dashboard fixture intercepts all requests. It exercises mobile and desktop navigation, English and German controls, Wi-Fi scan changes, local time settings, BTHome and Matter selection, and session expiry. It checks restart availability in RAM and persistent mode, retries after a busy response and the distinction between an MQTT save and an explicit request to reopen Zigbee2MQTT setup. The loopback tests use temporary certificates to check login, access by local name, setup restrictions and the Zigbee2MQTT WebSocket.
 
 ## Desktop installer checks
 
@@ -25,8 +48,17 @@ cargo test --locked --release --manifest-path installer/Cargo.toml offline_perso
 
 This test uses the installer’s built-in firmware builder, temporary copies and a test address. Keep the input private. To reproduce the public Wi-Fi tools and voice prompts, see [desktop installer assets](../docs/components.md#desktop-installer-assets).
 
-## Virtual and hardware tests
+## Virtual devices
 
-The [virtual lab](../linux/README.md#zigbee2mqtt-gateway) has separate instructions for browser, MQTT, Zigbee and QEMU integration checks. Some of these require a prepared app dependency cache in `dev/work/linux/`.
+- The [virtual lab](../linux/README.md#zigbee2mqtt-gateway) covers the gateway, MQTT, serial loopback and ARM64 boot. Use its disposable fixture for tests that change settings.
+- Run `python -B linux/matter/build.py` with Node.js 24, npm and registry access or a populated cache. This [optional build](../linux/sensors.md#build-and-verification) runs `test_matter.mjs` on a simulated IP network and checks commissioning, switch control, reports and saved controller state.
+- Follow the [standalone recovery guide](../linux/recovery.md#standalone-recovery-candidate) to build the candidate and run `python -B tests/test_recovery_boot.py` with and without `--installed`. The latter boots synthetic p7. These QEMU checks leave physical partitions untouched and do not demonstrate restoration of factory p7.
 
-Run [physical checks](../docs/usb-flash.md#test-install-and-verify) only on the intended bridge with its own backup. Do not run every script in this directory as a batch.
+## Physical checks
+
+Use the intended bridge and its own verified private archive. Reserve destructive tests for a spare unit. **Leave factory p7 intact.** Follow the [installation and verification procedure](../docs/usb-flash.md#test-install-and-verify) and keep the [hardware test record](../docs/usb-flash.md#firmware-readiness-check) separate from virtual results.
+
+- Use the [opt-in network checks](../linux/network.md#opt-in-physical-checks) on a paired test bridge. They verify pinned access to both web apps, factory addresses, negotiated Wi-Fi security and device continuity. The operator controls the interruption. Testing SAE on a mixed router leaves WPA3-only reconnection unverified.
+- For a [Zigbee backup and restore](../docs/roadmap.md) check, confirm the original button produces a fresh `single` MQTT event after restoring on the same coordinator with pairing closed. A saved database alone cannot establish that the radio still communicates.
+- Compare [BTHome sensor values and units](../linux/sensors.md) with MQTT after reboot. Use a physical controller to verify Matter commissioning, switch control and reports. Test speaker limits, mute and visual cues on the actual panel.
+- See the [maintenance guide](../linux/recovery.md) before any p8 cleanup or personalized upgrade. Signed-release tests use temporary keys. They cannot authorize a production update.

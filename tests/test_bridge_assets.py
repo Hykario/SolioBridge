@@ -4,16 +4,39 @@ import hashlib
 from importlib import import_module
 import io
 from pathlib import Path
+import stat
+import struct
 import tarfile
+import tempfile
 import unittest
+from unittest.mock import patch
 import wave
 
-import _bootstrap  # noqa: F401
+from _bootstrap import LINUX
+import overlay
 
 ASSETS = Path(__file__).resolve().parents[1] / "installer/assets"
 
 
 class PublicAssets(unittest.TestCase):
+    def test_dashboard_logo_matches_the_project_png(self):
+        logo = (LINUX.parent / "docs/assets/icon.png").read_bytes()
+        self.assertEqual(logo[:8], b"\x89PNG\r\n\x1a\n")
+        self.assertEqual(struct.unpack_from(">II", logo, 16), (192, 192))
+        for portable in (False, True):
+            with self.subTest(portable=portable), tempfile.TemporaryDirectory() as work:
+                entries = []
+
+                def add(name, mode, data=None):
+                    if name == "opt/soliobridge.png":
+                        entries.append((mode, data))
+
+                # Exercise the actual overlay without fetching npm, APKs or a kernel.
+                with patch.object(overlay.subprocess, "run"), patch.object(overlay, "json") as manifest:
+                    manifest.loads.return_value = {}
+                    overlay.populate(add, Path(work), LINUX, None, portable=portable, builtin=not portable)
+                self.assertEqual(entries, [(stat.S_IFREG | 0o644, logo)])
+
     def test_only_public_tools_and_fixed_prompts(self):
         blob = (ASSETS / "public.tar.gz").read_bytes()
         self.assertEqual(

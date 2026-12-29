@@ -47,6 +47,14 @@ if [[ -n $private ]]; then
     python3 -B "$here/panel-voice.py"
     python3 -B "$here/radio-pack.py" "$private/first.img"
     install -m 644 "$here/"{bridge-bluetooth,radio,ipv4,owner,enrollment}.cjs opt/
+    install -m 644 "$here/"{network,sensors,bthome,updates,diagnostics,build-id,snapshot}.cjs opt/
+    install -m 644 "$here/"{network-ui,sensors,updates,language}.js opt/
+    matter=()
+    if [[ -n ${SOLIO_MATTER_BUNDLE:-} ]]; then
+        test -s "$SOLIO_MATTER_BUNDLE"
+        install -m 644 "$SOLIO_MATTER_BUNDLE" opt/matter.mjs
+        matter=(opt/matter.mjs)
+    fi
     install -m 644 "$here/lan-status.cjs" opt/
 else
     if [[ $profile != stock-root ]]; then
@@ -61,6 +69,7 @@ else
 fi
 install -m 755 "$here/board-init" linuxrc
 install -m 644 "$here/manager.cjs" opt/manager.cjs
+install -m 644 "$here/../docs/assets/icon.png" opt/soliobridge.png
 if [[ -z $private && ( $profile = hardware || $profile = stock-root ) ]]; then
     python3 "$here/hardware_root.py" "$PWD"
 fi
@@ -84,11 +93,13 @@ if [[ $profile = stock-root ]]; then
         build=$(cat etc/bridge-hardware "$here/board-root.sh" linuxrc usr/sbin/bridge-{hardware,storage} \
             opt/bridge-{panel,speaker}.sh opt/{panel,bridge-zigbee}.cjs \
             opt/{bridge-bluetooth,radio,ipv4,owner,enrollment}.cjs "$here/"radio-pack.{json,py} \
+            opt/{network,sensors,bthome,updates,diagnostics,build-id,snapshot}.cjs \
+            opt/{network-ui,sensors,updates,language}.js "${matter[@]}" \
             "$here/panel-voice.py" usr/lib/bridge/voice/*.wav \
-            usr/lib/bridge/dhcp opt/{manager.cjs,lan-status.cjs,index.html,ethernet.cjs,login.html} \
+            usr/lib/bridge/dhcp opt/{manager.cjs,lan-status.cjs,index.html,soliobridge.png,ethernet.cjs,login.html} \
             etc/bridge-web/{cert.pem,eth0,wlan0,p8.sha256} | sha256sum)
     else
-        build=$(cat etc/bridge-hardware "$here/board-root.sh" | sha256sum)
+        build=$(cat etc/bridge-hardware "$here/board-root.sh" opt/soliobridge.png | sha256sum)
     fi
     printf 'bridge-mt-%s\n' "${build:0:12}" >etc/bridge-hardware
     cat etc/bridge-hardware
@@ -115,6 +126,7 @@ mksquashfs . "$tmp/root.squashfs" -noappend -all-root -no-xattrs -comp "$compres
     -all-time 0 -mkfs-time 0 -no-progress -p 'dev/console c 600 0 0 5 1'
 test "$(stat -c %s "$tmp/root.squashfs")" -le $((262337*512))
 unsquashfs -cat "$tmp/root.squashfs" linuxrc | cmp - linuxrc
+unsquashfs -cat "$tmp/root.squashfs" opt/soliobridge.png | cmp - "$here/../docs/assets/icon.png"
 if [[ $profile = stock-root ]]; then
     if [[ -n $private ]]; then
         cd "$private/release"

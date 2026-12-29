@@ -7,6 +7,9 @@ const https = require("node:https");
 const os = require("node:os");
 const { once } = require("node:events");
 const { ownerPage, ownerRequest } = require("./enrollment.cjs");
+const { localName } = require("./network.cjs");
+const { protectedBackup, MAX_BODY } = require("./snapshot.cjs");
+const { translatePage } = require("./language.js");
 
 const cookie = "__Host-bridge";
 const flags = "; Path=/; HttpOnly; Secure; SameSite=Strict";
@@ -23,7 +26,7 @@ async function body(req, limit) {
   return Buffer.concat(chunks);
 }
 
-function proxy(req, res, port, payload) {
+function proxy(req, res, port, payload, backup) {
   const host = "127.0.0.1:" + port;
   const headers = { host };
   for (const key of ["accept", "accept-language", "content-type", "accept-encoding"]) {
@@ -54,7 +57,10 @@ function proxy(req, res, port, payload) {
     for (const key of ["content-type", "content-encoding", "content-disposition"]) {
       if (reply.headers[key]) res.setHeader(key, reply.headers[key]);
     }
-    if (submitting && reply.statusCode === 200) {
+    if (port === 8081 && req.url === "/backup" && reply.statusCode === 200) {
+      try { res.end(JSON.stringify(backup.seal(await body(reply, MAX_BODY)))); }
+      catch { res.writeHead(500).end(JSON.stringify("Backup unavailable.")); }
+    } else if (submitting && reply.statusCode === 200) {
       // Windfront follows this URL after setup. Never send a browser to localhost.
       try {
         const result = JSON.parse(await body(reply, 65536));
@@ -104,43 +110,61 @@ function dropPrivileges() {
     throw Error("Cannot drop web service privileges");
 }
 
-async function start({ key, cert, login, owner = ownerRequest, interfaces = os.networkInterfaces, device = "eth0",
+async function start({ key, cert, login, icon, owner = ownerRequest, interfaces = os.networkInterfaces, device = "eth0",
+    hostname = localName,
     drop = dropPrivileges, bind = (server, port, address) => server.listen(port, address) }) {
   const tls = {key, cert, minVersion: "TLSv1.2", handshakeTimeout: 8000, requestTimeout: 30000};
-  const sessions = new Map();
+  const sockets = new Map();
+  const backup = protectedBackup(key);
   if (!["eth0", "wlan0", "setup0"].includes(device)) throw Error("Unknown interface");
   const setup = device === "setup0";
+  const instance = crypto.randomBytes(16).toString("hex");
   const { address, netmask } = lease(interfaces, device);
   const sameSubnet = (req) => (v4(req.socket.remoteAddress) & v4(netmask)) ===
     (v4(address) & v4(netmask));
+  // Match exact provisioned authorities. Never trust a wildcard .local suffix
+  // or accept a request from one bridge address with the other's Origin.
+  function authority(req, port) {
+    const host = req.headers.host?.toLowerCase();
+    const suffix = port === 8080 ? ":8080" : "";
+    const matches = (name) => host === name + suffix || host === name + ":" + port;
+    if (matches(address)) return address + suffix;
+    const name = !setup && hostname();
+    if (name && matches(name)) return name + suffix;
+  }
   function redirect(req, res) {
     res.setHeader("Connection", "close");
-    if (!sameSubnet(req) || ![address, address + ":80"].includes(req.headers.host))
+    const target = authority(req, 80);
+    if (!sameSubnet(req) || !target)
       return res.writeHead(403).end();
     if (!["GET", "HEAD"].includes(req.method))
       return res.writeHead(405, { Allow: "GET, HEAD" }).end();
     // Neither the Host header nor the request path is reflected.
-    res.writeHead(308, { Location: "https://" + address + "/" }).end();
+    res.writeHead(308, { Location: "https://" + target + "/" }).end();
+  }
+  function sessionScope(req, listener) {
+    const name = authority(req, listener)?.split(":")[0];
+    return name === address ? instance : name;
   }
   function revoke(id) {
-    for (const sock of sessions.get(id)?.clients || []) sock.destroy();
-    sessions.delete(id);
+    for (const sock of sockets.get(id)?.clients || []) sock.destroy();
+    sockets.delete(id);
   }
   const token = (req) => /(?:^|;\s*)__Host-bridge=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie || "")?.[1];
-  function authenticate(req) {
-    const id = token(req), session = sessions.get(id);
-    if (!session) return;
-    if (session.until <= Date.now()) return revoke(id);
-    return session;
+  async function ask(data) {
+    try { return await owner(data); }
+    catch { return "offline"; }
+  }
+  async function sessionState(id, scope) {
+    return id ? ask({ action: "session", token: id, scope }) : "denied";
   }
   function secure(listener) {
     const port = listener === 443 ? 8081 : listener;
-    const authority = listener === 443 ? address : address + ":" + listener;
-    const origin = "https://" + authority;
-    const valid = (req) => sameSubnet(req) &&
-      (req.headers.host === authority || (listener === 443 && req.headers.host === address + ":443")) &&
-      req.url.startsWith("/") && !req.url.startsWith("//") &&
-      (!req.headers.origin || req.headers.origin === origin);
+    const valid = (req, requireOrigin = false) => {
+      const target = authority(req, listener);
+      return sameSubnet(req) && target && req.url.startsWith("/") && !req.url.startsWith("//") &&
+        ((!requireOrigin && req.headers.origin === undefined) || req.headers.origin === "https://" + target);
+    };
     const server = https.createServer(tls, async (req, res) => {
       res.setHeader("Cache-Control", "no-store");
       res.setHeader("X-Content-Type-Options", "nosniff");
@@ -150,26 +174,31 @@ async function start({ key, cert, login, owner = ownerRequest, interfaces = os.n
       const page = (wrong, content = login) => {
         res.writeHead(wrong ? 401 : 200, {
           "Content-Type": "text/html; charset=utf-8",
-          "Content-Security-Policy": "default-src 'none'; form-action 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'",
+          "Content-Security-Policy": "default-src 'none'; img-src 'self'; form-action 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'",
         });
-        res.end(content.replace("{{service}}", port === 8081 ? "SolioBridge" : "Zigbee2MQTT")
-          .replace("{{message}}", wrong ? "Incorrect password. Try again." : ""));
+        res.end(translatePage(content.replace("{{service}}", port === 8081 ? "SolioBridge" : "Zigbee2MQTT")
+          .replace("{{message}}", wrong ? "Incorrect password. Try again." : ""), req.headers.cookie));
       };
-      if (!valid(req)) return deny(403);
+      if (!valid(req, req.method === "POST")) return deny(403);
       if (!["GET", "HEAD", "POST"].includes(req.method)) return deny(405);
       const post = req.method === "POST";
-      if (post && req.headers.origin !== origin) return deny(403);
+      // Serve only the packaged logo before sign-in, even on the setup AP.
+      if (req.url === "/soliobridge.png") {
+        if (post) return res.writeHead(405, { Allow: "GET, HEAD" }).end();
+        return res.writeHead(200, {
+          "Content-Type": "image/png", "Content-Length": icon.length,
+          "Cache-Control": "max-age=86400", "Cross-Origin-Resource-Policy": "same-origin",
+        }).end(icon);
+      }
       try {
+        const scope = sessionScope(req, listener);
+        if (post && /^\/bridge-language\/(en|de)$/.test(req.url)) {
+          res.setHeader("Set-Cookie", "__Host-language=" + req.url.slice(-2) +
+            "; Path=/; Secure; SameSite=Strict; Max-Age=31536000");
+          return res.writeHead(303, { Location: "/" }).end();
+        }
         const ticket = /(?:^|;\s*)__Host-owner=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie || "")?.[1];
         const back = () => res.writeHead(303, { Location: "/" }).end();
-        const ask = async (data) => {
-          try { return await owner(data); }
-          catch { return "offline"; }
-        };
-        if (!post && req.url === "/" && !authenticate(req)) {
-          const state = await ask({ action: "state", token: ticket });
-          return page(false, ownerPage(login, state === "new" && ticket ? "expired" : state));
-        }
         if (post && ["/bridge-begin", "/bridge-cancel"].includes(req.url)) {
           if (req.url === "/bridge-cancel") {
             await ask({ action: "cancel", token: ticket });
@@ -185,45 +214,88 @@ async function start({ key, cert, login, owner = ownerRequest, interfaces = os.n
           const form = new URLSearchParams((await body(req, 4096)).toString());
           const password = form.get("password") || "";
           const enroll = req.url === "/bridge-enroll";
-          const result = await ask({ action: enroll ? "create" : "login", token: ticket,
-            password, confirm: enroll ? form.get("confirm") : undefined });
+          const id = crypto.randomBytes(32).toString("hex");
+          const request = { action: enroll ? "create" : "login", token: ticket, scope, id,
+            previous: token(req), password, confirm: enroll ? form.get("confirm") : undefined };
+          let result = await ask(request);
+          // A simultaneous sign-in on the other interface can occupy scrypt.
+          for (let i = 0; result === "busy" && !enroll && i < 6; i++) {
+            await new Promise(resolve => setTimeout(resolve, 500));
+            result = await ask(request);
+          }
           if (result === "busy" || result === "offline") return page(false, ownerPage(login, result));
           if (enroll && ["mismatch", "length"].includes(result))
             return page(false, ownerPage(login, "create", result));
           if (result !== "ok") return enroll ? back() : setTimeout(() => page(true), 500);
           revoke(token(req));
-          if (sessions.size >= 16) revoke(sessions.keys().next().value);
-          const id = crypto.randomBytes(32).toString("hex");
-          sessions.set(id, { until: Date.now() + lifetime * 1000, clients: new Set() });
           const cookies = [cookie + "=" + id + flags + "; Max-Age=" + lifetime];
           if (enroll) cookies.push("__Host-owner=" + flags + "; Max-Age=0");
           res.setHeader("Set-Cookie", cookies);
           return res.writeHead(303, { Location: setup ? "/#network" : "/" }).end();
         }
         if (req.url === "/bridge-logout") {
+          await ask({ action: "logout", token: token(req), scope });
           revoke(token(req));
           res.setHeader("Set-Cookie", cookie + "=" + flags + "; Max-Age=0");
           return res.writeHead(303, { Location: "/" }).end();
         }
-        if (!authenticate(req)) return !post && req.url === "/" ? page(false) : deny(401);
+        const session = await sessionState(token(req), scope);
+        if (session !== "ok") {
+          if (!post && req.url === "/") {
+            const state = session === "offline" ? session : await ask({ action: "state", token: ticket });
+            return page(false, ownerPage(login, state === "new" && ticket ? "expired" : state));
+          }
+          // A 401 tells the dashboard to reload and discard unsaved inputs.
+          // Leave polling active during a password-service interruption.
+          if (session === "offline") return res.writeHead(503, { "Retry-After": "2" }).end();
+          return deny(401);
+        }
         if (setup && post && req.url !== "/radio") return deny(403);
         if (setup && !post) {
-          if (!["/", "/inter.woff2", "/status"].includes(req.url)) return deny(403);
+          if (["/sensors.js", "/updates.js"].includes(req.url))
+            return res.writeHead(200, {"Content-Type": "text/javascript"}).end();
+          if (!["/", "/inter.woff2", "/status", "/language.js", "/network-ui.js"].includes(req.url)) return deny(403);
           if (req.url === "/status") req.url = "/setup-status";
         }
-        if (post && port === 8081 && !["/test","/apply","/restore","/backup","/stop","/restart","/reboot","/panel","/radio"].includes(req.url))
+        if (post && port === 8081 && req.url === "/password") {
+          if (req.headers["content-type"] !== "application/json") return deny(400);
+          const { current, password, confirm } = JSON.parse(await body(req, 4096));
+          const result = await ask({ action: "change", token: token(req), scope, current, password, confirm });
+          if (result === "ok") {
+            for (const id of sockets.keys()) revoke(id);
+            res.setHeader("Set-Cookie", cookie + "=" + flags + "; Max-Age=0");
+          }
+          const error = { length: "Enter 15–128 characters without control characters.",
+            mismatch: "The passwords don’t match. Try again.", busy: "Please wait and try again.",
+            offline: "Password service unavailable.", denied: "Check your current password and choose a different new password." };
+          return res.writeHead(result === "ok" ? 200 : 400, {"Content-Type": "application/json"})
+            .end(JSON.stringify(error[result] || "Password changed. Sign in again."));
+        }
+        if (post && port === 8081 && !["/test","/apply","/restore","/backup","/diagnostics","/updates","/stop","/restart","/reboot","/panel","/radio"].includes(req.url))
           return deny(403);
         if (post && port === 8080 && !["/submit","/submit-zip"].includes(req.url)) return deny(403);
-        const payload = post ? await body(req, port === 8081 ? 8192 : 4 * 1024 * 1024) : null;
+        let payload = post ? await body(req, port === 8080 ? 4 * 1024 * 1024 :
+          req.url === "/restore" ? 2 * MAX_BODY : 8192) : null;
+        if (post && port === 8081 && req.url === "/restore") {
+          try { payload = backup.open(JSON.parse(payload)); }
+          catch { return res.writeHead(400, {"Content-Type": "application/json"})
+            .end(JSON.stringify("Use an intact backup from this bridge.")); }
+        }
         if (setup && post && !["scan", "connect"].includes(JSON.parse(payload).action)) return deny(403);
-        proxy(req, res, port, payload);
+        if (port === 8081 && req.url === "/status") res.setHeader("X-Bridge-Interface", device);
+        proxy(req, res, port, payload, backup);
       } catch { deny(400); }
     });
-    server.on("upgrade", (req, client, head) => {
-      const session = authenticate(req);
-      if (!valid(req) || !session || port !== 8080 || req.headers.origin !== origin ||
-          req.headers.upgrade?.toLowerCase() !== "websocket" || !/^\/api(?:\?|$)/.test(req.url))
+    server.on("upgrade", async (req, client, head) => {
+      client.on("error", () => client.destroy());
+      const id = token(req), scope = sessionScope(req, listener);
+      if (!valid(req, true) || port !== 8080 ||
+          req.headers.upgrade?.toLowerCase() !== "websocket" || !/^\/api(?:\?|$)/.test(req.url) ||
+          await sessionState(id, scope) !== "ok")
         return client.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+      if (client.destroyed) return;
+      const session = sockets.get(id) || { scope, clients: new Set() };
+      sockets.set(id, session);
       upgrade(req, client, head, session);
     });
     return server;
@@ -249,9 +321,12 @@ async function start({ key, cert, login, owner = ownerRequest, interfaces = os.n
   for (const entry of servers) entry.enable();
   setInterval(() => {
     const current = lease(interfaces, device);
-    // Init restarts this process with a clean session map on a new lease.
+    // Init restarts this process on a new lease.
     if (current?.address !== address || current.netmask !== netmask) process.exit(0);
-    for (const [id, session] of sessions) if (session.until <= Date.now()) revoke(id);
+    for (const [id, session] of sockets) {
+      if (!session.clients.size) sockets.delete(id);
+      else sessionState(id, session.scope).then(state => { if (state !== "ok") revoke(id); });
+    }
   }, 2000).unref();
 }
 
@@ -261,6 +336,6 @@ if (require.main === module) {
   start({
     device: process.argv[2] || "eth0",
     key: read("/etc/bridge-web/key.pem"), cert: read("/etc/bridge-web/cert.pem"),
-    login: read("/opt/login.html"),
+    login: read("/opt/login.html"), icon: fs.readFileSync("/opt/soliobridge.png"),
   }).catch(() => process.exit(1));
 }

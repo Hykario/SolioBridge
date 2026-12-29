@@ -82,6 +82,17 @@ class UART:
 
 
 class Boot(unittest.TestCase):
+    def test_interrupted_initial_frame_requires_fresh_read_only_proof(self):
+        board = trial.Console(None)
+        with patch.object(board, "shell", side_effect=[TimeoutError(), "CHECKED"]) as run:
+            board.quiet_console()
+            self.assertEqual(run.call_count, 2)
+            self.assertNotIn("mount -t", run.call_args.args[0])
+            self.assertIn("259:0", run.call_args.args[0])
+        with patch.object(board, "shell", side_effect=[ValueError(), ""]):
+            with self.assertRaisesRegex(ValueError, "Unconfirmed"):
+                board.quiet_console()
+
     def test_normal_and_recovery(self):
         for root in (6, 7):
             uart = UART()
@@ -181,7 +192,7 @@ class Trial(unittest.TestCase):
             if offset < 4:
                 values[offset] = "unexpected"
             with patch.object(
-                self.board, "shell", side_effect=[""] * 3 + values + [""] * 5 + [IP]
+                self.board, "shell", side_effect=["", "CHECKED", "", ""] + values + [""] * 5 + [IP]
             ) as run:
                 if offset < 4:
                     with self.assertRaises(ValueError):

@@ -36,7 +36,16 @@ case "${1:-}" in
         ;;
     play|new|pending|claimed|holding|release|cancelled|resetting|failed)
         test -f "$ready"
-        check_mixer 'DAC Playback Volume' 463,463
+        # Fixed attenuation steps below the tested ceiling, never a raw mixer value.
+        case "${2:-}" in
+            25) level=319 ;;
+            50) level=367 ;;
+            75) level=415 ;;
+            100) level=463 ;;
+            *) exit 2 ;;
+        esac
+        amixer -q -c 0 cset 'name=DAC Playback Volume' "$level,$level"
+        check_mixer 'DAC Playback Volume' "$level,$level"
         # The 200 ms beep and local speech share the same playback format.
         # Only the fixed tokens above can select a packaged prompt.
         if [ "$1" != play ]; then tone=/usr/lib/bridge/voice/$1.wav; fi

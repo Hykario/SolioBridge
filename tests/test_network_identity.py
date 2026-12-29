@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import ssl
+import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -63,6 +64,11 @@ class NetworkIdentity(unittest.TestCase):
         self.assertEqual((self.target / "eth0").read_text(), WIRED + "\n")
         self.assertEqual((self.target / "wlan0").read_text(), WIFI + "\n")
         cert = self.target / "cert.pem"
+        names = subprocess.check_output(
+            ["openssl", "x509", "-in", str(cert), "-noout", "-ext", "subjectAltName"],
+            text=True,
+        )
+        self.assertIn("DNS:soliobridge.local", names)
         ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER).load_cert_chain(
             cert, self.target / "key.pem", password=""
         )

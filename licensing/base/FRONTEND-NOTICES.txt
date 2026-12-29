@@ -1256,7 +1256,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ========================================================================
-@rjsf/bootstrap-5 4.2.0 | @rjsf/bootstrap-5 | https://raw.githubusercontent.com/rjsf-team/react-jsonschema-form/v4.2.0/LICENSE.md
+@rjsf/bootstrap-5 4.2.0 | @rjsf/bootstrap-5 | https://raw.githubusercontent.com/nurikk/react-jsonschema-form/706eb18f052447353ebeb6781b2c0f5a67a8fa08/LICENSE.md
 @rjsf/core 4.2.3 | LICENSE.md
 reagraph 4.32.0 | LICENSE
 
@@ -1465,11 +1465,11 @@ Apache License
 ========================================================================
 @rjsf/bootstrap-5 4.2.0 | MIT terms and project attribution
 
-Project by the react-jsonschema-form team. The custom package declares MIT.
-The upstream project uses Apache 2.0. Both notices are included.
-The Bootstrap 5 package distributed by nurikk differs from upstream
-Bootstrap 4 v4.2.0 in WrapIfAdditional.tsx, CheckboxesWidget.tsx and
-SelectWidget.tsx. The custom source map is in rjsf-bootstrap-5-4.2.0.tgz.
+react-jsonschema-form contributors. Bootstrap 5 port by nurikk, 2022-06-19.
+https://github.com/nurikk/react-jsonschema-form/commit/706eb18f052447353ebeb6781b2c0f5a67a8fa08
+The package declares MIT. The repository carries the Apache 2.0 license.
+Both notices are included. Compared with Bootstrap 4 v4.2.0 the mapped
+sources change WrapIfAdditional.tsx, CheckboxesWidget.tsx and SelectWidget.tsx.
 
 Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
 

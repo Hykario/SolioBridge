@@ -89,7 +89,9 @@ if [ -f /etc/bridge-web/key.pem ]; then
         # Answer ARP only for the incoming interface on dual-homed networks.
         echo 1 >/proc/sys/net/ipv4/conf/all/arp_ignore
         echo 2 >/proc/sys/net/ipv4/conf/all/arp_announce
-        /usr/sbin/bridge-hardware radios || echo "Check USB radio support"
+        # Ethernet and the sign-in service can start while USB enumerates.
+        # The radio supervisor detects wlan0 and hci0 as they appear.
+        (/usr/sbin/bridge-hardware radios || echo "Check USB radio support") &
         (
             while :; do
                 /usr/bin/node /opt/radio.cjs || true

@@ -1,11 +1,33 @@
 // BlueZ 5.85 talks to hci0 through the kernel management socket as root.
 // The radio supervisor owns this controller. Do not start bluetoothd alongside it.
 "use strict";
-const { execFile } = require("node:child_process");
+const { execFile, spawn } = require("node:child_process");
+const { advertisements, registry } = require("./bthome.cjs");
 const { existsSync } = require("node:fs");
 const { setTimeout: sleep } = require("node:timers/promises");
 const { promisify } = require("node:util");
 const exec = promisify(execFile);
+
+// btmgmt only prints EIR length and name. Listen to the same scan through
+// BlueZ's raw HCI reader. Never write a trace or include it in an exception.
+function capture() {
+  const child = spawn("/usr/bin/hcidump", ["-i", "hci0", "-R"], {
+    stdio:["ignore", "pipe", "ignore"], timeout:12000, killSignal:"SIGKILL",
+    env:{LC_ALL:"C", PATH:"/usr/bin:/bin"},
+  });
+  let dump = "", failed = false;
+  child.stdout.setEncoding("ascii");
+  child.stdout.on("data", chunk => {
+    if (dump.length + chunk.length <= 1024 * 1024) dump += chunk;
+    else { failed = true; child.kill(); }
+  });
+  child.on("error", () => { failed = true; });
+  const closed = new Promise(resolve => child.once("close", (_, signal) => resolve(signal)));
+  return async () => {
+    child.kill();
+    return await closed === "SIGTERM" && !failed ? advertisements(dump) : null;
+  };
+}
 
 async function btmgmt(...args) {
   const scan = args[0] === "find";
@@ -49,12 +71,12 @@ function devices(output) {
 
 const unsafe = ["discoverable", "connectable", "bondable", "advertising"];
 const safe = (settings) => !unsafe.some((flag) => settings.has(flag));
-function controller(run, present) {
+function controller(run, present, listen) {
   let busy = false;
-  const exclusive = (work) => async () => {
+  const exclusive = (work) => async (...args) => {
     if (busy) throw Error("Bluetooth busy");
     busy = true;
-    try { return await work(); }
+    try { return await work(...args); }
     finally { busy = false; }
   };
   async function info() {
@@ -109,25 +131,29 @@ function controller(run, present) {
     }
     return true;
   }
-  async function scan() {
+  async function scan(observe) {
     if (!present()) throw Error("Bluetooth controller unavailable");
     const settings = await info();
     if (!settings.has("powered") || !safe(settings) || !settings.has("le"))
       throw Error("Enable Bluetooth before scanning");
-    let output;
+    let output, packets;
+    const finish = observe && listen?.();
     try {
       output = await run("find", "-l");
     } finally {
       // The command timeout ends the client, not necessarily kernel discovery.
-      if (!output || /^Discovery started$/m.test(output)) await run("stop-find", "-l");
+      try {
+        if (!output || /^Discovery started$/m.test(output)) await run("stop-find", "-l");
+      } finally { if (finish) packets = await finish(); }
     }
     if (!/^Discovery started$/m.test(output)) throw Error("BLE scan did not start");
+    if (finish) observe(packets);
     return devices(output);
   }
   return { isEnabled, enable: exclusive(enable), disable: exclusive(disable), scan: exclusive(scan) };
 }
 
 module.exports = {
-  ...controller(btmgmt, () => existsSync("/sys/class/bluetooth/hci0")),
-  controller,
+  ...controller(btmgmt, () => existsSync("/sys/class/bluetooth/hci0"), capture),
+  controller, registry,
 };

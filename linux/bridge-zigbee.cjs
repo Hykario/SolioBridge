@@ -53,6 +53,28 @@ function adopt({ source, dir, cfg, defaults, write, yaml }) {
   return true;
 }
 
+// Completing native onboarding clears the YAML flag but leaves the dashboard
+// mode at "setup". Only edit fields the owner actually changed in that case.
+function editSetup(native, edit) {
+  if (native.onboarding) return;
+  if (!edit || edit.previous.mode !== "setup" || edit.reopenSetup)
+    return { ...native, onboarding: true };
+  const { previous, next, broker } = edit;
+  const patch = {}, mqtt = {};
+  if (previous.port !== next.port) patch.serial = { ...native.serial, port: next.port };
+  if (previous.ha !== next.ha) patch.homeassistant = { ...native.homeassistant, enabled: next.ha };
+  if (previous.topic !== next.topic) mqtt.base_topic = next.topic;
+  if (previous.local !== next.local || (!next.local && previous.server !== next.server)) {
+    // Never carry private native credentials over to a different broker.
+    Object.assign(mqtt, { user: undefined, password: undefined }, broker);
+  } else if (!next.local) {
+    for (const key of ["user", "password"])
+      if (previous[key] !== next[key]) mqtt[key] = broker[key];
+  }
+  if (Object.keys(mqtt).length) patch.mqtt = { ...native.mqtt, ...mqtt };
+  if (Object.keys(patch).length) return { ...native, ...patch };
+}
+
 // In 11.3.0 a PAN or key mismatch normally leaves the live Ember network,
 // NOT_JOINED leads to network formation, and a channel mismatch triggers
 // a broadcast change. Stop at those decision points, before any such write.
@@ -86,4 +108,4 @@ if (process.env.BRIDGE_RESUME === "1") {
   const ieee = fs.readFileSync("/data/app/coordinator.ieee", "utf8").trim();
   protect(ieee, createRequire(require.resolve("zigbee2mqtt/package.json")));
 }
-module.exports = { adopt, protect };
+module.exports = { adopt, protect, editSetup };

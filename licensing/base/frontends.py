@@ -105,7 +105,7 @@ def pnpm_packages(raw):
         resolution = meta["resolution"]
         if name == "@rjsf/bootstrap-5":
             # The upstream lock points to a mutable branch and lacks integrity.
-            # This pins the notice input only. Verify against the actual build.
+            # The source bundler compares this package with the fork's Git tree.
             url = resolution["tarball"]
             ensure(url == "https://raw.githubusercontent.com/nurikk/fileshare/refs/heads/main/"
                    "rjsf-bootstrap-5-4.2.0.tgz", "Review the custom bootstrap tarball")
@@ -202,11 +202,11 @@ MIT_ATTRIBUTIONS = {
     "html-parse-stringify": "Author Henrik Joreteg",
     "hold-event": "Author Yomotsu",
     "stats-gl": "Author Renaud ROHLINGER",
-    "@rjsf/bootstrap-5": "Project by the react-jsonschema-form team. The custom package declares MIT."
-                         "\nThe upstream project uses Apache 2.0. Both notices are included."
-                         "\nThe Bootstrap 5 package distributed by nurikk differs from upstream"
-                         "\nBootstrap 4 v4.2.0 in WrapIfAdditional.tsx, CheckboxesWidget.tsx and"
-                         "\nSelectWidget.tsx. The custom source map is in rjsf-bootstrap-5-4.2.0.tgz.",
+    "@rjsf/bootstrap-5": "react-jsonschema-form contributors. Bootstrap 5 port by nurikk, 2022-06-19."
+                         "\nhttps://github.com/nurikk/react-jsonschema-form/commit/706eb18f052447353ebeb6781b2c0f5a67a8fa08"
+                         "\nThe package declares MIT. The repository carries the Apache 2.0 license."
+                         "\nBoth notices are included. Compared with Bootstrap 4 v4.2.0 the mapped"
+                         "\nsources change WrapIfAdditional.tsx, CheckboxesWidget.tsx and SelectWidget.tsx.",
 }
 EXTERNAL = {
     "MIT": ("spdx/license-list-data/v3.25.0/text/MIT.txt",
@@ -221,7 +221,7 @@ EXTERNAL = {
                 "d3709b0fb4b8a94bbb1d02b8a2e484f258b0d9c5c5a01f940391f3fe662cd1a4"),
     "@mediapipe/tasks-vision": ("google-ai-edge/mediapipe/ce3cd94f457970502adb855fc723d2d13ae47980/LICENSE",
                                 "8707eef0533987efc5b155d64761eeb6e20793f50b9bd1a68dad1cf4719d0ed8"),
-    "@rjsf/bootstrap-5": ("rjsf-team/react-jsonschema-form/v4.2.0/LICENSE.md",
+    "@rjsf/bootstrap-5": ("nurikk/react-jsonschema-form/706eb18f052447353ebeb6781b2c0f5a67a8fa08/LICENSE.md",
                           "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"),
     "@react-three/fiber": ("pmndrs/react-three-fiber/v9.8.2/LICENSE",
                            "9c35b5de7b7493a707fffe4eb23bd2f7f449153c1911f7c6eefb4e591fd5349a"),

@@ -43,15 +43,15 @@ test("Reject ambiguous, reserved, off-subnet, injected and malformed values", ()
 
 // Exercise the actual supervisor through its Unix-socket request handler. The
 // simulated hook only delivers DHCP on demand, so a stale lease is detectable.
-async function bridge({saved, persistent = true, conflict = false, wifi = true} = {}) {
+async function bridge({saved, persistent = true, conflict = false, wifi = true, local} = {}) {
   const module = {}, interfaces = {}, children = [], events = [];
-  let connect, tick, now = 0, noRoute = false;
+  let connect, tick, now = 0, noRoute = false, wifiStatus = "wpa_state=COMPLETED";
   const directory = persistent ? "/run/private/p8/bridgemax" : "/run/wireless";
   const config = directory + "/ipv4.json", prefs = directory + "/wireless.json";
   const files = new Map([
     ["/run/eth0-ready", ""], ["/sys/class/net/eth0/carrier", "1"],
     ["/sys/class/net/wlan0", ""], ["/sys/class/net/wlan0/carrier", "1"],
-    [prefs, JSON.stringify({wifi, bluetooth:false, network:{ssid:"Home", security:"Open"}})],
+    [prefs, JSON.stringify({wifi, bluetooth:false, local, network:{ssid:"Home", security:"Open"}})],
   ]);
   if (persistent) files.set("/run/bridge-persistent", "");
   if (saved) files.set(config, JSON.stringify(saved));
@@ -88,13 +88,15 @@ async function bridge({saved, persistent = true, conflict = false, wifi = true} 
         lease(env.interface, env.ip, "static", ipv4.prefixLength(env.subnet), env.router, env.dns);
       } else lease(env.interface);
     }
-    cb(null, {stdout:args.includes("status") ? "wpa_state=COMPLETED" : "PONG"});
+    cb(null, {stdout:args.includes("status") ? wifiStatus : "PONG"});
   }
   const stubs = {
-    "node:fs":fs, "node:os":{networkInterfaces:() => interfaces},
+    "node:fs":fs, "node:os":{networkInterfaces:() => interfaces, uptime:() => now / 1000},
+    "node:perf_hooks":{performance:{now:() => now}}, "./network.cjs":require("../linux/network.cjs"),
     "node:net":{createServer:(accept) => { connect = accept; return {listen() {}}; }},
     "node:child_process":{execFile, spawn}, "node:timers/promises":{setTimeout:async () => {}},
-    "./bridge-bluetooth.cjs":{}, "./ipv4.cjs":{...ipv4, settings:(opts) => ipv4.settings({...opts, now:() => now})},
+    "./bridge-bluetooth.cjs":require("../linux/bridge-bluetooth.cjs"),
+    "./ipv4.cjs":{...ipv4, settings:(opts) => ipv4.settings({...opts, now:() => now})},
   };
   const load = (id) => {
     if (Object.hasOwn(stubs, id)) return stubs[id];
@@ -112,6 +114,9 @@ async function bridge({saved, persistent = true, conflict = false, wifi = true} 
   });
   return {
     request, lease, events, files, prefs,
+    children, network:() => JSON.parse(files.get("/run/bridge-wireless.json")).network,
+    wifi:() => JSON.parse(files.get("/run/bridge-wireless.json")).wifi,
+    supplicant:(reply) => { wifiStatus = reply; },
     tick:async (ms = 1000) => { now += ms; await tick(); },
     status:() => JSON.parse(files.get("/run/bridge-wireless.json")).ipv4,
     saved:() => JSON.parse(files.get(config) || "null"),
@@ -120,6 +125,131 @@ async function bridge({saved, persistent = true, conflict = false, wifi = true} 
     noRoute:() => { noRoute = true; },
   };
 }
+
+test("Transient scan delays keep HTTPS leases, while router loss restarts both address clients", async () => {
+  const b = await bridge();
+  b.lease("eth0", "10.0.0.5");
+  b.lease("wlan0", "10.0.0.6");
+  const [before] = b.dhcp("wlan0");
+  b.supplicant("FAIL");
+  await b.tick();
+  await b.tick();
+  assert.equal(b.dhcp("wlan0")[0], before);
+  assert.equal(b.files.get("/run/lease-wlan0"), "10.0.0.6");
+  b.supplicant("wpa_state=COMPLETED");
+  await b.tick();
+  assert.equal(b.dhcp("wlan0")[0], before);
+  b.carrier("eth0", false);
+  b.supplicant("wpa_state=DISCONNECTED");
+  await b.tick();
+  for (const dev of ["eth0", "wlan0"]) {
+    assert.equal(b.dhcp(dev).length, 0);
+    assert.ok(!b.files.has("/run/lease-" + dev));
+    b.carrier(dev, true);
+  }
+  b.supplicant("wpa_state=COMPLETED");
+  await b.tick();
+  assert.deepEqual([...b.dhcp("eth0")[0].args].slice(-4), ["-r", "10.0.0.5", "-s", "/usr/lib/bridge/dhcp"]);
+  assert.deepEqual([...b.dhcp("wlan0")[0].args].slice(-4), ["-r", "10.0.0.6", "-s", "/usr/lib/bridge/dhcp"]);
+});
+
+test("A scan retains live Wi-Fi details briefly and never creates an association", async () => {
+  const b = await bridge();
+  const [before] = b.dhcp("wlan0");
+  b.lease("wlan0", "10.0.0.6");
+  b.supplicant("wpa_state=COMPLETED\nkey_mgmt=SAE");
+  await b.tick();
+  b.supplicant("wpa_state=SCANNING");
+  for (let i = 0; i < 2; i++) {
+    await b.tick();
+    assert.equal(b.dhcp("wlan0")[0], before);
+    assert.equal(b.wifi().connected, true);
+    assert.equal(b.wifi().ip, "10.0.0.6");
+    assert.equal(b.wifi().security, "WPA3");
+  }
+  await b.tick();
+  assert.equal(b.dhcp("wlan0").length, 0);
+  assert.equal(b.wifi().connected, false);
+  assert.equal(b.wifi().security, "");
+  assert.equal(b.files.has("/run/lease-wlan0"), false);
+  b.supplicant("wpa_state=COMPLETED");
+  await b.tick();
+  assert.equal(b.dhcp("wlan0").length, 1);
+  b.carrier("wlan0", false);
+  b.supplicant("wpa_state=SCANNING");
+  await b.tick();
+  assert.equal(b.dhcp("wlan0").length, 0);
+  b.carrier("wlan0", true);
+  await b.tick();
+  assert.equal(b.dhcp("wlan0").length, 0);
+});
+
+test("An uncertain Wi-Fi sample cannot extend a static address trial", async () => {
+  const b = await bridge();
+  assert.equal(await b.request(change("wlan0", wireless)), 200);
+  await b.tick();
+  assert.equal(b.wifi().ip, wireless.address);
+  b.supplicant("FAIL");
+  await b.tick(89000);
+  assert.equal(b.status().pending, null);
+  assert.equal(b.files.has("/run/lease-wlan0"), false);
+  assert.equal(b.dhcp("wlan0").length, 1);
+});
+
+test("Saved network identity and NTP survive reboot, wait offline and recover on link-up", async () => {
+  const b = await bridge({ wifi:false });
+  const local = {hostname:"unit-test", zone:"Europe/Berlin", ntp:"10.0.0.1"};
+  assert.equal(await b.request({action:"network", ...local, hostname:"fake/host"}), 400);
+  assert.equal(await b.request({action:"network", ...local}), 200);
+  const saved = JSON.parse(b.files.get(b.prefs));
+  assert.deepEqual(saved.local, local);
+  assert.deepEqual(saved.network, {ssid:"Home", security:"Open"});
+  const boot = await bridge({wifi:false, local:saved.local});
+  assert.equal(boot.network().name, "unit-test");
+  assert.equal(boot.files.get("/proc/sys/kernel/hostname"), "unit-test\n");
+  assert.ok(boot.dhcp("eth0")[0].args.includes("hostname:unit-test"));
+  const clients = () => boot.children.filter(p => p.file === "/usr/sbin/ntpd" && p.exitCode === null);
+  assert.equal(clients().length, 0);
+  boot.lease("eth0", "10.0.0.5");
+  await boot.tick();
+  const [first] = clients();
+  assert.deepEqual([...first.args], ["-n", "-S", "/usr/sbin/bridge-hardware", "-p", "10.0.0.1"]);
+  assert.equal(boot.network().synced, false);
+  boot.files.set("/run/wireless/ntp-status", first.options.env.bridge_ntp + " 3 1.1");
+  await boot.tick();
+  assert.equal(boot.network().synced, true);
+  boot.carrier("eth0", false);
+  await boot.tick();
+  assert.equal(clients().length, 0);
+  assert.equal(boot.network().synced, false);
+  boot.carrier("eth0", true);
+  await boot.tick();
+  boot.lease("eth0", "10.0.0.5");
+  await boot.tick();
+  assert.equal(clients().length, 1);
+  assert.equal(boot.network().synced, false);
+  assert.equal(await boot.request({action:"name-conflict", name:"unit-test"}), 200);
+  assert.equal(boot.network().name, "unit-test-2");
+  assert.equal(boot.network().hostname, "unit-test");
+  assert.equal(await boot.request({action:"network", ...local, ntp:""}), 200);
+  assert.equal(clients().length, 0);
+});
+
+test("Repeated missing Wi-Fi control replies restart only the stalled supplicant", async () => {
+  const b = await bridge();
+  const [eth] = b.dhcp("eth0");
+  const stations = () => b.children.filter(p => p.file === "/sbin/wpa_supplicant");
+  assert.equal(stations().length, 1);
+  b.supplicant("FAIL");
+  for (let i = 0; i < 3; i++) await b.tick();
+  assert.equal(b.dhcp("wlan0").length, 0);
+  b.supplicant("wpa_state=COMPLETED");
+  await b.tick();
+  assert.equal(stations().length, 2);
+  assert.equal(stations()[0].exitCode, 0);
+  assert.equal(b.dhcp("eth0")[0], eth);
+  assert.equal(b.dhcp("wlan0").length, 1);
+});
 
 test("Simulated board boot applies both static profiles before DHCP and respects carrier changes", async () => {
   const b = await bridge({saved:{eth0:wired, wlan0:wireless}});
@@ -161,7 +291,7 @@ test("Trial leaves DHCP running until reply and requests the previous lease afte
   assert.equal(b.saved(), null);
   assert.equal(b.files.has("/run/lease-eth0"), false);
   const [dhcp] = b.dhcp("eth0");
-  assert.ok(dhcp.args.includes("hostname:bridge-mt-test"));
+  assert.ok(dhcp.args.includes("hostname:soliobridge"));
   assert.equal(dhcp.args[dhcp.args.indexOf("-r") + 1], "10.0.0.24");
   assert.equal(await b.request(confirm("eth0")), 409);
   assert.equal(b.dhcp("wlan0").length, 1);
@@ -254,7 +384,11 @@ test("Only changing or forgetting SSID clears the static WLAN profile, preservin
     assert.equal(await b.request({action:"connect", ssid:"Home", security:"WPA2", password:"fixture only"}), 200);
     await b.tick();
     assert.deepEqual(b.saved().wlan0, wireless);
+    assert.equal(b.wifi().ip, wireless.address);
     assert.equal(await b.request(action), 200);
+    assert.equal(b.wifi().connected, false);
+    assert.equal(b.wifi().ip, "");
+    assert.equal(b.wifi().ssid, "");
     assert.deepEqual(b.saved(), {eth0:wired, wlan0:ipv4.dhcp});
   }
 });

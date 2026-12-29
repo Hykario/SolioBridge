@@ -7,6 +7,18 @@ dhcp() {
         -p "/run/udhcpc-$1.pid" -s /usr/lib/bridge/dhcp &
 }
 case "${1:-}" in
+    stratum|periodic|unsync|step)
+        # BusyBox ntpd -S. Event scripts may run concurrently, especially
+        # immediately after a clock step. Use monotonic uptime for freshness.
+        test -n "${bridge_ntp:-}" || exit 1
+        test "$1" != step || exit 0
+        umask 077
+        sample=/run/wireless/ntp-status
+        read -r elapsed rest </proc/uptime
+        if [ "$1" = unsync ]; then stratum=16; fi
+        printf '%s %s %s\n' "$bridge_ntp" "${stratum:-16}" "$elapsed" >"$sample.$$"
+        mv -f "$sample.$$" "$sample"
+        ;;
     network)
         # Drivers may finish probing after init. Do not block the local gateway.
         for dev in eth0 eth1; do

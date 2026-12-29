@@ -46,6 +46,8 @@ Leave all adapter supply pins and the FLASH jumper disconnected. **Power the bri
 
 The ready and retry prompts wait up to ten minutes. A different browser taking ownership, a changed identity or an unexpected storage mode stops the trial. If the installer reports **Stopped before writing**, keep the entire run folder. Close other setup windows, power-cycle to return to stock and start a fresh installation. An earlier stopped session cannot resume in a new installer process.
 
+If the last completed check is **Read-only recovery boot verified**, keep the CH340 connected, close other serial tools and use a build with the [maintenance console check](../docs/usb-flash.md#physical-tests-on-stock-v110-sdk-build-197). The installer independently verifies the console and read-only mounts before preparing RAM. A failed check stops the installation.
+
 **Cancellation** takes effect at a safe checkpoint before the write. If the installer cannot verify a write, keep power connected and preserve the latest attempted release. Never retry as a fresh installation. See [interrupted recovery](../linux/README.md#write-or-restore-p6).
 
 ### Restore SONOFF
@@ -58,6 +60,8 @@ The ready and retry prompts wait up to ten minutes. A different browser taking o
 4. A successful result confirms the disk contents and authenticated kernel startup. Find the factory lease on the router and verify the SONOFF web console separately. The temporary maintenance address can differ.
 
 ### Run or package the installer
+
+For an optional local Matter build, follow the [bundle and test procedure](../linux/sensors.md#build-and-verification) and set `SOLIO_MATTER_BUNDLE` before compiling the installer or running `prepare.sh`. Keep the dependency sources and notices with any distributed build.
 
 Use stable Rust for `x86_64-pc-windows-gnu` with MinGW-w64 GCC, `windres` and `objdump` on PATH. Set `OPENSSL_DIR` to a matching static OpenSSL installation with PSK support. Without this variable, the build uses the locked OpenSSL source and needs Perl and Make.
 

@@ -21,6 +21,13 @@ const BOOTARGS: &str = concat!(
     "console=null root=/dev/mmcblk0p6 rootwait rootfstype=squashfs ro ",
     "init=/linuxrc LX_MEM=0x1000000000,0x1FB00000 cma=2M mtdparts="
 );
+const QUIET_CHECK: &str = concat!(
+    "test \"$(cat /proc/1/comm)\" = sh && ",
+    "test \"$(grep -c '^proc /proc proc ' /proc/mounts)\" = 1 && ",
+    "grep -q '^3[[:space:]]' /proc/sys/kernel/printk && ",
+    "grep -Eq ' 179:[67] / / ro,.* - squashfs ' /proc/self/mountinfo && ",
+    "! grep -q ' 259:0 ' /proc/self/mountinfo && echo CHECK''ED"
+);
 const AUTHENTICATED: &str = "[U-Boot] Authenticate pass!";
 const PROMPT: &str = "\nSigmaStar # ";
 
@@ -240,10 +247,27 @@ impl Board {
         self.shell(line, 10)
     }
 
+    fn quiet_console(&mut self) -> Result<()> {
+        // The first reply can overlap late kernel output. Never repeat a
+        // mount or a write on a missing frame. Prove the postcondition with
+        // a fresh, read-only exchange before continuing.
+        if self.run("mount -t proc proc /proc && dmesg -n 3").is_err() {
+            self.activity
+                .doing("Verifying the initial console response");
+        }
+        ensure!(
+            self.run(QUIET_CHECK).as_deref().ok() == Some("CHECKED"),
+            crate::job::Notice("Could not verify the maintenance console after boot. Check the CH340 connection and retry from the power prompt.")
+        );
+        Ok(())
+    }
+
     pub fn prepare(&mut self) -> Result<Ipv4Addr> {
+        self.activity.doing("Verifying the maintenance console");
+        self.quiet_console()?;
         self.activity.doing("Checking storage and preparing RAM");
-        self.run("mount -t proc proc /proc && dmesg -n 3")?;
-        self.run("mount -t sysfs sysfs /sys")?;
+        self.run("mount -t sysfs sysfs /sys")
+            .map_err(|_| crate::job::Notice("Could not mount sysfs in maintenance. Check the serial connection and restart the installer."))?;
         self.run("grep -q '^/dev/root / squashfs ro,' /proc/mounts")?;
         for (node, value) in [
             ("mmcblk0/size", "983040"),

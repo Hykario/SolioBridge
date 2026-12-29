@@ -1,4 +1,46 @@
-"""Use headless Chromium against the isolated lab only."""
+"""Exercise the lab profile. The standalone run requires the isolated QEMU fixture."""
+
+import re
+
+from _dashboard import BOARD_TABS, LAB_TABS, active, layout, sidebar, visit
+
+
+def check_lab(page):
+    """Run on both an intercepted response and the real virtual guest."""
+    from playwright.sync_api import expect
+
+    active(page, "overview")
+    sidebar(page)
+    for tab in BOARD_TABS:
+        expect(page.locator(f'[data-tab="{tab}"]')).to_be_hidden()
+    layout(page, LAB_TABS, (320, 390, 710, 931, 1280))
+    visit(page, "diagnostics")
+    expect(page.locator("#diagnostics")).to_be_hidden()
+    page.click("#more")
+    active(page, "activity")
+    page.fill("#filter", "nonmatching-message-8931")
+    expect(page.locator("#logs")).to_have_text("No matching events")
+    page.fill("#filter", "System")
+    expect(page.locator("#logs")).to_contain_text("System")
+    page.go_back()
+    active(page, "diagnostics")
+    page.click("#theme")
+    page.reload()
+    expect(page.locator("html")).to_have_class(re.compile(r"\bdark\b"))
+    active(page, "diagnostics")
+    page.click("#theme")
+    visit(page, "updates")
+    expect(page.locator("#shutdown")).to_be_visible()
+    expect(page.locator("#checkUpdates")).to_be_hidden()
+    visit(page, "general")
+    expect(page.locator("#localNetwork")).to_be_hidden()
+    visit(page, "network")
+    expect(page.locator("#wifiEnabled")).to_be_hidden()
+    page.select_option("[name=network]", "static")
+    expect(page.locator("[name=address]")).to_be_visible()
+    expect(page.locator("#apply")).to_be_visible()
+    visit(page, "backup")
+
 
 if __name__ == "__main__":
     from playwright.sync_api import sync_playwright, expect
@@ -16,39 +58,15 @@ if __name__ == "__main__":
         assert page.evaluate(
             "document.fonts.ready.then(() => document.fonts.check('14px Inter'))"
         )
-        for width in (320, 390, 710, 931, 1280):
-            page.set_viewport_size({"width": width, "height": 960})
-            for tab in ("gateway", "network", "system", "activity", "overview"):
-                page.click(f'[data-tab="{tab}"]')
-                expect(page.locator(f'[data-tab="{tab}"]')).to_have_attribute(
-                    "aria-current", "page"
-                )
-                assert page.evaluate(
-                    "document.documentElement.scrollWidth <= innerWidth"
-                ), (width, tab)
-        page.click("#more")
-        page.fill("#filter", "nonmatching-message-8931")
-        expect(page.locator("#logs")).to_have_text("No matching events")
-        page.fill("#filter", "System")
-        expect(page.locator("#logs")).to_contain_text("System")
-        page.go_back()
-        expect(page.locator("#overview")).to_be_visible()
-        page.click("#theme")
-        page.reload()
-        expect(page.locator("html")).to_have_class("dark")
-        page.click("#theme")
-        page.click('[data-tab="network"]')
-        page.select_option("[name=network]", "static")
-        expect(page.locator("[name=address]")).to_be_visible()
-        page.click('[data-tab="system"]')
+        check_lab(page)
         with page.expect_download() as dl:
             page.click("#backup")
         page.on("dialog", lambda d: d.accept())
         page.set_input_files("#upload", dl.value.path())
         expect(page.locator("#message")).to_contain_text("Settings saved", timeout=30000)
-        page.click('[data-tab="gateway"]')
+        visit(page, "gateway")
         expect(page.locator('[name="port"]')).to_have_value(state["config"]["port"])
-        page.click('[data-tab="activity"]')
+        visit(page, "activity")
         page.click("#pause")
         expect(page.locator("#pause")).to_have_text("Resume")
         page.click("#pause")

@@ -1,0 +1,600 @@
+"""Chromium with every request intercepted. No real network or device."""
+
+import json
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from _dashboard import BOARD_TABS, LAB_TABS, active, check_links, layout, sidebar, visit
+from test_dashboard import check_lab
+
+
+ROOT = Path(__file__).resolve().parents[1] / "linux"
+
+
+def restart(page):
+    """Intercept the power control locally, including offline and busy transitions."""
+    from playwright.sync_api import expect
+
+    calls = []
+
+    def reboot(route):
+        assert route.request.method == "POST" and route.request.post_data_json == {}
+        calls.append(route.request.url)
+        if len(calls) == 1:
+            return route.fulfill(status=409, json="Another operation is in progress")
+        return route.fulfill(json="Rebooting")
+
+    page.route("**/reboot", reboot)
+    page.route("**/test", lambda r: r.fulfill(json="Broker accepted the connection."))
+    page.goto("https://soliobridge.local/")
+    button, reason = page.locator("#reboot"), page.locator("#rebootReason")
+    expect(button).to_be_enabled()
+    expect(button).to_have_accessible_name("Restart bridge")
+    expect(button).to_have_css("opacity", "1")
+    expect(reason).to_be_hidden()
+    expect(page.locator("#ramWarning")).to_be_hidden()
+    page.route("**/status", lambda r: r.fulfill(status=503))
+    page.evaluate("refresh()")
+    expect(button).to_be_disabled()
+    expect(reason).to_be_visible()
+    expect(button).to_have_accessible_description("Reconnect to restart the bridge.")
+    page.unroute("**/status")
+    page.evaluate("refresh()")
+    expect(button).to_be_enabled()
+    # Check immediately when the action settles. Waiting for the next poll
+    # would conceal a stale disabled flag left behind by its status refresh.
+    assert button.evaluate("""async b => {
+        const request = action("test", data());
+        const during = b.disabled;
+        await request;
+        return [during, b.disabled];
+    }""") == [True, False]
+
+    confirmations = []
+
+    def confirm(dialog):
+        confirmations.append(dialog.message)
+        if len(confirmations) == 1:
+            dialog.dismiss()
+        else:
+            dialog.accept()
+
+    page.on("dialog", confirm)
+    button.click()
+    assert not calls
+    expect(button).to_be_enabled()
+    button.click()
+    expect(page.locator("#message")).to_have_text("Another operation is in progress")
+    expect(button).to_be_enabled()
+    expect(reason).to_be_hidden()
+    button.click()
+    expect(reason).to_have_text("Restarting bridge…")
+    page.evaluate("refresh()")
+    expect(button).to_be_disabled()
+    assert confirmations == ["Restart the bridge now? Both web apps will disconnect."] * 3
+    assert calls == ["https://soliobridge.local/reboot"] * 2
+
+
+def navigation(page):
+    """Search aliases must work from both the fixed and mobile sidebar."""
+    from playwright.sync_api import expect
+
+    active(page, "overview")
+    logo = "/soliobridge.png"
+    expect(page.locator('link[rel="icon"]')).to_have_attribute("href", logo)
+    for selector in (".brand .mark", "header .mark"):
+        mark = page.locator(selector)
+        expect(mark).to_have_attribute("src", logo)
+        assert mark.evaluate("async image => {await image.decode(); return image.naturalWidth}") == 192
+    expect(page.locator(".device image")).to_have_attribute("href", logo)
+    expect(page.locator("#ipValue")).to_have_text("192.0.2.10")
+    expect(page.locator("#hostValue")).to_have_text("soliobridge.local")
+    expect(page.locator("#open")).to_have_attribute("href", "https://soliobridge.local:8080/")
+    tabs = page.locator("[data-tab]").evaluate_all("nodes => nodes.map(n => n.dataset.tab)")
+    assert sorted(tabs) == sorted(BOARD_TABS + LAB_TABS)
+    duplicates = page.locator("[id]").evaluate_all(
+        "nodes => nodes.map(n => n.id).filter((id, i, all) => all.indexOf(id) !== i)"
+    )
+    assert not duplicates, duplicates
+    for width in (1280, 390):
+        page.set_viewport_size(dict(width=width, height=800))
+        sidebar(page)
+        search = page.locator("#search")
+        search.fill("no-such-setting")
+        expect(page.locator("#noMatch")).to_be_visible()
+        search.press("Escape")
+        expect(search).to_have_value("")
+        expect(page.locator("#noMatch")).to_be_hidden()
+        for alias, wanted, hidden in [("WPA3", "network", "gateway"), ("Zigbee", "gateway", "panel")]:
+            search.fill(alias)
+            expect(page.locator(f'[data-tab="{wanted}"]')).to_be_visible()
+            expect(page.locator(f'[data-tab="{hidden}"]')).to_be_hidden()
+        search.fill("WPA3")
+        page.click('[data-tab="network"]')
+        active(page, "network")
+        expect(page.locator("#btEnabled")).to_be_hidden()
+        expect(page.locator("#localNetwork")).to_be_hidden()
+        expect(page.locator("#save")).to_be_hidden()
+        expect(page.locator("#wifiSsid")).to_be_visible()
+        visit(page, "overview")
+        page.click('#overview [data-go="backup"]')
+        active(page, "backup")
+        expect(page.locator("#restore")).to_be_enabled()
+        files = page.locator("#backupPage details")
+        if not files.evaluate("element => element.open"):
+            files.locator("summary").click()
+        expect(files.locator("dt")).to_have_text(
+            ["configuration.yaml", "database.db", "coordinator_backup.json", "state.json"]
+        )
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.go_back()
+        active(page, "overview")
+    # Keyboard shortcuts must also open the compact sidebar.
+    page.keyboard.press("Control+k")
+    expect(search).to_be_focused()
+    search.fill("admin")
+    search.press("Enter")
+    active(page, "security")
+    page.fill("#credentials [name=current]", "discard this draft")
+    page.click("#back")
+    active(page, "overview")
+    expect(page.locator("#credentials [name=current]")).to_have_value("")
+
+
+def gateway(page, requests):
+    """Editing a different page must keep unsaved fields on the shared form."""
+    from playwright.sync_api import expect
+
+    visit(page, "gateway")
+    expect(page.locator("#test")).to_be_hidden()
+    expect(page.locator("#apply")).to_be_visible()
+    page.fill("#settings [name=topic]", "")
+    page.click('#gateway [data-go="mqtt"]')
+    active(page, "mqtt")
+    page.click("#apply")
+    active(page, "gateway")
+    expect(page.locator("#settings [name=topic]")).to_be_focused()
+    assert not requests
+    page.fill("#settings [name=topic]", "desk")
+    visit(page, "mqtt")
+    expect(page.locator("[name=topic]")).to_be_hidden()
+    expect(page.locator("#apply")).to_be_visible()
+    page.uncheck("#settings [name=local]")
+    page.fill("#settings [name=server]", "mqtt://192.0.2.2:1883")
+    page.click("#test")
+    expect(page.locator("#message")).to_have_text("Broker accepted the connection.")
+    visit(page, "gateway")
+    expect(page.locator("[name=topic]")).to_have_value("desk")
+    page.click("#apply")
+    expect(page.locator("#message")).to_have_text("Settings saved.")
+    visit(page, "mqtt")
+    page.check("#settings [name=local]")
+    with page.expect_response("**/apply"):
+        page.click("#apply")
+    assert [path for path, _ in requests] == ["/test", "/apply", "/apply"]
+    for _, data in requests:
+        assert data["topic"] == "desk" and data["server"] == "mqtt://192.0.2.2:1883"
+    assert [data["local"] for _, data in requests] == [False, False, True]
+
+
+def native_settings(page, state, requests):
+    """Finishing onboarding in another tab must not turn MQTT saves into setup requests."""
+    from playwright.sync_api import expect
+
+    original = state["config"]
+    state.update(phase="Setup ready", config=dict(original, mode="setup"))
+    page.goto("https://soliobridge.local/#mqtt")
+    expect(page.locator("#phase")).to_have_text("Setup ready")
+    state["phase"] = "Running"
+    page.evaluate("refresh()")
+    with page.expect_response("**/apply"):
+        page.click("#apply")
+    assert requests[-1][1]["mode"] == "setup" and "reopenSetup" not in requests[-1][1]
+    visit(page, "gateway")
+    expect(page.locator("[name=mode] option:checked")).to_have_text("Saved Zigbee2MQTT configuration")
+    page.select_option("[name=mode]", "reopen")
+    expect(page.locator("#detail")).to_have_text("Saving will reopen Zigbee2MQTT setup.")
+    with page.expect_response("**/apply"):
+        page.click("#apply")
+    assert requests[-1][1]["mode"] == "setup" and requests[-1][1]["reopenSetup"] is True
+    state["config"] = original
+    requests.clear()
+
+
+def initial_setup(page, state, requests):
+    """Run the opt-in hardware test against an intercepted persistent first boot."""
+    from test_ethernet import persistence_check
+
+    dashboard = "https://soliobridge.local"
+    original = state["config"]
+    state.update(phase="Setup ready", config=dict(original, mode="setup"))
+    page.route("**/reboot", lambda route: route.fulfill(json="Rebooting"))
+    page.goto(dashboard + "/")
+    persistence_check(page, dashboard, True)
+    page.reload()
+    persistence_check(page, dashboard, False)
+    assert state["config"] == dict(original, mode="setup")
+    state.update(config=original, phase="Running")
+    requests.clear()
+
+
+def chip_temperature(page, state):
+    """A missing chip reading must not leave the last temperature on screen."""
+    from playwright.sync_api import expect
+
+    visit(page, "diagnostics")
+    tile = page.locator("#temp")
+    expect(tile).to_be_visible()
+    expect(tile.locator(".line")).to_have_text("Chip temperature")
+    expect(tile.locator("b")).to_have_text("34 °C")
+    expect(tile.locator("small")).to_have_text("SigmaStar SSD2355")
+    for invalid, next_value in [({"temp": None}, 35), ({}, 36), ({"temp": "34"}, 37), ({"temp": False}, 34)]:
+        del state["temp"]
+        state.update(invalid)
+        page.evaluate("refresh()")
+        expect(tile).to_be_visible()
+        expect(tile.locator("b")).to_have_text("— Unavailable")
+        expect(page.locator("#cpu")).to_be_visible()
+        expect(page.locator("#phase")).to_have_text("Running")
+        state["temp"] = next_value
+        page.evaluate("refresh()")
+        expect(tile).to_be_visible()
+        expect(tile.locator("b")).to_have_text(f"{next_value} °C")
+
+
+def restricted_setup(page):
+    """Direct hashes and the compact menu must not expose managed settings."""
+    from playwright.sync_api import expect
+
+    for width in (1280, 320):
+        page.set_viewport_size(dict(width=width, height=720))
+        page.goto("https://192.168.4.1/#backup")
+        expect(page.locator("#apNotice")).to_be_visible()
+        expect(page.locator("#wifiSsid")).to_be_visible()
+        for tab in ("security", "activity", "overview"):
+            page.evaluate("tab => location.hash = tab", tab)
+            page.wait_for_function("location.hash === '#network'")
+        expect(page.locator('[data-tab]:not([data-tab="network"]):visible')).to_have_count(0)
+        for selector in ("#reboot", "#ramWarning", "#backup", "#credentials", "#btEnabled", "#matter", "#localNetwork",
+                         "#wifiForget", "#wiredAddress", "#overview", "#logs", "#apply", "#checkUpdates"):
+            expect(page.locator(selector)).to_be_hidden()
+        page.select_option("#wifiSsid", index=1)
+        expect(page.locator("#wifiPassword")).to_be_visible()
+        page.fill("#wifiPassword", "synthetic input")
+        with page.expect_request(lambda r: r.url.endswith("/radio") and
+                                 r.post_data_json["action"] == "connect") as connect:
+            page.click("#wifiConnect")
+        assert connect.value.post_data_json == dict(action="connect", ssid="Lab", security="WPA3",
+                                                    password="synthetic input")
+        expect(page.locator("#wifiPassword")).to_have_value("")
+        expect(page.locator("#wifiResult")).to_be_visible()
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+def verify():
+    from playwright.sync_api import expect, sync_playwright
+
+    links = {
+        "eth0": dict(up=True, mac="00:00:5e:00:53:55", ipv4=["192.0.2.10"], ipv6=[]),
+        "wlan0": dict(up=True, mac="00:00:5e:00:53:56", ipv4=["192.0.2.11"],
+                      ipv6=["2001:db8:0:1:1111:2222:3333:4444", "fe80::a"]),
+    }
+    settings = dict(name="soliobridge", hostname="soliobridge", links=links, zone="UTC",
+                    clock="2025-11-07 17:00:00 GMT", ntp="", mdns=True, synced=False)
+    networks = [dict(ssid="Lab", signal=-65, security=kind) for kind in ("WPA3", "WPA2")]
+    wifi = dict(connected=True, available=True, enabled=True, security="WPA3", networks=networks,
+                ssid="Lab", saved="Lab", ip="192.0.2.11", scanning=False)
+    ipv4 = {dev: dict(mode="dhcp", address=info["ipv4"][0], prefix=24, dns="", gateway="")
+            for dev, info in links.items()}
+    state = dict(
+        config=dict(mode="standalone", local=True, port="/dev/ttyS8", topic="zigbee2mqtt",
+                    server="mqtt://127.0.0.1:1883", network="dhcp", ha=True, user="",
+                    address="10.0.2.15", dns="10.0.2.3"),
+        radio=dict(lan=True, wifi=wifi, ipv4=ipv4, network=settings,
+                   bluetooth=dict(devices=[], available=False, enabled=False)),
+        uptime=350, board=True, phase="Running", storage=256, free=120, build="test", release="v1.2.0", persistent=True,
+        cpu=2, total=512, available=260, temp=34, logs=["08:30:01  Starting"], manager=32, z2m=126, restarts=0,
+        address="192.0.2.10", version="2.14.4", broker="Online", network="dhcp",
+        panel=dict(light=True, feedback=True, key=True, presses=2, led=True, speaker=True, voice=True,
+                   volume=100, muted=False, color="green", reset="idle"),
+    )
+    saved, errors, sensors = [], [], []
+    sensor = dict(address="00:00:5E:00:53:55", encrypted=True)
+    nearby = [sensor, dict(address="00:00:5E:00:53:56", encrypted=False)]
+    bthome = dict(nearby=nearby, saved=[])
+    state["radio"]["bluetooth"].update(enabled=True, available=True, bthome=bthome)
+    matter = dict(id="z-0000000000000001-switch", label="Test switch")
+    state["sensors"] = dict(available=True, installed=True, mqtt=True, selected=[], options=[matter])
+    lab = {k: v for k, v in state.items() if k not in ("panel", "sensors", "radio")}
+    lab.update(board=False, fixture=True, slot="A", address="10.0.2.15", phase="Setup ready",
+               config=dict(state["config"], mode="setup", local=False, port="/tmp/test-radio"))
+    setup = dict(radio=dict(lan=False, wifi=dict(wifi, setup=True, connected=False, ip="",
+                                                ssid="", saved="", apName="Solio-Setup")))
+    requests, restored = [], []
+    exports = {"backup": {"format": "soliobridge-2", "encrypted": "synthetic"},
+               "diagnostics": {"format": "soliobridge-diagnostics-1"}}
+    expired = False
+    update = dict(state="checked", releases=[])
+
+    def intercept(route):
+        url = urlsplit(route.request.url)
+        path = url.path
+        assert url.netloc in ("soliobridge.local", "127.0.0.1:28081", "192.168.4.1")
+        is_lab, is_setup = url.hostname == "127.0.0.1", url.hostname == "192.168.4.1"
+        if is_setup and route.request.method == "POST":
+            assert path == "/radio" and route.request.post_data_json["action"] in ("scan", "connect")
+        assert path != "/reboot", "Unexpected restart outside the focused fixture"
+        if path == "/":
+            if expired:
+                return route.fulfill(content_type="text/html", body="<h1>Sign in</h1>")
+            return route.fulfill(path=ROOT / "index.html", content_type="text/html")
+        if path == "/status":
+            if expired:
+                return route.fulfill(status=401)
+            if is_setup or is_lab:
+                return route.fulfill(json=setup if is_setup else lab)
+            return route.fulfill(json=state, headers={"X-Bridge-Interface": "wlan0"})
+        if path == "/soliobridge.png":
+            return route.fulfill(path=ROOT.parent / "docs/assets/icon.png", content_type="image/png")
+        if path == "/updates":
+            assert route.request.method == "POST" and route.request.post_data_json == {"action": "check"}
+            return route.fulfill(json=update)
+        if path in ["/diagnostics", "/backup"]:
+            assert route.request.method == "POST"
+            return route.fulfill(json=exports[path[1:]])
+        if path == "/restore":
+            restored.append(route.request.post_data_json)
+            return route.fulfill(json="Backup restored. Gateway restarting.")
+        if path in ("/apply", "/test"):
+            data = route.request.post_data_json
+            requests.append((path, data))
+            if path == "/test":
+                return route.fulfill(json="Broker accepted the connection.")
+            state["config"] = {k: v for k, v in data.items() if k not in ("password", "reopenSetup")}
+            return route.fulfill(json="Settings saved.")
+        if path == "/panel":
+            data = route.request.post_data_json
+            state["panel"][data["action"]] = data.get("volume", data.get("enabled"))
+            return route.fulfill(json="Panel preference saved.")
+        if path == "/radio":
+            data = route.request.post_data_json
+            if data["action"] == "network":
+                saved.append(data)
+                settings.update({key: data[key] for key in ["hostname", "zone", "ntp"]})
+                settings.update(name=data["hostname"])
+            if data["action"] == "bthome-save":
+                sensors.append(data)
+                bthome.update(nearby=[], saved=[dict(**sensor, at=1,
+                    readings=dict(temperature=dict(value=-0.75, unit="°C")))])
+            if data["action"] == "matter-add":
+                sensors.append(data)
+                state["sensors"].update(selected=[matter], options=[])
+            return route.fulfill(json="OK")
+        if path in ["/network-ui.js", "/language.js", "/sensors.js", "/updates.js", "/inter.woff2"]:
+            if (is_lab and path in ["/network-ui.js", "/sensors.js", "/updates.js"]) or (
+                is_setup and path in ["/sensors.js", "/updates.js"]
+            ):
+                return route.fulfill(content_type="text/javascript", body="")
+            file = ROOT / path[1:]
+            if file.is_file():
+                return route.fulfill(path=file)
+        route.abort()
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+
+        def fixture():
+            page = browser.new_page(service_workers="block")
+            page.set_default_timeout(7000)
+            page.route("**/*", intercept)
+            page.on("pageerror", lambda exc: errors.append(str(exc)))
+            return page
+
+        page = fixture()
+        page.goto("http://127.0.0.1:28081/")
+        expect(page.locator("#phase")).to_have_text("Setup ready")
+        expect(page.locator("#reboot")).to_be_hidden()
+        expect(page.locator("#ramWarning")).to_be_hidden()
+        check_lab(page)
+        visit(page, "diagnostics")
+        assert lab["temp"] == 34
+        expect(page.locator("#temp")).to_be_hidden()
+        page.close()
+        page = fixture()
+        restricted_setup(page)
+        page.close()
+        page = fixture()
+        state.update(persistent=False, phase="Setup ready")
+        state["config"]["mode"] = "setup"
+        page.goto("https://soliobridge.local/")
+        expect(page.locator("#phase")).to_have_text("Setup ready")
+        expect(page.locator("#reboot")).to_be_disabled()
+        expect(page.locator("#rebootReason")).to_have_text("Restart is unavailable during a RAM trial.")
+        expect(page.locator("#ramWarning")).to_be_visible()
+        visit(page, "updates")
+        expect(page.locator("#checkUpdates")).to_be_disabled()
+        expect(page.locator("#ramWarning")).to_contain_text(
+            "Saved Zigbee2MQTT data is unavailable. Leave onboarding untouched. Restart is disabled."
+        )
+        page.set_viewport_size(dict(width=320, height=720))
+        visit(page, "general")
+        page.select_option("#language", "de")
+        expect(page.locator("#reboot")).to_have_accessible_description("Im RAM-Testbetrieb ist kein Neustart möglich.")
+        expect(page.locator("#reboot")).to_be_disabled()
+        expect(page.locator("#ramWarning")).to_contain_text("Lass die Ersteinrichtung unverändert.")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        visit(page, "backup")
+        for control in ("backup", "restore"):
+            expect(page.locator("#" + control)).to_be_disabled()
+        page.close()
+        state.update(persistent=True, phase="Running")
+        state["config"]["mode"] = "standalone"
+        page = fixture()
+        restart(page)
+        page.close()
+        page = fixture()
+        initial_setup(page, state, requests)
+        page.close()
+        page = fixture()
+        native_settings(page, state, requests)
+        page.close()
+        page = fixture()
+        page.goto("https://soliobridge.local/")
+        expect(page.locator("#phase")).to_have_text("Running")
+        expect(page.locator("#lab")).to_contain_text("Wi-Fi")
+        navigation(page)
+        gateway(page, requests)
+        visit(page, "overview")
+        # A listener can have a lease while the radio worker is restarting.
+        radio = state.pop("radio")
+        page.evaluate("refresh()")
+        expect(page.locator("#phase")).to_have_text("Running")
+        state["radio"] = radio
+        page.evaluate("refresh()")
+        chip_temperature(page, state)
+        layout(page, BOARD_TABS + LAB_TABS, (320, 390, 1280))
+        visit(page, "network")
+        check_links(page, links, "WPA3")
+        page.select_option("#wifiSsid", index=1)
+        page.fill("#wifiPassword", "synthetic input")
+        wifi["networks"] = []
+        page.evaluate("refresh()")
+        expect(page.locator("#wifiPassword")).to_have_value("synthetic input")
+        expect(page.locator("#wifiSsid")).to_have_value('["Lab","WPA3"]')
+        # A temporary session lookup failure must preserve edits in this tab.
+        page.route("**/status", lambda route: route.fulfill(status=503))
+        page.evaluate("refresh()")
+        expect(page.locator("#phase")).to_have_text("Offline")
+        page.unroute("**/status")
+        page.evaluate("refresh()")
+        expect(page.locator("#phase")).to_have_text("Running")
+        expect(page.locator("#wifiPassword")).to_have_value("synthetic input")
+        visit(page, "general")
+        expect(page.locator("#wifiPassword")).to_have_value("")
+        expect(page.locator("#localAddress")).to_have_text("soliobridge.local")
+        page.fill("#localHostname", "Kitchen")
+        page.fill("#localNtp", "192.0.2.1")
+        page.select_option("#localZone", "Europe/Berlin")
+        page.click("#saveNetwork")
+        expect(page.locator("#localAddress")).to_have_text("kitchen.local")
+        assert saved == [dict(action="network", hostname="kitchen", zone="Europe/Berlin", ntp="192.0.2.1")]
+        visit(page, "bluetooth")
+        expect(page.locator("#matter")).to_be_hidden()
+        page.fill("#btKey", "1" * 32)
+        visit(page, "matter")
+        expect(page.locator("#btKey")).to_have_value("")
+        visit(page, "bluetooth")
+        page.fill("#btKey", "1" * 32)
+        page.select_option("#btSensor", index=1)
+        expect(page.locator("#btKey")).to_be_hidden()
+        page.select_option("#btSensor", index=0)
+        expect(page.locator("#btKey")).to_have_value("")
+        page.fill("#btKey", "2" * 32)
+        page.evaluate("refresh()")
+        expect(page.locator("#btKey")).to_have_value("2" * 32)
+        page.click("#btSave")
+        expect(page.locator("#btSaved")).to_contain_text("-0.75 °C")
+        expect(page.locator("#btKey")).to_have_value("")
+        visit(page, "matter")
+        expect(page.locator("#btSaved")).to_be_hidden()
+        page.click("#matterAdd")
+        expect(page.locator("#matterDevices")).to_contain_text("Test switch")
+        expect(page.locator("#matterPair")).to_be_visible()
+        assert sensors == [dict(action="bthome-save", address=sensor["address"], bindkey="2" * 32),
+                           dict(action="matter-add", id=matter["id"])]
+        page.set_viewport_size(dict(width=320, height=920))
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        # Switch through the actual dashboard control. Local addresses and
+        # SSIDs that resemble translated labels must retain their exact values.
+        wifi["networks"] = [dict(ssid="Network", security="Open", signal=-65)]
+        wifi["ssid"] = "Network"
+        visit(page, "panel")
+        page.select_option("#volume", "25")
+        expect(page.locator("#message")).to_have_text("Panel preference saved.")
+        page.check("#muted")
+        expect(page.locator("#beep")).to_be_disabled()
+        expect(page.locator("#volume")).to_be_disabled()
+        for action in ["diagnostics", "backup"]:
+            visit(page, action)
+            with page.expect_download() as downloaded:
+                page.click("#" + action)
+            assert json.loads(downloaded.value.path().read_bytes()) == exports[action]
+            assert downloaded.value.suggested_filename == f"soliobridge-{action}.json"
+        page.once("dialog", lambda dialog: dialog.accept())
+        page.set_input_files("#upload", downloaded.value.path())
+        expect(page.locator("#message")).to_have_text("Backup restored. Gateway restarting.")
+        assert restored == [exports["backup"]]
+        visit(page, "updates")
+        expect(page.locator("#build")).to_have_text("SolioBridge v1.2.0 · test")
+        page.click("#checkUpdates")
+        status = page.locator('#checkUpdates + [role="status"]')
+        expect(status).to_contain_text("No newer compatible stable releases found.")
+        update.update(state="rejected")
+        page.click("#checkUpdates")
+        expect(status).to_contain_text("failed signature")
+        visit(page, "general")
+        page.select_option("#language", "de")
+        expect(page.locator("html")).to_have_attribute("lang", "de")
+        visit(page, "updates")
+        expect(page.locator("#checkUpdates")).to_have_text("GitHub-Releases prüfen")
+        visit(page, "diagnostics")
+        expect(page.locator("#diagnostics")).to_have_text("Diagnose herunterladen")
+        expect(page.locator("#temp")).to_be_visible()
+        expect(page.locator("#temp .line")).to_have_text("Chiptemperatur")
+        expect(page.locator("#temp b")).to_have_text("34 °C")
+        visit(page, "security")
+        expect(page.locator("#credentials button")).to_have_text("Passwort ändern")
+        sidebar(page)
+        page.fill("#search", "Lautstärke")
+        page.press("#search", "Enter")
+        active(page, "panel")
+        expect(page.locator("#muted")).to_be_checked()
+        expect(page.locator("#volume")).to_have_value("25")
+        page.locator("#resetHelp summary").click()
+        expect(page.locator("#resetHelp")).to_contain_text("15 Sekunden")
+        layout(page, BOARD_TABS + LAB_TABS, (320, 390, 1280))
+        visit(page, "updates")
+        update.update(state="checked", releases=[dict(tag="v1.2.3", signature="synthetic")])
+        page.click("#checkUpdates")
+        prepare = page.get_by_role("button", name="Aktualisierung vorbereiten v1.2.3")
+        page.once("dialog", lambda dialog: dialog.dismiss())
+        prepare.click()
+        expect(status).to_have_text("")
+        page.once("dialog", lambda dialog: dialog.accept())
+        with page.expect_download() as download:
+            prepare.click()
+        assert json.loads(download.value.path().read_bytes()) == update["releases"][0]
+        expect(status).to_contain_text("Freigabedatei")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        visit(page, "general")
+        expect(page.locator("#saveNetwork")).to_have_text("Name und Uhrzeit speichern")
+        expect(page.locator("#localZone")).to_have_value("Europe/Berlin")
+        expect(page.locator("#ntpStatus")).to_have_text("Warten auf Synchronisierung")
+        expect(page.locator("#localHostname")).to_have_value("kitchen")
+        visit(page, "bluetooth")
+        expect(page.locator("#btSaved")).to_contain_text("Temperatur -0.75 °C")
+        visit(page, "matter")
+        expect(page.locator("#matterPair")).to_have_text("Controller koppeln")
+        visit(page, "network")
+        expect(page.locator("#wifiStatus")).to_have_text("Verbunden")
+        expect(page.locator("#lab")).to_contain_text("WLAN")
+        expect(page.locator("#wifiName")).to_have_text("Network")
+        page.select_option("#wifiSsid", index=1)
+        expect(page.locator("#wifiSsid")).to_have_value('["Network","Open"]')
+        expect(page.locator("#wifiConnect")).to_be_enabled()
+        page.select_option("#wifiSsid", "manual")
+        page.select_option("#wifiSecurity", "Open")
+        expect(page.locator("#wifiConnect")).to_be_enabled()
+        expect(page.locator("#wifiSecret")).to_be_hidden()
+        for width in (320, 390, 1280):
+            page.set_viewport_size(dict(width=width, height=920))
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), width
+        expired = True
+        expect(page.get_by_role("heading", name="Sign in")).to_be_visible(timeout=7000)
+        assert not errors, errors
+        browser.close()
+
+
+if __name__ == "__main__":
+    verify()
+    print("Lab, setup, RAM and installed sidebar, search, shared settings, dual links, sensors, backup and expiry passed.")

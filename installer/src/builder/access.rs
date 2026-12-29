@@ -49,8 +49,8 @@ fn server_identity(ip: Ipv4Addr) -> Result<(X509, PKey<Private>)> {
     let names = SubjectAlternativeName::new()
         .ip(&ip.to_string())
         .ip("192.168.4.1")
-        .dns("bridge-mt-test")
-        .dns("bridge-mt-test.local")
+        .dns("soliobridge")
+        .dns("soliobridge.local")
         .build(&cert.x509v3_context(None, None))?;
     cert.append_extension(names)?;
     cert.append_extension(BasicConstraints::new().critical().build()?)?;
@@ -182,8 +182,8 @@ mod tests {
         assert_eq!(names.len(), 4);
         assert_eq!(names[0].ipaddress().unwrap(), IP.octets());
         assert_eq!(names[1].ipaddress().unwrap(), [192, 168, 4, 1]);
-        assert_eq!(names[2].dnsname(), Some("bridge-mt-test"));
-        assert_eq!(names[3].dnsname(), Some("bridge-mt-test.local"));
+        assert_eq!(names[2].dnsname(), Some("soliobridge"));
+        assert_eq!(names[3].dnsname(), Some("soliobridge.local"));
         let hash = cert.digest(MessageDigest::sha256())?;
         let pin = fs::read_to_string(access.join("fingerprint.txt"))?;
         assert_eq!(
