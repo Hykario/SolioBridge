@@ -190,11 +190,27 @@ class Console:
             raise ValueError("Maintenance command failed or UART framing was lost")
         return match[1].decode("ascii", "replace").strip()
 
+    def quiet_console(self):
+        # A late kernel line can interrupt the first reply. Do not retry
+        # the mount. Verify its effect with a distinct read-only response.
+        try:
+            self.shell("mount -t proc proc /proc && dmesg -n 3")
+        except (ValueError, TimeoutError):
+            pass
+        if self.shell(
+            'test "$(cat /proc/1/comm)" = sh && '
+            """test "$(grep -c '^proc /proc proc ' /proc/mounts)" = 1 && """
+            "grep -q '^3[[:space:]]' /proc/sys/kernel/printk && "
+            "grep -Eq ' 179:[67] / / ro,.* - squashfs ' /proc/self/mountinfo && "
+            "! grep -q ' 259:0 ' /proc/self/mountinfo && echo CHECK''ED"
+        ) != "CHECKED":
+            raise ValueError("Unconfirmed maintenance console")
+
     def prepare(self):
         """Verify storage and configure only volatile mounts and a local LAN lease."""
         run = self.shell
         # Link and zram notifications can otherwise interleave with UART status.
-        run("mount -t proc proc /proc && dmesg -n 3")
+        self.quiet_console()
         run("mount -t sysfs sysfs /sys")
         run("grep -q '^/dev/root / squashfs ro,' /proc/mounts")
         for node, expected in (

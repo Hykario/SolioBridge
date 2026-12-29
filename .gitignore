@@ -38,6 +38,7 @@ node_modules/
 *.p12
 *.pfx
 *.key
+*.dpapi
 *.crt
 *.cer
 *.env

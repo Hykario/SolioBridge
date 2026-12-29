@@ -30,12 +30,15 @@ const dashboard = "https://" + address;
 const tlsPort = 18443; // Keep browser origin 443 without needing privileged ports.
 const frontend = "https://" + address + ":8080";
 const login = fs.readFileSync(path.join(__dirname, "../linux/login.html"), "utf8");
+assert.ok(login.includes("<title>Sign in · SolioBridge</title>"));
+const icon = fs.readFileSync(path.join(__dirname, "../docs/assets/icon.png"));
 const old = crypto.randomBytes(16).toString("hex");
 const chosen = crypto.randomBytes(16).toString("hex");
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bridge-enroll-"));
 const file = path.join(dir, "admin.json");
 const listeners = [], upstreams = [];
 let cert, key, browser, owner, now = 1000, writes = 0;
+const unavailable = new Map();
 
 async function close(servers) {
   await Promise.all(servers.splice(0).map(server => new Promise(resolve => {
@@ -55,11 +58,16 @@ async function listen(port, title) {
       let payload = "";
       for await (const chunk of req) payload += chunk;
       res.setHeader("Content-Type", "application/json");
-      return res.end(JSON.stringify(await owner.handle(JSON.parse(payload))));
+      const request = JSON.parse(payload);
+      if (unavailable.get(request.action)) {
+        unavailable.set(request.action, unavailable.get(request.action) - 1);
+        return res.writeHead(503).end();
+      }
+      return res.end(JSON.stringify(await owner.handle(request)));
     }
     assert.equal(req.method, "GET");
     res.setHeader("Content-Type", "text/html");
-    res.end("<h1>" + title + "</h1>");
+    res.end('<link rel="icon" href="/soliobridge.png"><h1>' + title + "</h1>");
   });
   upstreams.push(server);
   server.listen(port, "127.0.0.1");
@@ -72,12 +80,12 @@ async function restart() {
     now: () => now, file,
     write(name, data) {
       assert.equal(name, file);
-      fs.writeFileSync(name, data, { mode: 0o600, flag: "wx" });
+      fs.writeFileSync(name, data, { mode: 0o600 });
       writes++;
     },
   });
   await start({
-    key, cert, login, owner: ownerRequest,
+    key, cert, login, icon, owner: ownerRequest,
     interfaces: () => ({ eth0: [{ address, family: "IPv4", netmask: "255.0.0.0" }] }),
     bind(server, port, ip) {
       assert.equal(ip, address);
@@ -139,7 +147,7 @@ async function competingRequests() {
   // second submission in flight. Neither attempt may publish a credential.
   const expiring = await post("/bridge-begin");
   assert.equal(owner.claim(), true);
-  const data = { ...createForm, action: "create", token: expiring.ticket.split("=")[1] };
+  const data = { ...createForm, action: "create", token: expiring.ticket.split("=")[1], scope: address, id: "c".repeat(64) };
   const writing = owner.handle(data);
   assert.equal(await owner.handle(data), "busy");
   now += 300000;
@@ -175,7 +183,23 @@ async function browserFlow() {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   };
   const cookie = async name => (await context.cookies(dashboard)).find(c => c.name === "__Host-" + name);
+  async function checkLogo() {
+    assert.equal(await page.locator('link[rel="icon"]').getAttribute("href"), "/soliobridge.png");
+    const logo = page.locator('img[src="/soliobridge.png"]');
+    await logo.waitFor({state: "visible"});
+    assert.deepEqual(await logo.evaluate(async image => {
+      await image.decode();
+      return [image.naturalWidth, image.naturalHeight];
+    }), [192, 192]);
+  }
   await page.goto(dashboard);
+  await heading("Welcome to SolioBridge");
+  await checkLogo();
+  await page.getByRole("button", { name: "Deutsch" }).click();
+  await heading("Willkommen bei SolioBridge");
+  await page.reload();
+  await heading("Willkommen bei SolioBridge");
+  await page.getByRole("button", { name: "English" }).click();
   await heading("Welcome to SolioBridge");
   await page.getByRole("button", { name: "Start setup" }).click();
   await heading("Tap the bridge button");
@@ -191,7 +215,7 @@ async function browserFlow() {
   const other = await (await isolatedContext(1280)).newPage();
   await other.goto(frontend);
   await other.getByRole("heading", { name: /Another browser/ }).waitFor();
-  assert.equal(await other.locator("input,button").count(), 0);
+  assert.equal(await other.locator("input,button:not([formaction])").count(), 0);
   await other.close();
   assert.equal(owner.claim(), true); // Simulated physical tap. The page must refresh itself.
   await heading("Create your password");
@@ -218,12 +242,30 @@ async function browserFlow() {
   const saved = fs.readFileSync(file, "utf8");
   assert.deepEqual(Object.keys(JSON.parse(saved)).sort(), ["hash", "salt", "version"]);
   assert.ok(!saved.includes(chosen) && !saved.includes(ticket.value));
+  // One dropped lookup is retried. A persistent outage must block access to
+  // both reads and writes without prompting a fresh login for a valid session.
+  const status = () => page.evaluate(async () => (await fetch("/status")).status);
+  unavailable.set("session", 1);
+  assert.equal(await status(), 200);
+  unavailable.set("session", 4);
+  assert.equal(await status(), 503);
+  assert.equal(await page.evaluate(async () => (await fetch("/radio", {
+    method:"POST", headers:{"Content-Type":"application/json"}, body:'{"action":"scan"}',
+  })).status), 503);
+  assert.equal(unavailable.get("session"), 0);
+  assert.equal(await status(), 200);
+  assert.equal((await cookie("bridge")).value, session.value);
   await page.goto(frontend);
   await heading("Zigbee2MQTT");
   await restart();
+  unavailable.set("state", 2);
   await page.goto(frontend);
+  await heading("One moment");
   await heading("Sign in to Zigbee2MQTT");
+  await checkLogo();
   await post("/bridge-enroll", proof, { password: old, confirm: old });
+  unavailable.set("login", 1);
+  assert.match((await post("/bridge-login", "", { password: chosen })).html, /One moment/);
   assert.equal((await post("/bridge-login", "", { password: old })).status, 401);
   now += 1001;
   await page.fill("#password", chosen);
@@ -231,9 +273,33 @@ async function browserFlow() {
   await heading("Zigbee2MQTT");
   await page.goto(dashboard);
   await heading("Dashboard");
+  const second = await (await isolatedContext(1280)).newPage();
+  await second.goto(frontend);
+  await second.fill("#password", chosen);
+  await second.click("button[type=submit]");
+  await second.getByRole("heading", { name: "Zigbee2MQTT", exact: true }).waitFor();
+  const change = current => page.evaluate(async data => {
+    const r = await fetch("/password", {method:"POST", headers:{"Content-Type":"application/json"},
+      body:JSON.stringify(data)});
+    return r.status;
+  }, {current,password:old,confirm:old});
+  assert.equal(await change("incorrect"), 400);
+  now += 1001;
+  assert.equal(await change(chosen), 200);
+  await second.reload();
+  await second.getByRole("heading", { name: "Sign in to Zigbee2MQTT" }).waitFor();
+  await second.close();
+  await page.reload();
+  await heading("Sign in to SolioBridge");
+  await restart();
+  assert.equal((await post("/bridge-login", "", {password:chosen})).status,401);
+  now += 1001;
+  await page.fill("#password", old);
+  await page.click("button[type=submit]");
+  await heading("Dashboard");
   await page.goto(dashboard + "/bridge-logout");
   await heading("Sign in to SolioBridge");
-  assert.equal(writes, 1);
+  assert.equal(writes, 2);
   console.log("Mobile browser, password validation, single enrollment, restart and shared login passed.");
 }
 

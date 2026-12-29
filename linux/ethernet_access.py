@@ -37,7 +37,7 @@ def create(folder, ip, stock):
     subprocess.run([
         "openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1",
         "-nodes", "-days", "365", "-sha256", "-subj", "/CN=SolioBridge",
-        "-addext", f"subjectAltName=IP:{ip},IP:192.168.4.1,DNS:bridge-mt-test,DNS:bridge-mt-test.local",
+        "-addext", f"subjectAltName=IP:{ip},IP:192.168.4.1,DNS:soliobridge,DNS:soliobridge.local",
         "-addext", "basicConstraints=critical,CA:FALSE", "-addext", "extendedKeyUsage=serverAuth",
         "-keyout", "key.pem", "-out", "cert.pem",
     ], cwd=folder, check=True)

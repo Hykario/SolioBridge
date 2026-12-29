@@ -29,7 +29,33 @@ These observations apply to the tested builds and board revision. Recheck a new 
 
 The [UART launcher](../linux/bridge_trial.py) changes the console and init for one boot. Recovery selects p7. Leave the saved U-Boot environment intact.
 
+**If preparation stops just after the read-only recovery boot**, check the last completed step before cycling power. In one pre-write stop, procfs was mounted, the console log level was 3 and sysfs had yet to mount. The exact cause of the missing response was unconfirmed. Both launchers now require a fresh read-only reply confirming PID 1, procfs, the console level, the read-only root and unmounted data partition before preparing RAM. They never replay a write to recover a missing reply.
+
+On V1.1 the corrected Windows installer completed a fresh stock-to-SolioBridge installation with a 50,081,792-byte p6 image, verified all 503,316,480 bytes and observed the authenticated kernel boot, persistent p8, running gateway and local broker. At 114–126 seconds uptime, 12 fresh Ethernet redirects and 12 certificate-pinned page loads on **each** HTTPS port passed. This run exercised the installer fix and the existing dashboard. It did not exercise the new dashboard features or authenticated navigation.
+
+**Personalized upgrade on V1.1.** The 50,647,040-byte build with the optional Matter runtime passed a RAM trial on the same board. Both factory MACs matched. Brave opened the signed-in dashboard, the local MQTT test passed and Zigbee2MQTT opened onboarding on port 8080. The Wi-Fi scan showed separate WPA2 and WPA3 options for one mixed-mode network. The trial did not join it.
+
+The recovery rehearsal checked two changed p8 extents. All three raw captures of unmounted p8 matched. After the power cycle, a disposable copy needed journal replay before it passed the read-only filesystem check. Keep the original raw image unchanged for disk comparisons. The database contained a coordinator and no paired devices before the write, so this run could not test paired-device resumption.
+
+The upgrade replaced 12,365 blocks of 4,096 bytes at the start of p6. The SHA-256 of all 503,316,480 bytes matched the plan including the original p7 and unchanged live p8. The installed build reported persistent storage, running Zigbee2MQTT and local MQTT online. A wired mDNS query for `soliobridge.local` returned the expected address. At 33–42 seconds uptime, 12 redirects and 12 pinned sign-in loads on each HTTPS port passed. Both apps rejected anonymous data requests.
+
+**Grouped dashboard on V1.1.** The 50,655,232-byte image replaced 12,367 blocks of p6. The complete disk readback matched the plan and all three snapshots of unmounted p8 agreed. In the RAM trial, Brave verified sidebar search, the four Zigbee2MQTT filenames under **Backup & restore**, disabled backup controls and the local MQTT connection test. After installation, the dashboard reported persistent data with backup and restore enabled. Reloading the trial's Zigbee2MQTT tab replaced onboarding with the running 2.14.4 frontend. **Restart bridge** was enabled. With the UART listener waiting for startup, confirming that button successfully started read-only p7 recovery without disconnecting USB-C power.
+
+On the subsequent installed build, **Restart bridge** became available immediately after **Test connection** succeeded. After confirmation, Brave showed **Restarting bridge…** and UART verified a fresh recovery boot. The saved Zigbee2MQTT YAML, coordinator identity, network IDs, channel and key matched across the upgrade. The database held only the coordinator, so this check covered network resumption without paired devices.
+
+The 50,663,424-byte image with the [chip sensor](software.md#hardware-budget) passed the physical RAM trial and full disk readback. Three captures of unmounted p8 agreed. After installation, Brave showed **36 °C** under **Diagnostics → Resources**, persistent data, an enabled restart button and the running standalone Zigbee2MQTT frontend. Both HTTPS sign-in pages linked the favicon and served the original 192 × 192 SolioBridge PNG. At 33–42 seconds uptime, wired mDNS, 12 redirects and 12 pinned sign-in loads on each HTTPS port passed.
+
 The [rollback rehearsal](../linux/README.md#write-or-restore-p6) passed on the physical bridge both before installation and after p8 changed. It verified all four changed extents without writing. After returning from p7, the original MQTT topic and both browser interfaces passed a second check.
+
+**1.0.0 upgrade and recovery tests on V1.1**
+
+The 50,663,424-byte personalized Linux build retained the optional Matter runtime from the previous installation. The standard Windows package excludes that runtime. In the physical RAM trial, the dashboard displayed **SolioBridge v1.0.0**, Mosquitto was online and the shared browser session opened Zigbee2MQTT onboarding. The unprivileged user read 36 °C from the chip. Both factory addresses and the HTTPS certificate matched the previous archive. The encrypted backup from the installed system validated against the original HTTPS key and contained a coordinator and one paired button. The read-only recovery rehearsal checked five changed p8 extents.
+
+The physical upgrade replaced 12,369 blocks of 4,096 bytes at the start of p6. All three live p8 snapshots matched. The full 503,316,480-byte readback matched the planned disk including unchanged p7 and p8. After the authenticated kernel boot, the dashboard and Zigbee2MQTT presented the original certificate, storage was persistent and Zigbee2MQTT and Mosquitto were running.
+
+On Ethernet, the installed dashboard reported 36 °C under **Diagnostics → Resources**. **Check GitHub Releases** completed with no newer compatible stable releases. Zigbee2MQTT listed one paired switch. Restoring the encrypted pre-upgrade backup on the same board restarted the gateway. A fresh frontend load showed the same switch with joining closed. A subsequent 50,667,520-byte build with the missing-sample display and temperature export passed the ARM64 virtual LAN check.
+
+In a **file-only simulation** with the same two releases and a copy of the captured p8, the p6 write stopped after 25,329,664 bytes. A normal retry was rejected. Recovery from the latest archive restored the five p8 extents and the original p6 prefix. All 503,316,480 bytes matched both stock reads. This test did not interrupt power on the board.
 
 **Physical stock restore**
 
@@ -43,6 +69,12 @@ Paired device operation after recovery, recovery specifically from sudden power 
 
 The [native builder](../installer/src/builder.rs) rebuilt a private image from copies of a verified Bridge-MT V1.1 backup. The [offline rehearsal](../tests/README.md#desktop-installer-checks) checked the resulting recovery archive against both stock captures and the p8 identity. The image tests also compared the unchanged base files, permissions, symbolic links and console device.
 
+Separately, a [Linux build](../firmware/prepare.sh) with the optional matter.js bundle measured 50,647,040 bytes. The offline upgrade plan accepted the previous installer release and both matching stock reads. The [ARM64 virtual LAN check](../tests/test_hardware_lan.py) booted the personalized root with temporary storage, checked MQTT and Zigbee2MQTT onboarding and verified both HTTPS ports against the archived certificate. The virtual machine had no physical radios or writable p8.
+
+```sh
+python -B tests/test_hardware_lan.py --private-release NEW --kernel dev/work/linux/out/stock-root-virt/Image
+```
+
 ### Updating p6 with a personalized Ethernet build
 
 Start with the [original stock backup](../linux/README.md#build-and-try-the-root-in-ram) for this same physical bridge. Keep that archive and all installed releases intact. On the [Linux build host](../firmware/README.md#requirements), substitute the actual values for these placeholders in commands run from the project root.
@@ -54,6 +86,8 @@ Start with the [original stock backup](../linux/README.md#build-and-try-the-root
 | `IP` | Intended private IPv4 address for the browser certificate. Reserve it on the router for the Ethernet MAC in `NEW/access/eth0`. The temporary recovery lease can differ. |
 | `PORT` | Serial adapter on the UART host. Check the port assigned to the CH340 before connecting. |
 | `CURRENT` | Archive of the installed personalized release with its matching `access/` directory. |
+
+For a desktop installer backup, `STOCK` is the run's `stock/` subdirectory and `CURRENT` is its `release/` subdirectory containing both disk images. For a manually prepared upgrade, use the entire resulting `NEW` folder as `CURRENT` the next time.
 
 For a **first installation**, run `python linux/bridge_macs.py --port PORT STOCK` after both stock reads have passed, before running `prepare.sh`. Power-cycle when prompted. The [reader](../linux/bridge_macs.py) boots p7 read-only, verifies the data volume, mounts p8 read-only without journal replay and runs the vendor address reader with its companion service. The command leaves p8 unmounted. Keep `STOCK/factory-macs.json` in the same private archive. It is bound to the verified stock digest.
 

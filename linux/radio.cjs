@@ -8,6 +8,8 @@ const { spawn, execFile } = require("node:child_process");
 const { promisify } = require("node:util");
 const { setTimeout: sleep } = require("node:timers/promises");
 const { pbkdf2Sync } = require("node:crypto");
+const { performance } = require("node:perf_hooks");
+const network = require("./network.cjs");
 const ipv4 = require("./ipv4.cjs");
 const exec = promisify(execFile);
 const work = "/run/wireless";
@@ -51,11 +53,18 @@ function networks(output) {
     if (fields.length !== 5 || !raw || !Number(freq) || !/^-?\d+$/.test(level)) continue;
     const ssid = decodeSSID(raw);
     if (!validSSID(ssid)) continue;
-    const security = /WPA2-PSK|RSN-PSK/.test(flags) ? "WPA2" : /SAE/.test(flags) ? "WPA3" :
-      /WPA|RSN|WEP|OWE|EAP|PRIVACY|DPP|WAPI/.test(flags) ? "Unsupported" : "Open";
+    // Transition-mode APs advertise two distinct choices. Never silently
+    // replace an explicit SAE selection with a WPA2 association.
+    const choices = [];
+    if (/(?:WPA2|RSN)-[^\]]*\bSAE\b/.test(flags)) choices.push("WPA3");
+    if (/(?:WPA2|RSN)-[^\]]*\bPSK\b/.test(flags)) choices.push("WPA2");
+    if (!choices.length) choices.push(/WPA|RSN|WEP|OWE|EAP|PRIVACY|DPP|WAPI|SAE/.test(flags)
+      ? "Unsupported" : "Open");
     const signal = Number(level);
-    const id = security + "/" + ssid;
-    if (!found.has(id) || found.get(id).signal < signal) found.set(id, {ssid, signal, security});
+    for (const security of choices) {
+      const id = security + "/" + ssid;
+      if (!found.has(id) || found.get(id).signal < signal) found.set(id, {ssid, signal, security});
+    }
   }
   return [...found.values()].sort((a,b) => b.signal - a.signal).slice(0, 80);
 }
@@ -71,7 +80,8 @@ function profile({ ssid, security, password }) {
   throw Error("Unsupported network");
 }
 function supplicant(network) {
-  const header = "ctrl_interface=" + work + "/control\nupdate_config=0\np2p_disabled=1\n";
+  const header = "ctrl_interface=" + work + "/control\nupdate_config=0\np2p_disabled=1\n" +
+    (network?.security === "WPA3" ? "sae_pwe=2\n" : "");
   if (!network) return header;
   const { ssid, security, key } = network;
   if (!validSSID(ssid)) throw Error("Invalid SSID");
@@ -80,7 +90,7 @@ function supplicant(network) {
     auth = "key_mgmt=WPA-PSK\nproto=RSN\npsk=" + key;
   else if (security === "WPA3" && typeof key === "string" && !/[\x00-\x1f\x7f]/.test(key) &&
       Buffer.byteLength(key) >= 8 && Buffer.byteLength(key) <= 63)
-    auth = 'key_mgmt=SAE\nieee80211w=2\nsae_password="' + key + '"';
+    auth = "key_mgmt=SAE\nieee80211w=2\nsae_password=" + Buffer.from(key).toString("hex") + "\nproto=RSN";
   else if (security === "Open") auth = "key_mgmt=NONE";
   else throw Error("Invalid saved credentials");
   return header + "network={\nssid=" + Buffer.from(ssid).toString("hex") +
@@ -88,6 +98,12 @@ function supplicant(network) {
 }
 function wantAP(enabled, lan, connected, elapsed, saved) {
   return enabled && !lan && !connected && elapsed >= (saved ? 35000 : 8000);
+}
+function negotiated(info) {
+  const value = /^key_mgmt=([^\r\n]+)$/m.exec(info)?.[1];
+  if (/^(?:FT-)?SAE(?:-EXT-KEY)?$/.test(value)) return "WPA3";
+  if (/^(?:WPA2-PSK|WPA-PSK|FT-PSK)(?:-SHA256)?$/.test(value)) return "WPA2";
+  return value === "NONE" ? "Open" : "";
 }
 const command = async (file, ...args) =>
   (await exec(file, args, { timeout: 5000, killSignal: "SIGKILL", maxBuffer: 256 * 1024 })).stdout;
@@ -104,7 +120,8 @@ async function stop(p) {
   for (let i=0; i<20 && alive(p); i++) await sleep(50);
   if (alive(p)) p.kill("SIGKILL");
 }
-function request(data) {
+function request(data, internal = false) {
+  if (!internal && data.action === "name-conflict") return Promise.resolve([400, "Invalid wireless action."]);
   return new Promise((resolve, reject) => {
     const client = net.createConnection(socket);
     client.setTimeout(5000, () => client.destroy(Error("Timeout")));
@@ -117,10 +134,39 @@ function request(data) {
     });
   });
 }
+let mdns, zone = "UTC";
 function status() {
-  try { return JSON.parse(read(statePath)); } catch { return undefined; }
+  try {
+    const state = JSON.parse(read(statePath));
+    if (state.network) {
+      zone = state.network.zone;
+      state.network.clock = network.clock(zone).display;
+      state.network.mdns = !!mdns?.active();
+    }
+    return state;
+  } catch { return undefined; }
 }
-module.exports = { profile, supplicant, networks, wantAP, request, status };
+function timestamp() { return network.clock(zone).time; }
+function announce() {
+  mdns = network.discovery({
+    conflict: name => request({action:"name-conflict", name}, true).catch(() => {}),
+  });
+  function update() {
+    const info = status()?.network;
+    const interfaces = os.networkInterfaces();
+    const addresses = [];
+    for (const dev of ["eth0", "wlan0"]) {
+      if (!info?.links[dev].up) continue;
+      const lease = read("/run/lease-" + dev);
+      const binding = interfaces[dev]?.find(r => r.family === "IPv4" && r.address === lease);
+      if (binding) addresses.push({address:binding.address, netmask:binding.netmask});
+    }
+    mdns.update(info?.name, addresses);
+  }
+  update();
+  setInterval(update, 1000).unref();
+}
+module.exports = { profile, supplicant, networks, negotiated, wantAP, request, status, announce, timestamp };
 
 async function supervise() {
   const bt = require("./bridge-bluetooth.cjs");
@@ -139,13 +185,25 @@ async function supervise() {
       prefs = saved;
     } catch { prefs.wifi = false; }
   }
+  let local = network.defaults, duplicate = 1;
+  if (prefs.local) {
+    try { local = network.settings(prefs.local); } catch { /* Invalid settings disable NTP. */ }
+  }
+  const name = () => network.nextName(local.hostname, duplicate);
+  function setHostname() {
+    try { fs.writeFileSync("/proc/sys/kernel/hostname", name() + "\n"); } catch { /* read-only proc */ }
+  }
+  setHostname();
   const suffix = read("/etc/bridge-web/eth0").replaceAll(":", "").slice(-4).toUpperCase();
   const wifi = {available:iface("wlan0"), enabled:prefs.wifi, connected:false, ssid:"", saved:"",
     ip:"", setup:false, apName:"SolioBridge-Setup-" + suffix, error:"", scanning:false, networks:[]};
   const bluetooth = {available:fs.existsSync("/sys/class/bluetooth/hci0"), enabled:false,
     scanning:false, error:"", devices:[]};
+  const sensors = bt.registry(prefs.sensors, sensors => save({sensors}));
+  let nextBLE = 0;
   let wpa, ap, leases, last = "", busy = false, btBusy = false;
-  let offline = Date.now(), changed = true, lastScan = -Infinity, nextAP = 0;
+  let offline = performance.now(), changed = true, lastScan = -Infinity, nextAP = 0;
+  let missed = 0, uncertain = 0;
   wifi.associated = false;
   const links = {eth0:{}, wlan0:{}};
   const link = (dev) => carrier(dev) && (dev === "eth0" ?
@@ -222,19 +280,44 @@ async function supervise() {
     if (selected.mode === "dhcp") {
       const id = process.pid + "-" + (++generation);
       replace(token, id);
-      const hostname = dev === "eth0" ? "bridge-mt-test" : "soliobridge";
+      const hostname = name();
       const request = state.previous ? ["-r", state.previous] : [];
       state.client = start("/sbin/udhcpc", ["-f","-i",dev,"-x","hostname:" + hostname,
         "-T","3","-t","4","-A","8","-p",pidFile,...request,"-s",hook], {...process.env, bridge_client:id});
     }
     state.applied = selected;
   }
+  let ntpd, serverName, instance, retry = 0;
+  const ntpStatus = work + "/ntp-status", ntpPid = work + "/ntp-pid";
+  const orphan = Number(read(ntpPid));
+  if (Number.isSafeInteger(orphan) && orphan > 1 &&
+      read("/proc/" + orphan + "/cmdline").startsWith("/usr/sbin/ntpd\0-n\0-S\0/usr/sbin/bridge-hardware\0")) {
+    try { process.kill(orphan, "SIGTERM"); } catch {}
+  }
+  function syncClock() {
+    const target = (live("eth0") || live("wlan0")) ? local.ntp : "";
+    if (target !== serverName) {
+      if (alive(ntpd)) ntpd.kill("SIGTERM");
+      serverName = target;
+      instance = ntpd = null;
+      retry = 0;
+    }
+    if (!target || alive(ntpd) || performance.now() < retry) return;
+    retry = performance.now() + 30000;
+    instance = process.pid + "-" + (++generation);
+    ntpd = start("/usr/sbin/ntpd", ["-n", "-S", "/usr/sbin/bridge-hardware", "-p", target],
+      {PATH:process.env.PATH, bridge_ntp:instance});
+    if (ntpd.pid) replace(ntpPid, String(ntpd.pid));
+  }
   function publish() {
+    bluetooth.bthome = sensors.status();
     wifi.saved = prefs.network?.ssid || "";
     wifi.enabled = prefs.wifi;
     wifi.ssid = wifi.connected ? wifi.saved : "";
     wifi.ip = wifi.connected ? ip("wlan0") || "" : wifi.setup ? "192.168.4.1" : "";
-    const text = JSON.stringify({wifi, bluetooth, lan:carrier(), ipv4:addresses.status()});
+    const info = {...local, name:name(), links:network.linkDetails(os.networkInterfaces(), read),
+      synced:!!alive(ntpd) && network.synchronized(read(ntpStatus), instance, os.uptime())};
+    const text = JSON.stringify({wifi, bluetooth, lan:carrier(), ipv4:addresses.status(), network:info});
     if (text !== last) { replace(statePath, text, true); last = text; }
   }
   function save(changes) {
@@ -248,7 +331,7 @@ async function supervise() {
     btBusy = true;
     try {
       bluetooth.enabled = enable ? await bt.enable() : await bt.disable();
-      if (!enable) bluetooth.devices = [];
+      if (!enable) { bluetooth.devices = []; sensors.clear(); }
       bluetooth.error = "";
       if (enable !== prefs.bluetooth) save({bluetooth:enable});
     } catch {
@@ -259,14 +342,23 @@ async function supervise() {
     bluetooth.scanning = btBusy = true;
     bluetooth.error = "";
     publish();
-    try { bluetooth.devices = await bt.scan(); }
+    try {
+      bluetooth.devices = await bt.scan(packets => {
+        if (packets) sensors.observe(packets);
+        else bluetooth.error = "BTHome receiver unavailable.";
+      });
+    }
     catch { bluetooth.error = "Bluetooth scan failed."; }
-    finally { bluetooth.scanning = btBusy = false; publish(); }
+    finally {
+      nextBLE = performance.now() + 4000 + Math.random() * 3000;
+      bluetooth.scanning = btBusy = false;
+      publish();
+    }
   }
   async function scan() {
-    if (wifi.scanning || !alive(wpa) || Date.now() - lastScan < 4000) return;
+    if (wifi.scanning || !alive(wpa) || performance.now() - lastScan < 4000) return;
     wifi.scanning = true;
-    lastScan = Date.now();
+    lastScan = performance.now();
     publish();
     try {
       await cli("scan");
@@ -289,7 +381,7 @@ async function supervise() {
     wifi.setup = false;
   }
   async function startAP() {
-    nextAP = Date.now() + 20000;
+    nextAP = performance.now() + 20000;
     if (carrier() || read("/proc/sys/net/ipv4/ip_forward") !== "0") return;
     await stopAP();
     try {
@@ -316,8 +408,13 @@ async function supervise() {
       wifi.error = "Setup Wi-Fi unavailable. Reconnect Ethernet.";
     }
   }
-  async function disconnect() {
+  function clearAssociation() {
     wifi.connected = wifi.associated = false;
+    wifi.security = "";
+    missed = uncertain = 0;
+  }
+  async function disconnect() {
+    clearAssociation();
     await reconcile("wlan0", false);
   }
   async function station() {
@@ -325,7 +422,7 @@ async function supervise() {
     await stop(wpa);
     wpa = null;
     wifi.error = "";
-    offline = Date.now();
+    offline = performance.now();
     if (!prefs.wifi) {
       await stopAP();
       await command("/sbin/ip","link","set","wlan0","down");
@@ -348,7 +445,11 @@ async function supervise() {
     busy = true;
     try {
       wifi.available = iface("wlan0");
+      const hadBluetooth = bluetooth.available;
       bluetooth.available = fs.existsSync("/sys/class/bluetooth/hci0");
+      if (!hadBluetooth && bluetooth.available && prefs.bluetooth && !btBusy) void power(true);
+      if (bluetooth.available && bluetooth.enabled && !btBusy && prefs.sensors?.length &&
+          performance.now() >= nextBLE) void scanBLE();
       const lan = carrier();
       if (wifi.setup && (lan || !prefs.wifi || !alive(ap) || !alive(leases))) await stopAP();
       await reconcile("eth0", link("eth0"));
@@ -359,26 +460,65 @@ async function supervise() {
       }
       if (!prefs.wifi) return;
       const info = await cli("status").catch(()=>"");
-      wifi.associated = /^wpa_state=COMPLETED$/m.test(info) && carrier("wlan0");
+      // Keep an established connection through two uncertain scan samples
+      // while carrier stays up. Still reconcile address trials and rollbacks.
+      // An explicit disconnect or profile change takes effect immediately.
+      const state = /^wpa_state=([^\r\n]+)$/m.exec(info)?.[1];
+      if (!state) {
+        if (++missed >= 3) {
+          // A live process with a wedged control socket needs restarting.
+          changed = true;
+          missed = 0;
+        }
+      } else missed = 0;
+      uncertain = !state || state === "SCANNING" ? uncertain + 1 : 0;
+      const holding = wifi.associated && uncertain > 0 && uncertain < 3;
+      wifi.associated = !changed && carrier("wlan0") && (state === "COMPLETED" || holding);
+      if (!wifi.associated) wifi.security = "";
+      else if (!holding) wifi.security = negotiated(info);
       await reconcile("wlan0", link("wlan0"));
       wifi.connected = link("wlan0") && !!live("wlan0");
       if (wifi.connected) {
-        offline = Date.now();
+        offline = performance.now();
         wifi.error = "";
         if (wifi.setup) await stopAP();
-      } else if (prefs.network && Date.now() - offline >= 35000) {
+      } else if (prefs.network && performance.now() - offline >= 35000) {
         wifi.error = wifi.associated ? "Waiting for a Wi-Fi address." : "Unable to connect. Check the Wi-Fi password and signal.";
       }
-      if (!wifi.setup && Date.now() >= nextAP &&
-          wantAP(prefs.wifi, lan, wifi.connected, Date.now() - offline, prefs.network)) await startAP();
+      if (!wifi.setup && performance.now() >= nextAP &&
+          wantAP(prefs.wifi, lan, wifi.connected, performance.now() - offline, prefs.network)) await startAP();
     } catch { wifi.error = "Wi-Fi service unavailable. Retrying."; }
-    finally { busy = false; publish(); }
+    finally { busy = false; syncClock(); publish(); }
   }
   async function action(data) {
     const {action, enabled} = data;
     const ok = (text) => [200, text];
+    if (action === "name-conflict") {
+      if (data.name === name()) {
+        duplicate++;
+        setHostname();
+        publish();
+      }
+      return ok("Name checked.");
+    }
+    if (action === "network") {
+      let next;
+      try { next = network.settings(data); } catch (error) { return [400, error.message]; }
+      save({local:next});
+      if (local.hostname !== next.hostname) duplicate = 1;
+      local = next;
+      setHostname();
+      syncClock();
+      publish();
+      return ok("Network and time settings saved.");
+    }
     if (action === "ipv4" || action === "ipv4-confirm") {
       const result = await addresses.action(data);
+      publish();
+      return result;
+    }
+    if (action === "bthome-save" || action === "bthome-remove") {
+      const result = sensors.action(data);
       publish();
       return result;
     }
@@ -409,6 +549,9 @@ async function supervise() {
       save({network});
     } else return [400,"Invalid wireless action."];
     changed = true;
+    // Never label the previous network's IP and security with a new SSID.
+    clearAssociation();
+    wifi.error = "";
     publish();
     return ok(action === "connect" ? "Connecting. Setup Wi-Fi closes when connected." :
       action === "forget" ? "Saved Wi-Fi network removed." : "Wi-Fi preference saved.");
@@ -434,7 +577,7 @@ async function supervise() {
     fs.chmodSync(socket, 0o660);
   });
   publish();
-  if (prefs.bluetooth) void power(true);
+  if (prefs.bluetooth && bluetooth.available) void power(true);
   setInterval(tick, 1000);
   await tick();
 }

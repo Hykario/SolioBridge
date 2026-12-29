@@ -179,3 +179,32 @@ fn factory_restart_must_authenticate() {
         assert_eq!(board.restart(None).is_ok(), valid);
     }
 }
+
+#[test]
+fn verify_quiet_boot_even_if_the_first_uart_frame_was_interrupted() {
+    let frame = |line: &str, body: &str| {
+        let cmd = format!("echo BMT''BEGIN;{line};printf '\\nBMTEND=%d\\n' $?\r");
+        (cmd.clone(), format!("{cmd}\n{body}\n/ # "))
+    };
+    for (first, verify, success) in [
+        ("BMTBEGIN\n\nBMTEND=0", "CHECKED\n\nBMTEND=0", true),
+        (
+            "BMT[late message]BEGIN\n\nBMTEND=0",
+            "CHECKED\n\nBMTEND=0",
+            true,
+        ),
+        ("BMT[late message]BEGIN\n\nBMTEND=0", "\nBMTEND=1", false),
+        ("BMTBEGIN\n\nBMTEND=0", "\nBMTEND=0", false),
+    ] {
+        let mut board = Replay {
+            pending: VecDeque::new(),
+            exchanges: [
+                frame("mount -t proc proc /proc && dmesg -n 3", first),
+                frame(QUIET_CHECK, &format!("BMTBEGIN\n{verify}")),
+            ]
+            .into(),
+        }
+        .board();
+        assert_eq!(board.quiet_console().is_ok(), success);
+    }
+}

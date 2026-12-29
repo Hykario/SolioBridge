@@ -80,12 +80,30 @@ fn embedded() -> Result<Files> {
         "opt/ipv4.cjs" => "ipv4.cjs",
         "opt/owner.cjs" => "owner.cjs",
         "opt/enrollment.cjs" => "enrollment.cjs",
+        "opt/language.js" => "language.js",
+        "opt/network.cjs" => "network.cjs",
+        "opt/network-ui.js" => "network-ui.js",
+        "opt/sensors.cjs" => "sensors.cjs",
+        "opt/bthome.cjs" => "bthome.cjs",
+        "opt/sensors.js" => "sensors.js",
+        "opt/updates.cjs" => "updates.cjs",
+        "opt/updates.js" => "updates.js",
+        "opt/diagnostics.cjs" => "diagnostics.cjs",
+        "opt/build-id.cjs" => "build-id.cjs",
+        "opt/snapshot.cjs" => "snapshot.cjs",
         "opt/lan-status.cjs" => "lan-status.cjs",
         "opt/manager.cjs" => "manager.cjs",
         "opt/index.html" => "index.html",
+        "opt/soliobridge.png" => "../docs/assets/icon.png",
         "opt/ethernet.cjs" => "ethernet.cjs",
         "opt/login.html" => "login.html",
     );
+    #[cfg(solio_matter)]
+    {
+        let bundle = include_bytes!(env!("SOLIO_MATTER_BUNDLE"));
+        ensure!((1..=MAX_FILE).contains(&bundle.len()));
+        files.insert("opt/matter.mjs".into(), (0o644, bundle.to_vec()));
+    }
     Ok(files)
 }
 
@@ -282,6 +300,12 @@ mod tests {
             }
         }
         assert_eq!(read_file(&fs, driver)?.1, b"test-driver");
+        let (header, icon) = read_file(&fs, "opt/soliobridge.png")?;
+        assert_eq!(header, NodeHeader::new(0o644, 0, 0, 0));
+        assert_eq!(
+            icon.as_slice(),
+            include_bytes!("../../../docs/assets/icon.png")
+        );
         assert_eq!(
             read_file(&fs, "etc/bridge-web/key.pem")?.0.permissions,
             0o600

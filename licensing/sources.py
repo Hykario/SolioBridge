@@ -81,6 +81,16 @@ class Source:
         require(digest(path, algorithm) == self.checksum, f"Source mismatch for {self.name}")
 
 
+# The classic frontend pins a prebuilt package on a branch. Include the
+# original author's corresponding Git tree, including tests and build inputs.
+BOOTSTRAP_REVISION = "706eb18f052447353ebeb6781b2c0f5a67a8fa08"
+BOOTSTRAP_SOURCE = Source(
+    f"react-jsonschema-form-{BOOTSTRAP_REVISION}.tar.gz",
+    "4b2723e0f601216f820c9370f8b4063644115abdd590dc6ca6984181ec57daff",
+    f"https://codeload.github.com/nurikk/react-jsonschema-form/tar.gz/{BOOTSTRAP_REVISION}",
+)
+
+
 def alpine_packages():
     result = {}
     for row in rows("licensing/base/alpine.tsv"):
@@ -165,10 +175,38 @@ def zigbee_sources():
 def custom_frontend_package():
     # This dependency is a tarball URL in pnpm-lock.yaml without a content pin.
     row, = [r for r in rows("licensing/base/frontend.tsv") if r["package"] == "@rjsf/bootstrap-5"]
-    require(row["url"].startswith("https://raw.githubusercontent.com/nurikk/fileshare/")
+    require(row["version"] == "4.2.0" and row["license"] == "MIT"
+            and row["url"] == "https://raw.githubusercontent.com/nurikk/fileshare/"
+                               "24cc560af13696739235a902c6846361243e42f9/rjsf-bootstrap-5-4.2.0.tgz"
             and row["integrity"].startswith("sha256-"), "Review the custom frontend package")
     checksum = base64.b64decode(row["integrity"][7:], validate=True).hex()
     return Source(f"rjsf-bootstrap-5-{row['version']}.tgz", checksum, row["url"])
+
+
+def check_custom_frontend(cache):
+    root = f"react-jsonschema-form-{BOOTSTRAP_REVISION}/"
+    base = root + "packages/bootstrap-5/"
+    with tarfile.open(cache / BOOTSTRAP_SOURCE.name) as repo, \
+            tarfile.open(cache / custom_frontend_package().name) as package:
+        # Compare as data only. No package scripts run and no map paths are
+        # written to disk.
+        files = {m.name[len(base):]: repo.extractfile(m).read()
+                 for m in repo if m.isfile() and m.name.startswith(base)}
+        for name in ("package.json", "README.md"):
+            require(files[name] == package.extractfile("package/" + name).read(),
+                    f"Bootstrap 5 fork differs from packaged {name}")
+        license_text = repo.extractfile(root + "LICENSE.md").read().decode().strip()
+        require(license_text in (ROOT / "licensing/base/FRONTEND-NOTICES.txt").read_text(encoding="utf-8"),
+                "Missing Bootstrap 5 repository license")
+        maps = [m for m in package if m.isfile() and m.name.endswith(".js.map")]
+        require(len(maps) == 5, "Review Bootstrap 5 build outputs")
+        for member in maps:
+            data = json.load(package.extractfile(member))
+            sources = dict(zip(data["sources"], data["sourcesContent"], strict=True))
+            require(len(sources) == len(data["sources"]) == 29, f"Review {member.name}")
+            for path, text in sources.items():
+                require(path.startswith("../src/") and files.get(path[3:]) == text.encode(),
+                        f"Bootstrap 5 source mismatch in {member.name} for {path}")
 
 
 def frontend(source, output, folder):
@@ -233,7 +271,7 @@ def plan():
     for name in PUBLIC:
         path = ROOT / name
         require(path.resolve() == path and path.is_file() and path.stat().st_size, f"Check {name}")
-    inputs = [*alpine_sources(), *zigbee_sources(), custom_frontend_package(), *crates()]
+    inputs = [*alpine_sources(), *zigbee_sources(), custom_frontend_package(), BOOTSTRAP_SOURCE, *crates()]
     require(len({x.name.casefold() for x in inputs}) == len(inputs), "Duplicate sources")
     return inputs
 
@@ -285,6 +323,7 @@ def main():
         list(pool.map(lambda item: obtain(item, CACHE, args.offline), inputs))
     check_recipes(CACHE)
     check_javascript(CACHE)
+    check_custom_frontend(CACHE)
     require(notices.generate(CACHE) == (ROOT / "licensing/alpine/NOTICES.txt").read_bytes(),
             "Regenerate and review the Alpine notices")
     files = [(n, ROOT / n) for n in PUBLIC] + [(s.name, CACHE / s.name) for s in inputs]

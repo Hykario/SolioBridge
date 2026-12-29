@@ -23,9 +23,14 @@ jobs:
       - name: Verify the pinned base image
         run: python -B linux/bridge_trial.py --verify-public firmware/root.squashfs
       - name: Run offline Python tests
-        run: python -B -m unittest discover -s tests
+        run: |
+          python -B -m unittest discover -s tests
+          python -B -m unittest discover -s ci -p 'test_*.py'
       - name: Run offline Node tests
-        run: node --test tests/bridge-bluetooth.test.cjs tests/test_ipv4.cjs tests/test_panel.cjs tests/test_radio.cjs
+        run: |
+          node --test tests/bridge-bluetooth.test.cjs tests/test_sensors.cjs tests/test_panel.cjs
+          node --test tests/test_ipv4.cjs tests/test_network.cjs tests/test_radio.cjs
+          node --test tests/test_system.cjs tests/test_updates.cjs tests/test_native_settings.cjs ci/test_sign_update.cjs
   installer:
     runs-on: ubuntu-24.04
     timeout-minutes: 20

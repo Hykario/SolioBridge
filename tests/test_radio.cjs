@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { readFileSync } = require("node:fs");
 const { runInNewContext } = require("node:vm");
-const { networks, profile, supplicant, wantAP } = require("../linux/radio.cjs");
+const { networks, profile, supplicant, wantAP, negotiated } = require("../linux/radio.cjs");
 
 function row(ssid, level = -60, flags = "[ESS]", frequency = 2412) {
   return ["02:01:02:03:04:05", frequency, level, flags, ssid].join("\t");
@@ -89,6 +89,24 @@ test("Open and SAE configurations have distinct authentication requirements", ()
   assert.doesNotMatch(supplicant(null), /network=\{/);
 });
 
+test("Transition-mode scans offer explicit WPA3 and WPA2 without an SAE downgrade", () => {
+  for (const flags of ["[WPA2-PSK+SAE-CCMP][ESS]", "[RSN-SAE+PSK-CCMP][ESS]",
+    "[WPA2-PSK-CCMP][RSN-SAE-CCMP][ESS]"]) {
+    const choices = networks(row("Fixture", -50, flags));
+    assert.deepEqual(choices.map(n => n.security), ["WPA3", "WPA2"]);
+    const password = 'é# "sample" \\ pass';
+    const text = supplicant(profile({ ...choices[0], password }));
+    assert.match(text, /^sae_pwe=2$/m);
+    assert.match(text, /^key_mgmt=SAE\nieee80211w=2$/m);
+    assert.ok(text.includes("sae_password=" + Buffer.from(password).toString("hex") + "\n"));
+    assert.doesNotMatch(text, /WPA-PSK|sample/);
+  }
+  assert.equal(negotiated("key_mgmt=SAE\nwpa_state=COMPLETED"), "WPA3");
+  assert.equal(negotiated("key_mgmt=WPA2-PSK\nwpa_state=COMPLETED"), "WPA2");
+  assert.equal(negotiated("key_mgmt=NONE"), "Open");
+  assert.equal(negotiated("unknown"), "");
+});
+
 test("Validate UTF-8 byte lengths and reject malformed or multiline settings", () => {
   const valid = { ssid: "é".repeat(16), security: "WPA2", password: "é".repeat(4) };
   assert.doesNotThrow(() => supplicant(profile(valid)));
@@ -141,7 +159,9 @@ test("Supervisor publishes only the saved network name and never credentials", a
       "node:net": { createServer: () => ({ listen() {} }) },
       "node:os": {networkInterfaces:() => ({})},
       "node:child_process": { execFile: assert.fail, spawn: assert.fail },
-      "./bridge-bluetooth.cjs": {},
+      "./bridge-bluetooth.cjs": require("../linux/bridge-bluetooth.cjs"),
+      "./network.cjs": require("../linux/network.cjs"),
+      "node:perf_hooks": require("node:perf_hooks"),
       "./ipv4.cjs": require("../linux/ipv4.cjs"),
     };
     const load = (name) => {

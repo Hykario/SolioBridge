@@ -24,6 +24,7 @@ test("Corrupt settings keep physical reset available without starting enrollment
     };
     const load = (name) => {
       if (name === "node:fs") return fs;
+      if (name === "./snapshot.cjs") return { store: () => ({ finish() {} }) };
       if (name === "./panel.cjs") return { start(opts) { panel = opts; } };
       if (name === "./owner.cjs") {
         const source = readFileSync(require.resolve("../linux/owner.cjs"), "utf8");
@@ -285,4 +286,26 @@ test("A reset confirmation cannot also approve a pending browser", async () => {
   await settle();
   assert.equal(p.resets(), 1);
   assert.equal(claims, 0);
+});
+
+test("Stored volume limits apply to prompts and feedback. Muting preserves visual cues", async () => {
+  const values = [], playSound = async (name, _, volume) => { values.push([name, volume]); };
+  const p = fixture({}, {playSound});
+  for (const volume of [25, 50, 75, 100]) {
+    assert.equal(await p.handle({action:"volume",volume}, code=>code),200);
+    p.advance(1600);
+    assert.equal(await p.action("beep"),200);
+    assert.deepEqual(values.at(-1),["play",volume]);
+  }
+  assert.equal(await p.handle({action:"volume",volume:101},code=>code),400);
+  assert.equal(await p.action("muted",true),200);
+  const reboot = fixture({enrollment:()=>"pending"}, {settings:p.saved.at(-1),playSound});
+  assert.equal(reboot.status().muted,true);
+  assert.equal(reboot.status().color,"blue");
+  reboot.advance(600);
+  reboot.key(0);
+  reboot.advance(10500);
+  assert.equal(reboot.status().reset,"release");
+  await settle();
+  assert.equal(values.length,4);
 });

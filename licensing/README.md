@@ -10,13 +10,15 @@ Open **Licenses** on the installer’s first screen to read the notices offline.
 | --- | --- |
 | Windows x64 GNU installer | [Notices, fonts and runtime exceptions](../installer/licenses/THIRD-PARTY-NOTICES.txt) and [locked crate digests](../installer/licenses/crates.tsv). The archive contains the unchanged `.crate` files in `crates/`, including serialport under MPL 2.0 and vendored OpenSSL via openssl-src. |
 | Alpine 3.23 ARM64 userspace | [Package versions and origins](base/alpine.tsv), [upstream notices](alpine/NOTICES.txt) and [source pins](alpine/sources.tsv). Under `aports/` each revision archive contains the package’s APKBUILD, configuration and patches. Its external inputs are in the adjacent directory named for that origin. |
-| Zigbee2MQTT and web interfaces | [Installed npm packages](base/npm.tsv), [licenses and fonts](base/NOTICES.txt), [possible browser dependencies](base/frontend.tsv) and [supplemental notices](base/FRONTEND-NOTICES.txt). The archive includes the [four pinned source trees](zigbee.tsv) with their build scripts and lockfiles, plus the custom Bootstrap form dependency. |
+| Zigbee2MQTT and web interfaces | [Installed npm packages](base/npm.tsv), [licenses and fonts](base/NOTICES.txt), [possible browser dependencies](base/frontend.tsv) and [supplemental notices](base/FRONTEND-NOTICES.txt). The archive includes the [four pinned source trees](zigbee.tsv) with their build scripts and lockfiles, plus the [Bootstrap 5 form package and its source tree](base/README.md#bootstrap-5-form-sources). |
 | Installer Wi-Fi programs and spoken prompts | [Notices](assets/NOTICES.txt), [provenance and build instructions](assets/README.md), and [dnsmasq source with Alpine patches](assets/dnsmasq-2.91-r1-source.tar). |
 | Dashboard font | [Inter license and credits](../linux/Inter-LICENSE.txt). |
 
 Use the [Windows build instructions](../firmware/README.md#run-or-package-the-installer), [Linux build instructions](../linux/README.md#optional-base-rebuild-from-source) and [asset builder](../docs/components.md#desktop-installer-assets). To rebuild an Alpine package, unpack its revision archive, copy the corresponding upstream inputs beside `APKBUILD` and use `abuild -r -s "$PWD"` there in an Alpine 3.23 aarch64 build environment with an ordinary build user and signing key. Keep the shared libraries replaceable under their respective terms. For the classic frontend the upstream archive excludes the source files. The bundler retrieves its pinned Git tree and includes the actual TypeScript source.
 
 The installer obtains board-specific binaries from the owner’s own device. Keep the signed boot chain, kernel, device-specific drivers, credentials, backups and personalized disk images out of public releases. The installer does not grant redistribution rights for those files.
+
+The standard installer and update omit the experimental Matter module. Leave `SOLIO_MATTER_BUNDLE` unset. The public source tree contains the [optional build scripts](../linux/sensors.md#build-and-verification). A separate build with Matter needs its own matching dependency sources. Keep the [locked package versions](../linux/matter/package-lock.json), build scripts and embedded Apache-2.0 and MIT notices with that build. The standard third-party archive excludes these optional dependencies.
 
 ## Preparing a release
 
@@ -29,11 +31,17 @@ python -B installer/tools/installer_notices.py --check
 python -B licensing/sources.py --dist dev/work/linux/distribution
 ```
 
-3. In a GitHub release draft for the reviewed public tag, attach exactly `SolioBridge-Installer.exe`, `SolioBridge-Third-Party-Sources.tar` and the updated `SHA256SUMS`. Link the installation guide, license and corresponding source in the release notes. Verify both digests, the downloadable tagged sources and the archive contents before publishing. Retain the matching source for every distributed binary, including the public base image. A separate mirror distributing binaries needs equivalent access to the matching sources.
-4. Provide source at no additional charge alongside online downloads. If distributing on physical media, include the matching sources on that media. See [GPLv2 section 3](texts/GPL-2.txt), [GPLv3 sections 5–6](../LICENSE), [MPL 2.0 section 3](texts/MPL-2.0.txt) and the component notices. An inventory or a list of external links alone does not supply the archive.
+3. Keep the three outputs together. From the same reviewed, clean checkout on the offline signing host, run the [release packager](../ci/prepare_release.py) with the release tag and the path to the signing key outside the checkout.
+
+```sh
+python -B ci/prepare_release.py v1.0.0 PRIVATE_KEY.pem
+```
+
+4. Attach the five files in `dev/work/linux/release/v1.0.0/` to a GitHub draft for that tag. Use `SolioBridge-Installer.exe`, `SolioBridge-Third-Party-Sources.tar`, `SolioBridge-BridgeMT-V1.1.tar.gz`, `SolioBridge-BridgeMT-V1.1.json` and the final `SHA256SUMS`. Link the installation guide, license and corresponding source. Verify all four digests, the downloadable tagged sources and the archive contents before publishing.
+5. Retain matching sources for every distributed binary, including the public base image and any mirrors. Provide source at no extra charge alongside online downloads. On physical media, include the matching sources on that media. See [GPLv2 section 3](texts/GPL-2.txt), [GPLv3 sections 5–6](../LICENSE), [MPL 2.0 section 3](texts/MPL-2.0.txt) and the component notices. An inventory or a list of external links alone does not supply the archive.
 
 For a source-only rehearsal, omit `--dist`. This writes the archive under the ignored `dev/work/licensing/` directory. Add `--offline` to reuse verified cached files. The bundler uses explicit file lists and checksums. It refuses missing or altered inputs. Run `python -B licensing/sources.py --check` for the offline repository checks without downloading sources. To update the Alpine notices after reviewing new source pins, run `python -B licensing/alpine/notices.py` against the fetched inputs. Recheck the new output before publication.
 
 ## Review before publication
 
-The pinned public base predates the current source build. Package metadata, hashes and source tags establish provenance for the components. A byte-identical rebuild of that older base or its prebuilt web bundles has not been demonstrated. The browser notice inventory intentionally includes possible dependencies. The custom `@rjsf/bootstrap-5` 4.2.0 tarball declares MIT and references Apache 2.0 in its README. Keep both notices and review that fork’s attribution before release. See the [base audit](base/README.md) for the limits of these checks.
+The pinned public base predates the current source build. A byte-identical rebuild of that older base or its prebuilt web bundles has not been demonstrated. The browser notice inventory intentionally includes possible dependencies. See the [base audit](base/README.md) for the source comparisons, fork attribution and limits of these checks.

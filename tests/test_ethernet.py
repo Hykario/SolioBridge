@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 import warnings
 
 import _bootstrap  # noqa: F401
+from _dashboard import active, check_links, visit
 from check_lan_boot import check
 
 
@@ -54,13 +55,13 @@ def spki(cert):
     ).decode("ascii")
 
 
-def probe(ip, port, cert, path, expected, session=None):
+def probe(ip, port, cert, path, expected, session=None, timeout=10):
     # DHCP can change the address recorded in the self-signed certificate.
     # Compare the exact DER bytes on this socket before sending any HTTP data.
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     context.check_hostname = False
     context.verify_mode = ssl.CERT_NONE
-    conn = http.client.HTTPSConnection(ip, port, context=context, timeout=10)
+    conn = http.client.HTTPSConnection(ip, port, context=context, timeout=timeout)
     try:
         conn.connect()
         if conn.sock.getpeercert(binary_form=True) != cert:
@@ -113,8 +114,9 @@ def screenshot(page, folder, name):
     # The onboarding page displays network keys in ordinary text fields.
     mask = page.locator(
         "input:visible, textarea:visible, select:visible, [role=alert]:visible, "
-        "#facts dd:visible, #logs:visible, #message:visible, #radios:visible, #wifiName:visible, "
-        "#ipv4Pending:visible"
+        "#facts dd:visible, #logs:visible, #message:visible, #network dd:visible, #radios:visible, "
+        "#ipv4Pending:visible, #localAddress:visible, #build:visible, #ipValue:visible, "
+        "#hostValue:visible, #localName:visible, #zoneValue:visible, #clock:visible"
     )
     page.screenshot(path=folder / f"{name}.png", mask=[mask], mask_color="#64748b")
 
@@ -125,11 +127,13 @@ def persistence_check(page, dashboard, before):
 
     first, second = "zigbee2mqtt", "bridge_persistence_test"
     expected, replacement = (first, second) if before else (second, first)
+    visit(page, "diagnostics")
     expect(page.locator("#diskLabel")).to_have_text("Persistent data")
-    page.locator('[data-tab="gateway"]').click()
+    visit(page, "mqtt")
+    expect(page.locator("#settings [name=local]")).to_be_checked()
+    visit(page, "gateway")
     expect(page.locator("#saveStorage")).to_contain_text("survive reboot")
     expect(page.locator("[name=mode]")).to_have_value("setup")
-    expect(page.locator("[name=local]")).to_be_checked()
     expect(page.locator("[name=topic]")).to_have_value(expected)
     page.locator("[name=topic]").fill(replacement)
     with page.expect_response(dashboard + "/apply") as response:
@@ -138,13 +142,19 @@ def persistence_check(page, dashboard, before):
         raise SystemExit("Saving the temporary gateway topic failed")
     page.reload()
     expect(page.locator("[name=topic]")).to_have_value(replacement)
-    page.locator('[data-tab="overview"]').click()
+    visit(page, "overview")
     expect(page.locator("#phase")).to_have_text("Setup ready", timeout=60000)
     if before:
-        status = page.evaluate("""async () => (await fetch("/reboot", {
-            method: "POST", headers: {"Content-Type": "application/json"}, body: "{}"
-        })).status""")
-        if status != 200:
+        def confirm_restart(dialog):
+            if dialog.type == "confirm" and dialog.message == "Restart the bridge now? Both web apps will disconnect.":
+                dialog.accept()
+            else:
+                dialog.dismiss()
+
+        page.once("dialog", confirm_restart)
+        with page.expect_response(dashboard + "/reboot") as restart:
+            page.get_by_role("button", name="Restart bridge", exact=True).click()
+        if restart.value.status != 200:
             raise SystemExit("Orderly reboot request failed")
 
 
@@ -228,9 +238,10 @@ def running_frontend(context, link, z2m):
     expect(frontend).to_have_url(z2m + "/#/")
     # Never save the live frontend or frame contents. They identify devices.
     frontend.close()
+    return frozenset((d.get("type"), d.get("ieee_address")) for d in messages["bridge/devices"])
 
 
-def browse(pw, ip, cert, password, screenshots, persistence=None, running=False, wifi=False):
+def browse(pw, ip, cert, password, screenshots, persistence=None, running=False, wifi=False, observe=None):
     from playwright.sync_api import expect
 
     dashboard = f"https://{ip}"
@@ -292,6 +303,12 @@ def browse(pw, ip, cert, password, screenshots, persistence=None, running=False,
             raise SystemExit("Browser did not follow the HTTP redirect to the dashboard")
         stage = "dashboard login"
         login = page.locator('form[action="/bridge-login"]')
+        # A listener can have a lease before the password service is ready.
+        # Let the built-in wait page finish without resubmitting credentials.
+        if page.locator('meta[http-equiv="refresh"]').count():
+            stage = "password service startup"
+            expect(login).to_be_visible(timeout=30000)
+            stage = "dashboard login"
         if not login.count():
             raise SystemExit("Sign-in form unavailable. Complete physical owner enrollment first.")
         login.locator("input[name=password]").fill(password)
@@ -300,10 +317,18 @@ def browse(pw, ip, cert, password, screenshots, persistence=None, running=False,
         expect(page.locator("#phase")).to_have_text(
             "Running" if running else "Setup ready", timeout=30000
         )
-        if running:
-            expect(page.locator("#diskLabel")).to_have_text("Persistent data")
+        active(page, "overview")
         expect(page.locator("#lab")).to_contain_text("Wi-Fi" if wifi else "Ethernet")
         expect(page.locator("#version")).to_contain_text("Zigbee2MQTT 2.14.4")
+        expect(page.locator('link[rel="icon"]')).to_have_attribute("href", "/soliobridge.png")
+        expect(page.locator("header .mark")).to_have_attribute("src", "/soliobridge.png")
+        stage = "restart availability"
+        persistent = page.evaluate("""async () => (await (await fetch('/status')).json()).persistent""")
+        if not isinstance(persistent, bool) or ((running or persistence) and not persistent):
+            raise SystemExit("Unexpected gateway storage")
+        restart = page.get_by_role("button", name="Restart bridge", exact=True)
+        expect(restart).to_be_enabled(enabled=persistent)
+        expect(page.locator("#ramWarning")).to_be_visible(visible=not persistent)
         stage = "shared session and foreign-origin protection"
         cookies = [c for c in context.cookies(dashboard) if c["name"] == COOKIE]
         if (
@@ -316,36 +341,72 @@ def browse(pw, ip, cert, password, screenshots, persistence=None, running=False,
             raise SystemExit("Expected one Secure HttpOnly session shared across HTTPS ports")
         probe(ip, 443, cert, "/test", 403, cookies[0]["value"])
         probe(ip, 443, cert, "/status", 200, cookies[0]["value"])
+        if observe:
+            stage = "authenticated network status"
+            sample = page.evaluate("""async () => {
+                const reply = await fetch('/status', {cache:'no-store'});
+                const { build, persistent, uptime, radio } = await reply.json();
+                const { connected, security, ip, setup } = radio.wifi;
+                return { build, persistent, uptime, connected, security, ip, setup,
+                  device:reply.headers.get('X-Bridge-Interface'), links:radio.network.links, ipv4:radio.ipv4 };
+            }""")
+            sample["boot"] = time.monotonic() - sample["uptime"]
 
-        for tab in ("network", "activity", "system", "gateway", "overview"):
+        for tab in ("network", "general", "bluetooth", "panel", "security", "backup", "diagnostics",
+                    "activity", "updates", "gateway", "mqtt", "overview"):
             stage = f"dashboard {tab} tab"
-            button = page.locator(f'[data-tab="{tab}"]')
-            button.click()
-            expect(button).to_have_attribute("aria-current", "page")
-            expect(page.locator("#" + tab)).to_be_visible()
+            visit(page, tab)
             if tab == "network":
                 expect(page.locator("#wifiIP" if wifi else "#wiredAddress")).to_have_text(ip)
                 if page.locator("#radios").is_visible():
-                    for control in ("wifiEnabled", "wifiStatus", "btEnabled", "btStatus"):
+                    for control in ("wifiEnabled", "wifiStatus"):
                         expect(page.locator("#" + control)).to_be_visible()
                     expect(page.locator("#apNotice")).to_be_hidden()
+                expect(page.locator("#btEnabled")).to_be_hidden()
                 expect(page.locator("#save")).to_be_hidden()
-            if running and tab == "system":
+                if observe:
+                    check_links(page, sample["links"], sample["security"])
+            if tab == "general":
+                expect(page.locator("#localNetwork")).to_be_visible()
+            if tab == "bluetooth":
+                expect(page.locator("#btStatus")).to_be_visible()
+            if tab == "diagnostics":
+                if running:
+                    expect(page.locator("#diskLabel")).to_have_text("Persistent data")
+                stage = "Bridge-MT chip temperature"
+                expect(page.locator("#temp")).to_be_visible(timeout=10000)
+                expect(page.locator("#temp .line")).to_have_text("Chip temperature")
+                expect(page.locator("#temp b")).to_have_text(re.compile(r"^-?\d{1,3} °C$"))
+                expect(page.locator("#temp small")).to_have_text("SigmaStar SSD2355")
+            if running and tab == "backup":
+                expect(page.locator("#restore")).to_be_enabled()
+            if running and tab == "panel":
                 stage = "light, button and speaker readiness"
                 expect(page.locator("#panel")).to_be_visible()
                 expect(page.locator("#panelSpeaker")).to_have_text("Ready")
                 expect(page.locator("#panelCount")).to_have_text(re.compile(r"^\d+$"))
-                for control in ("cycle", "beep", "light", "feedback"):
+                for control in ("cycle", "light", "feedback", "muted"):
                     expect(page.locator("#" + control)).to_be_enabled(timeout=10000)
+                muted = page.locator("#muted").is_checked()
+                for control in ("beep", "volume"):
+                    expect(page.locator("#" + control)).to_be_enabled(enabled=not muted)
                 light = page.locator("#light").is_checked()
                 expect(page.locator("#panelLed")).to_have_text(
                     "Green · Running" if light else "Off"
                 )
             if tab == "gateway":
-                stage = "local MQTT test"
+                # Completing native onboarding can leave the manager in setup
+                # mode while the live frontend reports a running coordinator.
                 expect(page.locator("[name=mode]")).to_have_value(
-                    "standalone" if running else "setup"
+                    re.compile(r"^(standalone|setup)$") if running else "setup"
                 )
+                if running:
+                    expect(page.locator("[name=mode] option:checked")).to_have_text(
+                        re.compile(r"^(Standalone Zigbee2MQTT|Saved Zigbee2MQTT configuration)$")
+                    )
+                expect(page.locator("#test")).to_be_hidden()
+            if tab == "mqtt":
+                stage = "local MQTT test"
                 expect(page.locator("[name=local]")).to_be_checked()
                 with page.expect_response(dashboard + "/test") as result:
                     page.locator("#test").click()
@@ -354,13 +415,16 @@ def browse(pw, ip, cert, password, screenshots, persistence=None, running=False,
                 expect(page.locator("#message")).to_have_text(
                     "Broker accepted the connection."
                 )
+                expect(restart).to_be_enabled(enabled=persistent)
         screenshot(page, screenshots, "dashboard")
 
         stage = "Zigbee2MQTT frontend" if running else "Zigbee2MQTT onboarding"
-        link = page.get_by_role("link", name="Open Zigbee2MQTT")
+        link = page.locator("#open")
         expect(link).to_have_attribute("href", z2m + "/")
         if running:
-            running_frontend(context, link, z2m)
+            devices = running_frontend(context, link, z2m)
+            if observe:
+                observe(sample, devices)
         else:
             with context.expect_event("response", lambda r: r.url == z2m + "/data") as data:
                 with context.expect_page() as popup:

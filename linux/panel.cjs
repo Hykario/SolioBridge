@@ -42,6 +42,15 @@ function keyEvents(pressed, { begin, bounce, lost } = {}) {
 }
 
 const file = "/data/app/panel.json";
+const volumes = [25, 50, 75, 100];
+function preferences(saved) {
+  return {
+    light: saved?.light !== false,
+    feedback: saved?.feedback !== false,
+    muted: saved?.muted === true,
+    volume: volumes.includes(saved?.volume) ? saved.volume : 100,
+  };
+}
 const prompts = ["new", "pending", "claimed", "holding", "release", "cancelled", "resetting", "failed"];
 
 // Keep timers and physical input in one state machine. HTTP requests never
@@ -49,6 +58,7 @@ const prompts = ["new", "pending", "claimed", "holding", "release", "cancelled",
 function controller({ gateway, log, write, factoryReset, enrollment, claim }, hardware) {
   const { speaker, voice, now, setColor, playSound } = hardware;
   let { key, led, settings } = hardware;
+  settings = preferences(settings);
   let presses = 0, color, active, held, released, mode = "";
   let reset = "idle", since = 0, cue, cueEnd = 0, nextPrompt = 0;
   let lastTone = -Infinity, sequence = -Infinity, lastRelease = -Infinity;
@@ -81,7 +91,7 @@ function controller({ gateway, log, write, factoryReset, enrollment, claim }, ha
     }
   }
   function sound(name = "play") {
-    if (!speaker || (name === "play" && (active || now() - lastTone < 1500))) return false;
+    if (!speaker || settings.muted || (name === "play" && (active || now() - lastTone < 1500))) return false;
     lastTone = now();
     // Supersede stale instructions instead of queuing them behind a test.
     const old = active, job = new AbortController();
@@ -91,7 +101,7 @@ function controller({ gateway, log, write, factoryReset, enrollment, claim }, ha
       try {
         if (old) await old.done;
         if (job.signal.aborted) return false;
-        await playSound(voice ? name : "play", job.signal);
+        await playSound(voice ? name : "play", job.signal, settings.volume);
         return true;
       } catch {
         if (!job.signal.aborted) log("Panel  Speaker playback failed");
@@ -150,7 +160,7 @@ function controller({ gateway, log, write, factoryReset, enrollment, claim }, ha
       else if (age >= 10000 && reset === "holding") {
         transition("release");
         void sound("release");
-      } else if (age >= 5000 && reset === "idle" && (led || speaker)) {
+      } else if (age >= 5000 && reset === "idle" && (led || (speaker && !settings.muted))) {
         transition("holding");
         void sound("holding");
       }
@@ -245,8 +255,13 @@ function controller({ gateway, log, write, factoryReset, enrollment, claim }, ha
       }
       if (data?.action === "beep" && speaker)
         return await sound() ? send(200, "Test tone played.") : send(409, "Check the speaker or try again shortly.");
-      if (["light", "feedback"].includes(data?.action) && typeof data.enabled === "boolean") {
+      if (data?.action === "volume" && volumes.includes(data.volume)) {
+        save({ volume: data.volume });
+        return send(200, "Panel preference saved.");
+      }
+      if (["light", "feedback", "muted"].includes(data?.action) && typeof data.enabled === "boolean") {
         save({ [data.action]: data.enabled });
+        if (settings.muted) active?.abort();
         return send(200, "Panel preference saved.");
       }
       return send(400, "Unavailable panel action.");
@@ -257,12 +272,11 @@ function controller({ gateway, log, write, factoryReset, enrollment, claim }, ha
 function start(options) {
   const { log } = options;
   const speaker = fs.existsSync("/run/bridge-speaker");
-  let settings = { light: true, feedback: true }, fd;
+  let settings = preferences(), fd;
   if (fs.existsSync(file)) {
     try {
       const saved = JSON.parse(fs.readFileSync(file, "utf8"));
-      if (typeof saved.light === "boolean" && typeof saved.feedback === "boolean")
-        settings = { light: saved.light, feedback: saved.feedback };
+      settings = preferences(saved);
     } catch { log("Panel  Could not read preferences"); }
   }
   try {
@@ -280,7 +294,8 @@ function start(options) {
         fs.writeFileSync("/sys/class/pwm/pwmchip" + chip + "/pwm0/duty_cycle", String(rgb[i]));
       });
     },
-    playSound: (name, signal) => play("/opt/bridge-speaker.sh", [name], { timeout: 7000, signal }),
+    playSound: (name, signal, volume) => play("/opt/bridge-speaker.sh",
+      [name, String(volume)], { timeout: 7000, signal }),
   });
   const buf = Buffer.alloc(24);
   setInterval(() => {
@@ -303,4 +318,4 @@ function start(options) {
   }, 75);
   return { status: panel.status, handle: panel.handle };
 }
-module.exports = { start, controller, indicator, keyEvents };
+module.exports = { start, controller, indicator, keyEvents, preferences };

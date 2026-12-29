@@ -115,5 +115,6 @@ def populate(add, cache, here, checked, portable=False, builtin=False):
         )
     if portable:
         put("opt/ram-test.cjs", (here / "ram-test.cjs").read_bytes())
-    for name in ("manager.cjs", "index.html", "inter.woff2", "Inter-LICENSE.txt"):
+    for name in ("manager.cjs", "index.html", "language.js", "inter.woff2", "Inter-LICENSE.txt"):
         put("opt/" + name, (here / name).read_bytes())
+    put("opt/soliobridge.png", (here.parent / "docs/assets/icon.png").read_bytes())

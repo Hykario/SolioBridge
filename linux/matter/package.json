@@ -1,0 +1,10 @@
+{
+  "name": "soliobridge-matter",
+  "private": true,
+  "license": "GPL-3.0-only",
+  "dependencies": {
+    "@matter/main": "0.18.2",
+    "@matter/nodejs": "0.18.2",
+    "esbuild": "0.28.2"
+  }
+}

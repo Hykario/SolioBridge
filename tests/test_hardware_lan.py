@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import shutil
 import socket
+import ssl
 import subprocess
 import time
 
@@ -29,15 +30,26 @@ def main():
     parser.add_argument("--stock-root", action="store_true",
                         help="test the XZ root with console=null and no automatic /dev mount")
     parser.add_argument("--kernel", type=Path, help="override the QEMU root-test kernel")
+    parser.add_argument("--private-release", type=Path,
+                        help="boot an existing private release read-only on a restricted virtual LAN")
     args = parser.parse_args()
+    if args.private_release:
+        args.stock_root = True
     ram = args.ram or args.preview
     if args.stock_root and ram:
         parser.error("--stock-root requires a disk and cannot be used with --ram or --preview")
     cache = Path(__file__).resolve().parents[1] / "dev/work/linux"
     out = cache / ("out/stock-root" if args.stock_root else "out/hardware")
+    if args.private_release:
+        out = args.private_release.resolve() / "release"
+        if not (out / "PRIVATE").is_file() or not (out.parent / "access/cert.pem").is_file():
+            parser.error("Expected the archive containing release/PRIVATE and access/cert.pem")
     kernel = args.kernel or cache / "out/root-test/Image"
     root = out / "root.squashfs"
-    for line in (out / "SHA256SUMS").read_text().splitlines():
+    manifest = (out / "SHA256SUMS").read_text().splitlines()
+    if args.private_release and manifest != [hashlib.sha256(root.read_bytes()).hexdigest() + "  root.squashfs"]:
+        raise SystemExit("Private root digest mismatch")
+    for line in manifest:
         digest, name = line.split()
         if hashlib.sha256((out / name).read_bytes()).hexdigest() != digest:
             raise SystemExit(f"Checksum mismatch: {name}")
@@ -47,8 +59,18 @@ def main():
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
+    forwards = f"user,id=lan,restrict=on,hostfwd=tcp:127.0.0.1:{port}-:8082"
+    web = {}
+    if args.private_release:
+        for guest in (443, 8080):
+            with socket.socket() as sock:
+                sock.bind(("127.0.0.1", 0))
+                web[guest] = sock.getsockname()[1]
+                forwards += f",hostfwd=tcp:127.0.0.1:{web[guest]}-:{guest}"
     log = out / (f"lan-preview-{port}.log" if args.preview else
                  "lan-ram-test.log" if ram else "lan-test.log")
+    if args.private_release:
+        log = cache / "out" / f"private-lan-{port}.log"
     storage = ["-initrd", str(out / "hardware.cpio.gz")] if ram else [
         "-drive", f"if=none,id=root,format=raw,readonly=on,file={root}",
         "-device", "virtio-blk-device,drive=root,bus=virtio-mmio-bus.0",
@@ -64,7 +86,7 @@ def main():
         "-m", "507M", "-nodefaults", "-display", "none", "-monitor", "none",
         "-serial", "stdio", "-no-reboot", "-kernel", str(kernel),
         *storage,
-        "-netdev", f"user,id=lan,restrict=on,hostfwd=tcp:127.0.0.1:{port}-:8082",
+        "-netdev", forwards,
         "-device", "virtio-net-device,netdev=lan,bus=virtio-mmio-bus.1",
         "-append", bootargs,
     ]
@@ -78,6 +100,8 @@ def main():
                     code, body = request(port, "/health")
                 except (OSError, http.client.HTTPException):
                     if b"Bridge startup stopped" in log.read_bytes():
+                        if args.private_release:
+                            raise SystemExit("Private virtual startup stopped")
                         raise SystemExit(log.read_text(errors="replace")[-1400:])
                     continue
                 state = json.loads(body)
@@ -86,6 +110,8 @@ def main():
                 if state["broker"] == "Online" and state["gateway"] == "Setup ready":
                     break
             else:
+                if args.private_release:
+                    raise SystemExit("Private virtual startup did not reach gateway readiness")
                 raise SystemExit(log.read_text(errors="replace")[-1400:])
             if state["address"] != "10.0.2.15" or b"Bridge-MT DHCP eth0 10.0.2.15" not in log.read_bytes():
                 raise ValueError("No DHCP lease")
@@ -103,7 +129,27 @@ def main():
                 raise ValueError("Unexpected data on LAN")
             if request(port, "/status")[0] != 404 or request(port, "/shutdown", "POST")[0] != 405:
                 raise ValueError("Management request accepted on LAN")
-            print("Virtual LAN passed", state)
+            if args.private_release:
+                pin = ssl.PEM_cert_to_DER_cert((out.parent / "access/cert.pem").read_text())
+                context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+                context.check_hostname = False
+                context.verify_mode = ssl.CERT_NONE
+                for guest, local in web.items():
+                    client = http.client.HTTPSConnection("127.0.0.1", local, context=context, timeout=15)
+                    try:
+                        client.connect()
+                        if client.sock.getpeercert(binary_form=True) != pin:
+                            raise ValueError("Wrong virtual bridge certificate")
+                        host = "10.0.2.15" + (":8080" if guest == 8080 else "")
+                        client.request("GET", "/", headers={"Host": host})
+                        reply = client.getresponse()
+                        if reply.status != 200 or b"/bridge-begin" not in reply.read():
+                            raise ValueError("Virtual setup unavailable")
+                    finally:
+                        client.close()
+                print("Private virtual LAN, MQTT, Zigbee2MQTT setup and both HTTPS pins passed")
+            else:
+                print("Virtual LAN passed", state)
             if args.preview:
                 print(f"Virtual RAM preview http://127.0.0.1:{port}/health (30 minutes)", flush=True)
                 try:

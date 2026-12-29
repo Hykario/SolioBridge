@@ -4,8 +4,11 @@ These guides cover the **SONOFF Bridge Max Turbo (Bridge-MT V1.1)** running stoc
 
 | Task | Guide |
 | --- | --- |
+| Choose a release | [SolioBridge 1.0.0 features, downloads and limitations](release-1.0.0.md) |
 | Install or upgrade | [Desktop installer](../firmware/README.md#desktop-installer) · [Manual installation and upgrade](usb-flash.md#updating-p6-with-a-personalized-ethernet-build) |
 | Operate the bridge | [First password](../linux/README.md#first-password) · [Wi-Fi and Bluetooth](../linux/README.md#wi-fi-and-bluetooth) · [Static IP and DHCP](../linux/README.md#ipv4-settings) · [Zigbee coordinator](software.md#serial-compatibility) · [Light and sound](../linux/README.md#light-button-and-speaker) · [Factory reset](../linux/README.md#physical-factory-reset) |
+| Configure the dashboard | [Local name, WPA3 and clock](../linux/network.md) · [BTHome and Matter](../linux/sensors.md) · [Encrypted Zigbee backup and diagnostics](../linux/README.md#backup-and-restore) |
+| Maintain SolioBridge | [p8 cache and recovery tests](../linux/recovery.md) · [Signed GitHub updates](../linux/recovery.md#signed-github-updates) |
 | Check or recover | [Physical tests](usb-flash.md#firmware-readiness-check) · [Backup coverage](software.md#what-is-backed-up) · [Restore SONOFF in the app](../firmware/README.md#restore-sonoff) · [Recovery CLI](../linux/README.md#write-or-restore-p6) |
 | Identify hardware | [UART wiring](#shield-side) · [Component side](#component-side) · [Specifications and radios](software.md) · [Partition map](usb-flash.md#live-storage-inspection) |
 | Understand updates | [Stock firmware packages](software.md#stock-firmware-updates) · [Boot authentication](usb-flash.md#secure-boot-status) · [Kernel constraints](usb-flash.md#replacing-the-kernel-on-p5) |

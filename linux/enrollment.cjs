@@ -1,15 +1,28 @@
 "use strict";
 
-// The HTTPS listeners have separate session maps but a single manager owns
-// the button, the claim deadline and the expensive password verification.
+// The manager owns the sessions, button, claim deadline and password checks.
+// Only retry read-only lookups. A lost reply to a submission can mean that
+// the manager already applied it. Keep both reads inside a dashboard poll.
 async function ownerRequest(data) {
-  const response = await fetch("http://127.0.0.1:8081/_owner", {
-    method: "POST",
-    headers: { Origin: "http://127.0.0.1:8081", "Content-Type": "application/json" },
-    body: JSON.stringify(data), signal: AbortSignal.timeout(12000), redirect: "error",
-  });
-  if (!response.ok) throw Error("Password service unavailable");
-  return response.json();
+  const lookup = data.action === "state" || data.action === "session";
+  async function send() {
+    const response = await fetch("http://127.0.0.1:8081/_owner", {
+      method: "POST",
+      headers: { Origin: "http://127.0.0.1:8081", "Content-Type": "application/json" },
+      body: JSON.stringify(data), signal: AbortSignal.timeout(lookup ? 2000 : 12000), redirect: "error",
+    });
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw Error("Password service unavailable");
+    }
+    return response.json();
+  }
+  try { return await send(); }
+  catch (error) {
+    if (!lookup) throw error;
+    await new Promise(resolve => setTimeout(resolve, 200));
+    return send();
+  }
 }
 
 function ownerPage(template, state, error) {

@@ -17,7 +17,8 @@ class LicensingTests(unittest.TestCase):
         self.assertEqual(len(sources.alpine_packages()), 50)
         self.assertEqual(len(list(sources.crates())), 197)
         self.assertEqual(len(list(sources.zigbee_sources())), 4)
-        self.assertEqual(len(inputs), 307)
+        self.assertEqual(len(inputs), 308)
+        self.assertIn(sources.BOOTSTRAP_SOURCE, inputs)
         self.assertTrue(all(i.url.startswith("https://") for i in inputs))
         self.assertTrue(all(n.startswith(("licensing/", "installer/licenses/"))
                             or n in {"LICENSE", "installer/Cargo.lock", "linux/package-lock.json",

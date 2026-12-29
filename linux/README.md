@@ -37,7 +37,7 @@ Radio builds include the Wi-Fi and Bluetooth drivers and firmware files in the p
 
 ### Browser access over Ethernet
 
-Use a browser on the same subnet. Find the `bridge-mt-test` lease on your router or read the wired IPv4 address from the UART startup message. Enter that address in the browser. HTTP on port 80 redirects to HTTPS on port 443. **Check the self-signed certificate’s SHA-256 fingerprint against `NEW/access/fingerprint.txt` before entering any password.** Stop if it differs.
+Use a browser on the same subnet. Try [soliobridge.local](https://soliobridge.local/), find the Ethernet MAC in your router’s leases or read the IPv4 address from the UART startup message. HTTP on port 80 redirects to HTTPS on port 443. **Check the self-signed certificate’s SHA-256 fingerprint against `NEW/access/fingerprint.txt` before entering any password.** Stop if it differs. Upgrades keep the original certificate, so a new [local name](network.md#local-name) can trigger a name warning.
 
 | URL | Function |
 | --- | --- |
@@ -53,17 +53,43 @@ On a fresh installation, after a factory reset or on a bridge without a saved ad
 2. Within **60 seconds**, tap the bridge button once. An approval tap lasts at least 40 ms and less than one second. Only approve a request you started. If the page says another browser is setting up the bridge, leave the button alone and wait for that request to expire.
 3. The light flashes green and the page advances automatically. Within **five minutes** of the tap, enter a password of **15–128 characters** twice and select **Save and sign in**. Restart setup if either deadline expires.
 
-The password works for both web apps. Each IP address has its own session, shared across both apps for up to 12 hours. Signing out, rebooting or changing that address or netmask ends the session. A RAM trial loses its password and settings on reboot.
+The password works for both web apps. Use the same IP address or local name on both ports to share a session for up to 12 hours. Signing out or rebooting ends the session. A RAM trial loses its password and settings on reboot.
+
+Under **Security → Administrator password**, enter the current password and the new password twice. Changing it signs everyone out of both web apps. Choose **English** or **Deutsch** at sign-in or under **General**. The language is saved in this browser for this host. Voice prompts remain in English. Zigbee2MQTT has its own language setting.
+
+#### Finding settings
+
+The dashboard opens on **Overview**. Use **Search settings** in the sidebar to filter the available pages. On small screens, open the menu first. With a keyboard, press `/` to focus search, `Enter` to open the first match or `Esc` to clear the search. Select **Activity log** to filter service events by time, source or message.
+
+Under **Integrations**, **Zigbee2MQTT** holds the coordinator mode and base topic. **MQTT broker** holds the local broker switch and connection details. Use **Test connection** to check the broker. Review both pages before choosing **Save & restart** on either one. It applies the settings from both pages together. Open Zigbee2MQTT itself to pair and manage devices.
+
+The blue power button on **Overview** restarts the entire installed bridge after confirmation. It closes both web sessions. Sign in again once the bridge is back. If the control is unavailable, the dashboard explains why. **Restart** under **Service controls** restarts Zigbee2MQTT and leaves the bridge running.
 
 #### Storage and Zigbee2MQTT
 
 On the installed Ethernet build, [startup](bridge-storage.sh) checks the ext4 identity before mounting partition 8. The existing on-disk directory name is retained for upgrades. Only `/bridgemax/app` on p8 is exposed as `/data/app`. It holds the salted password hash, gateway and panel settings, native Zigbee2MQTT data and the Mosquitto database. Retained MQTT messages are checkpointed every 30 minutes and on orderly broker shutdown. A sudden power cut can lose recent changes. Browser sessions and logs are temporary. RAM trials never mount p8.
 
-On the first installed boot or after reset the [coordinator check](../docs/software.md#serial-compatibility) automatically configures Zigbee2MQTT for an eligible unused factory network on the built-in Ember adapter. Subsequent boots use the saved configuration. The dashboard should report **Running** and **Mosquitto Online**. Open Zigbee2MQTT from Overview. Joining stays closed until you choose **Permit join**. The broker listens on loopback only. Keep a separate Zigbee2MQTT backup before changing coordinator settings.
+On the first installed boot or after reset the [coordinator check](../docs/software.md#serial-compatibility) automatically configures Zigbee2MQTT for an eligible unused factory network on the built-in Ember adapter. Subsequent boots use the saved configuration. The dashboard should report **Running** and **Mosquitto Online**. Open Zigbee2MQTT from Overview. Joining stays closed until you choose **Permit join**. The broker listens on loopback only.
 
-A RAM trial intentionally shows **Setup ready** and Zigbee2MQTT onboarding because it cannot read the saved configuration. Leave that form untouched. If an installed system unexpectedly shows onboarding, check for `storage: p8` on the health page and review the gateway log before changing the network.
+A RAM trial intentionally shows **Setup ready** and Zigbee2MQTT onboarding because it cannot read the saved configuration. Restart is disabled during the trial. Leave the form untouched and let the installer finish. After the installed system starts, reload both web apps. If onboarding still appears, check for `storage: p8` on the health page and review the gateway log before changing the network.
+
+After completing setup in Zigbee2MQTT itself, the running gateway shows **Saved Zigbee2MQTT configuration**. Saving MQTT changes keeps setup closed and leaves unrelated native settings in place. To run setup again, select **Reopen Zigbee2MQTT setup** and then **Save & restart**. On a standalone installation, select **Zigbee2MQTT setup** instead.
 
 The [web service](ethernet.cjs) binds each address separately and drops privileges to `nobody` before enabling HTTP and TLS handlers.
+
+#### Backup and restore
+
+1. On a persistent installation, close joining and wait for **Running**. Open **Backup & restore** from **Overview** or the sidebar. Expand **View Zigbee2MQTT files** to check what the backup covers, then select **Download backup**. Zigbee2MQTT pauses while it saves a fresh coordinator backup and then restarts. Store the encrypted JSON privately alongside a separate copy of the complete installation archive.
+2. On the same bridge with the original HTTPS key, select **Restore file**. Choose the saved JSON and confirm replacement of the gateway and Zigbee2MQTT data. Leave power connected. A changed administrator password does not invalidate the file.
+3. Check **Running**, **Mosquitto Online** and the paired device list. With joining closed, press a previously paired button and verify a new action on its MQTT topic. Stop if the coordinator or network differs.
+
+The [backup service](snapshot.cjs) includes the gateway configuration, including MQTT credentials, and the saved internal Ember network’s `configuration.yaml`, `coordinator_backup.json`, `database.db` and optional `state.json`. Before a network exists, setup can save gateway settings alone. The maximum plaintext size is 4 MiB and the upload limit is 8 MiB. Keep a separate native backup for external device files, custom extensions or separate secrets. Administrator access, panel and network settings, Bluetooth keys, Matter data, broker messages and the MG24 chip itself are outside this export.
+
+Restore checks the coordinator identity recorded on p8. A running network must also match the freshly saved network parameters. A missing identity after reset can prevent restore. The service stages the new files, saves the previous data to private `/data/app/before-restore.json` and records a durable intent before switching files. An interrupted commit resumes before services start on reboot. Treat p8 images as sensitive. They include unencrypted application data.
+
+**Diagnostics → Resources** shows **Chip temperature** in °C. If the [SSD2355 sensor](../docs/software.md#hardware-budget) misses a reading, the card displays **Unavailable** and retries on the next refresh. The downloaded report includes the current reading as `chipTemperatureC` or `null` when unavailable. This measures the processor inside the bridge. Use a separate sensor for room temperature.
+
+**Diagnostics → Download diagnostics** gives software identifiers, service state and up to 120 categorized events. It excludes raw log lines, credentials, names and network addresses. For signed release checks and the PC installation step see [firmware updates](recovery.md#signed-github-updates).
 
 #### Browser tests
 
@@ -71,15 +97,15 @@ Complete password setup in the browser first. [The test](../tests/test_ethernet.
 
 | State | Test |
 | --- | --- |
-| Running with the built-in radio and local MQTT | `python tests/test_ethernet.py IP --access NEW/access --running` checks the panel, MQTT connection and live Zigbee2MQTT WebSocket, including the coordinator and closed pairing window. |
+| Running with the built-in radio and local MQTT | `python tests/test_ethernet.py IP --access NEW/access --running` requires a visible chip temperature reading and checks the panel, MQTT connection and live Zigbee2MQTT WebSocket, including the coordinator and closed pairing window. |
 | RAM trial or fresh onboarding | `python tests/test_ethernet.py IP --access NEW/access` leaves the native form untouched. |
 | Unpaired persistent onboarding only | Add `--before-reboot` to save a temporary dashboard topic and request a clean reboot. After startup, use `--after-reboot` to verify the topic and restore the default. |
 
 ### Wi-Fi and Bluetooth
 
-Open **Network** in SolioBridge. Wi-Fi starts enabled and Bluetooth starts off. Changes take effect immediately. The installed build stores both switches and one Wi-Fi profile in root-only `/bridgemax/wireless.json` on p8. A dashboard export omits these settings. The file can contain a Wi-Fi key or SAE password. Protect p8 snapshots accordingly.
+Open **Network** for Ethernet and Wi-Fi, or **Bluetooth** for BLE sensors. Wi-Fi starts enabled and Bluetooth starts off. Changes take effect immediately. The installed build stores both switches and one Wi-Fi profile in root-only `/bridgemax/wireless.json` on p8. A dashboard export omits these settings. The file can contain a Wi-Fi key or SAE password. Protect p8 snapshots accordingly.
 
-1. Leave Ethernet connected during initial configuration. Choose a Wi-Fi network from the list, enter its password and select **Connect**. Use **Other network** for a hidden SSID. Open and personal WPA2 networks are supported. WPA3-only operation needs separate hardware verification. Enterprise Wi-Fi is unavailable.
+1. Leave Ethernet connected during initial configuration. Choose a Wi-Fi network from the list, enter its password and select **Connect**. Use **Other network** for a hidden SSID. The dashboard supports open, WPA2 Personal and WPA3 Personal profiles. On mixed networks choose **WPA3** and check the [negotiated security mode](network.md#wi-fi). WPA3-only operation needs separate hardware verification. Enterprise Wi-Fi is unavailable.
 2. Read the Wi-Fi IPv4 address under **Network** or find the `soliobridge` DHCP client on your router. Both web apps use the same ports on Wi-Fi. Sign in at the Wi-Fi address before unplugging Ethernet.
 3. **Forget network** removes the Wi-Fi profile. Forgetting or switching to a different SSID restores Wi-Fi addressing to DHCP. Updating the password for the same SSID preserves its IPv4 settings. Turning Wi-Fi off preserves the profile and disables both the client and setup network. Reconnect Ethernet to re-enable it.
 
@@ -89,7 +115,7 @@ Join the open `SolioBridge-Setup-XXXX` network, stay connected if the phone repo
 
 If the fingerprint differs, stop before signing in. Check that the selected setup network is still connected and that the client has a `192.168.4.20` to `192.168.4.49` address. On a PC with multiple adapters, verify the route to `192.168.4.1` uses that Wi-Fi interface and check the fingerprint again.
 
-Enable **Bluetooth** and select **Scan for BLE devices** for a five-second scan. Results show signal strength and advertised names when available. They stay in memory and clear when Bluetooth is disabled. Pairing, advertising and BTHome decoding are outside the current controls.
+Enable **Bluetooth** and select **Scan for BLE devices** for a five-second scan. Results show signal strength and advertised names when available. Follow the [sensor guide](sensors.md) to save BTHome devices, check MQTT readings or share selected endpoints with a local Matter controller. For interface details, changing the local name, time zone and optional NTP server see [network settings](network.md).
 
 ### IPv4 settings
 
@@ -103,11 +129,11 @@ Without confirmation the previous profile returns automatically. A DHCP server m
 
 ### Light, button and speaker
 
-Under **System**, use **Test LED colors** to cycle red, green and blue, or **Play test tone** to check the speaker. Green normally means running, amber indicates startup or setup, and red calls for checking the gateway and broker. A tap sounds a beep if enabled. Hold for **two seconds** and release **before five seconds** to toggle the status light. Both preferences persist on p8. Setup and reset prompts use the light and speaker independently of those preferences.
+Under **Lights & sound**, use **Test LED colors** to cycle red, green and blue, or **Play test tone** to check the speaker. Green normally means running, amber indicates startup or setup, and red calls for checking the gateway and broker. A tap sounds a beep if enabled. Hold for **two seconds** and release **before five seconds** to toggle the status light. Select one of four volume levels or **Mute all sounds and prompts**. The highest level uses the previously tested mixer setting of 463. Preferences persist on p8. Muting silences setup and reset speech too. Follow the visual cues below.
 
 ### Physical factory reset
 
-**Back up first.** The dashboard export covers only gateway settings. Keep a separate Zigbee2MQTT backup. Reset erases the bridge password, gateway and panel preferences, Wi-Fi credentials, Bluetooth and IPv4 settings, Zigbee2MQTT files and local MQTT data. It preserves the installed firmware, certificate, hardware addresses, original SONOFF files and the state of the Zigbee coordinator chip. Restoring SONOFF requires the [separate rollback procedure](#write-or-restore-p6).
+**Back up first.** Save the [encrypted dashboard backup](#backup-and-restore) and a native Zigbee2MQTT backup. Reset erases the bridge password, gateway and panel preferences, Wi-Fi credentials, Bluetooth keys, Matter state, network and clock settings, Zigbee2MQTT files and local MQTT data. It preserves the installed firmware, certificate, hardware addresses, original SONOFF files and the state of the Zigbee coordinator chip. Restoring SONOFF requires the [separate rollback procedure](#write-or-restore-p6).
 
 On a persistent installation, use the physical button even if you have forgotten the password. The dashboard only displays instructions. If the saved administrator or gateway configuration is malformed, the manager keeps the button available and blocks login and enrollment. Restore a verified backup or use the procedure below.
 
@@ -131,6 +157,8 @@ Omit `--published` from **both** the RAM trial and backup commands for this loca
 ## Zigbee2MQTT gateway
 
 The QEMU lab uses a virtual disk and local ports. Its data and test controls are separate from physical firmware. Use Python 3.12+, Node.js 24, npm 10+, QEMU for AArch64 and bsdtar. Set `QEMU` and `BSDTAR` to the appropriate executable paths. Outputs and private SDK inputs stay under `dev/work/linux/`.
+
+In the lab dashboard, **Network** configures virtual Ethernet and **Updates** shows the host commands for switching boot slots. Physical controls, wireless radios and bridge password settings are unavailable. **Backup & restore** exports the gateway settings in plain text, including the MQTT password. Keep this file private. Zigbee device data and network keys stay on the virtual disk.
 
 | Task | Commands |
 | --- | --- |

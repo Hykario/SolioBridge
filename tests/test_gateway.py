@@ -77,7 +77,7 @@ def check():
     try:
         call(
             "restore",
-            {"format": "bridgemax-1", "settings": dict(cfg, port="/etc/passwd")},
+            {"format": "soliobridge-2", "settings": dict(cfg, port="/etc/passwd"), "zigbee": None},
         )
         raise AssertionError("unsafe path accepted")
     except HTTPError as e:

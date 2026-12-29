@@ -107,3 +107,25 @@ test("Overlapping scan or power requests cannot interfere with discovery", async
   assert.deepEqual(await scan, []);
   assert.equal(await bt.disable(), false);
 });
+
+test("Only started discovery releases HCI reports and every completed reader is stopped", async () => {
+  const calls = [];
+  let success = true;
+  const run = async command => {
+    calls.push(command);
+    if (command === "info") return "hci0: Primary controller\ncurrent settings: powered le";
+    if (command === "find") return success ? "Discovery started\n" : "Unavailable";
+  };
+  const reader = () => {
+    calls.push("open");
+    return async () => { calls.push("close"); return ["packet"]; };
+  };
+  const bt = controller(run, () => true, reader);
+  const packets = [];
+  await bt.scan(data => packets.push(...data));
+  assert.deepEqual(calls, ["info", "open", "find", "stop-find", "close"]);
+  success = false;
+  await assert.rejects(bt.scan(data => packets.push(...data)), /did not start/);
+  assert.deepEqual(calls.slice(-4), ["info", "open", "find", "close"]);
+  assert.deepEqual(packets, ["packet"]);
+});
