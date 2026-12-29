@@ -12,7 +12,9 @@ import socket
 import ssl
 import time
 
-from bridge_clone import ROOT, SIZE, check_kernel, check_layout
+from bridge_clone import (
+    OFFSET, ROOT, SIZE, check_kernel, check_layout, save_version, stock_size, stock_version,
+)
 from verify_backup import verify
 
 HERE = Path(__file__).resolve().parent
@@ -101,8 +103,14 @@ def capture(board, ip, root=ROOT, *, folder=None, progress=None):
         or f"inet {ip}/" not in board.shell("ip -o -4 addr show eth0")
     ):
         raise ValueError("Expected the read-only RAM trial and its wired IPv4 address")
+    board.shell(
+        "grep -q ' 179:6 / / ro,.* - squashfs ' /proc/self/mountinfo && "
+        "test ! -e /etc/bridge-stock-root"
+    )
+    profile = board.shell("grep '^[[:space:]]*export CUBE_VERSION=' /etc/profile 2>/dev/null || true")
+    version = stock_version(profile)
     if folder is None:
-        folder = PRIVATE / time.strftime("stock-%Y%m%d-%H%M%S")
+        folder = PRIVATE / (time.strftime("stock-%Y%m%d-%H%M%S") + f"_SONOFF-{version}")
     folder.mkdir(mode=0o700, parents=True, exist_ok=False)
     stage_helper(board)
     first, second = folder / "first.img", folder / "second.img"
@@ -119,6 +127,9 @@ def capture(board, ip, root=ROOT, *, folder=None, progress=None):
     with first.open("rb") as disk:
         check_layout(disk)
         check_kernel(disk)
+        disk.seek(OFFSET)
+        stock_size(disk.read(96))
+    save_version(folder, version, digest)
     # Keep the exact tested payload for recovery even after later rebuilds.
     from bridge_trial import load_image
 

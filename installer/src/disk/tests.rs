@@ -76,7 +76,8 @@ fn fixture() -> Result<File> {
     let mut payload = vec![0; 3_854_756];
     payload[..6].copy_from_slice(b"\xfd7zXZ\0");
     let mut inner = uimage(&payload, 22, 0x2020_0000, 3);
-    inner.extend_from_slice(&[0; 288]);
+    inner.extend_from_slice(b"SSTARSBT");
+    inner.extend_from_slice(&[0; 280]);
     write_at(&mut disk, 39417 * 512, &uimage(&inner, 2, 0, 0))?;
     write_at(&mut disk, OFFSET, &superblock(6180, 81089774))?;
     write_at(&mut disk, START, &ext4())?;
@@ -106,6 +107,35 @@ fn disk_checks_reject_blank_changed_or_shared_captures() -> Result<()> {
     fs::write(&first, [0xff; 512])?;
     fs::write(&second, [0xff; 512])?;
     assert!(image::compare(tmp.path(), 512).is_err());
+    Ok(())
+}
+
+#[test]
+fn variable_kernel_size_still_requires_the_signed_trailer_and_nested_lengths() -> Result<()> {
+    let mut disk = fixture()?;
+    let mut inner = uimage(b"\xfd7zXZ\0payload", 22, 0x2020_0000, 3);
+    inner.extend_from_slice(b"SSTARSBT");
+    inner.extend_from_slice(&[0; 280]);
+    write_at(&mut disk, 39417 * 512, &uimage(&inner, 2, 0, 0))?;
+    image::kernel(&mut disk)?;
+    inner.push(0);
+    write_at(&mut disk, 39417 * 512, &uimage(&inner, 2, 0, 0))?;
+    assert!(image::kernel(&mut disk).is_err());
+    for bad in [0_u32, 357, 0x5000 * 512, u32::MAX] {
+        write_at(&mut disk, 39417 * 512 + 12, &bad.to_be_bytes())?;
+        assert!(image::kernel(&mut disk).is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn stock_root_follows_the_superblock_within_p6() -> Result<()> {
+    for (count, used) in [(6180, 81_089_774), (6466, 83_620_390), (7000, 90_000_000)] {
+        assert_eq!(image::stock_size(&superblock(count, used))?, used as usize);
+    }
+    for (count, used) in [(0, 1000), (1, 96), (1, 262337 * 512 + 1), (2, u64::MAX)] {
+        assert!(image::stock_size(&superblock(count, used)).is_err());
+    }
     Ok(())
 }
 
@@ -205,6 +235,25 @@ fn writing_requires_both_exact_readback_markers() {
 }
 
 #[test]
+fn recovery_requires_a_complete_p6_checksum_reply() -> Result<()> {
+    let expected = digest(b"tail");
+    assert!(tail_matches(&format!("{expected}  -"), &expected)?);
+    assert!(!tail_matches(
+        &format!("{}  -", digest(b"changed")),
+        &expected
+    )?);
+    for bad in [
+        "".into(),
+        "short  -".into(),
+        expected.clone(),
+        format!("{expected}  -\nnoise"),
+    ] {
+        assert!(tail_matches(&bad, &expected).is_err());
+    }
+    Ok(())
+}
+
+#[test]
 fn one_full_synthetic_plan_protects_the_unused_p6_tail_and_all_of_p8() -> Result<()> {
     let mut disk = fixture()?;
     disk.set_len(SIZE)?;
@@ -213,7 +262,23 @@ fn one_full_synthetic_plan_protects_the_unused_p6_tail_and_all_of_p8() -> Result
     let stock = file_digest(&mut disk, SIZE)?;
     let mut custom = vec![0; 4096];
     custom[..96].copy_from_slice(&superblock(4, 96));
-    let job = build_plan(disk.try_clone()?, stock.clone(), custom)?;
+    let job = build_plan(disk.try_clone()?, stock.clone(), custom, None)?;
+    let tail_reply = |disk: &mut File| -> Result<String> {
+        disk.seek(SeekFrom::Start(OFFSET + 4096))?;
+        let mut h = Sha256::new();
+        std::io::copy(&mut disk.take(image::LIMIT - 4096), &mut h)?;
+        Ok(format!("{}  -", hex::encode(h.finalize())))
+    };
+    // An interrupted write inside the prefix is recoverable. Changes past
+    // its boundary must never pass the standard recovery check.
+    write_at(&mut disk, OFFSET, &job.custom[..512])?;
+    assert!(tail_matches(&tail_reply(&mut disk)?, &job.p6_tail)?);
+    write_at(&mut disk, OFFSET + 4096, &[18])?;
+    assert!(!tail_matches(&tail_reply(&mut disk)?, &job.p6_tail)?);
+    write_at(&mut disk, OFFSET + 4096, &[17])?;
+    write_at(&mut disk, OFFSET + image::LIMIT - 1, &[1])?;
+    assert!(!tail_matches(&tail_reply(&mut disk)?, &job.p6_tail)?);
+    write_at(&mut disk, OFFSET + image::LIMIT - 1, &[0])?;
     write_at(&mut disk, OFFSET, &job.custom)?;
     assert_eq!(job.installed, file_digest(&mut disk, SIZE)?);
     let mut snapshot = tempfile::tempfile()?;
@@ -241,6 +306,97 @@ fn one_full_synthetic_plan_protects_the_unused_p6_tail_and_all_of_p8() -> Result
     check_private(tmp.path(), &job)?;
     write_at(&mut disk, OFFSET, &job.original)?;
     write_at(&mut disk, OFFSET + 4096, &[18])?;
-    assert!(build_plan(disk, stock, job.custom).is_err());
+    assert!(build_plan(disk, stock, job.custom, None).is_err());
+    Ok(())
+}
+
+#[test]
+fn cleanup_bounds_require_a_larger_aligned_filesystem_with_clean_padding() {
+    let mut live = vec![0; LIMIT as usize];
+    live[..96].copy_from_slice(&superblock(2, 4100));
+    assert_eq!(installed_end(&live, 4096), Some(8192));
+    assert_eq!(installed_end(&live, 8192), None);
+    assert_eq!(installed_end(&live[..8192], 4096), None);
+    live[8191] = 1;
+    assert_eq!(installed_end(&live, 4096), None);
+    live[..96].copy_from_slice(&superblock(2, LIMIT));
+    assert_eq!(installed_end(&live, 4096), None);
+    live[..96].copy_from_slice(&superblock(2, u64::MAX));
+    assert_eq!(installed_end(&live, 4096), None);
+    live[..96].fill(0);
+    assert_eq!(installed_end(&live, 4096), None);
+}
+
+#[test]
+fn extended_range_only_restores_original_bytes_and_keeps_the_tail_protected() -> Result<()> {
+    let mut disk = fixture()?;
+    disk.set_len(SIZE)?;
+    write_at(&mut disk, OFFSET + 4096, &[21])?;
+    write_at(&mut disk, OFFSET + 8192, &[22])?;
+    let stock = file_digest(&mut disk, SIZE)?;
+    let custom = vec![9; 4096];
+    let cleanup = Cleanup {
+        end: 8192,
+        live_p6: digest(b"live"),
+    };
+    let job = build_plan(disk.try_clone()?, stock.clone(), custom, Some(cleanup))?;
+    assert_eq!(job.original.len(), 8192);
+    assert_eq!(job.original[4096], 21);
+    assert!(Operation::Install.script(&job).is_err());
+    assert!(Operation::Check.script(&job).is_err());
+    for op in [Operation::CheckRestore(&job.outside), Operation::Restore] {
+        let script = op.script(&job)?;
+        assert!(script.contains("blocks=2\n"));
+        assert!(script.contains(&digest(&job.original)));
+        assert!(script.contains(&digest(&job.custom)));
+        assert!(script.contains(&job.outside));
+    }
+    let mut live = tempfile::tempfile()?;
+    live.set_len(LENGTH)?;
+    write_at(&mut live, 0, &ext4())?;
+    write_at(&mut disk, OFFSET, &[7; 8192])?;
+    assert_eq!(live_outside(&mut disk, &mut live, 8192)?, job.outside);
+    write_at(&mut disk, OFFSET + 8192, &[23])?;
+    assert_ne!(live_outside(&mut disk, &mut live, 8192)?, job.outside);
+    write_at(&mut disk, OFFSET + 8192, &[22])?;
+    write_at(&mut disk, OFFSET, &job.original)?;
+    assert_eq!(file_digest(&mut disk, SIZE)?, stock);
+    Ok(())
+}
+
+// Model the larger installation from its own stock capture, then roll back
+// to an older archive, including that archive's distinct original p8.
+#[test]
+#[ignore = "requires two verified private archives for the same bridge"]
+fn offline_larger_update_restore() -> Result<()> {
+    let archive = |name| -> Result<_> {
+        let path = PathBuf::from(std::env::var_os(name).expect("Set both test folders"));
+        crate::job::recovery(&path, &crate::activity::Reporter::default())
+    };
+    let (folder, _, old) = archive("SOLIO_TEST_RUN")?;
+    let (new_folder, _, new) = archive("SOLIO_TEST_UPDATE")?;
+    ensure!(new.identity == old.identity && new.custom.len() > old.custom.len());
+    let mut disk = fs::read(new_folder.join("first.img"))?;
+    let start = OFFSET as usize;
+    let live = &mut disk[start..start + LIMIT as usize];
+    live[..new.custom.len()].copy_from_slice(&new.custom);
+    ensure!(digest(&live[old.custom.len()..]) != old.p6_tail);
+    ensure!(crate::builder::check_installed(&new.custom, &digest(b"wrong bridge")).is_err());
+    let restored = cleanup_plan(&folder, &old, live)?.expect("expected a verified update");
+    ensure!(restored.original.len() == new.custom.len() && restored.custom == old.custom);
+    ensure!(archive_plan(&folder, restored.cleanup.clone())? == restored);
+    live[new.custom.len()] ^= 1;
+    ensure!(cleanup_plan(&folder, &old, live)?.is_none());
+    live[new.custom.len()] ^= 1;
+    ensure!(restored.cleanup.as_ref().unwrap().live_p6 == digest(live));
+    let mut source = sized(&folder.join("first.img"), SIZE)?;
+    source.seek(SeekFrom::Start(START))?;
+    source.read_exact(&mut disk[START as usize..(START + LENGTH) as usize])?;
+    let mut outside = Sha256::new();
+    outside.update(&disk[..start]);
+    outside.update(&disk[start + restored.original.len()..]);
+    ensure!(hex::encode(outside.finalize()) == restored.outside);
+    disk[start..start + restored.original.len()].copy_from_slice(&restored.original);
+    ensure!(digest(&disk) == old.stock);
     Ok(())
 }

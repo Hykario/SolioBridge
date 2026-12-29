@@ -21,11 +21,20 @@ fn offline_personalized_build() -> Result<()> {
     for item in ["first.img", "second.img", "SHA256SUMS", "factory-macs.json"] {
         fs::copy(src.join(item), stock.join(item))?;
     }
+    let original = prepare(scratch.path(), &source)?;
+    let version = original.version.clone();
+    if let Ok(expected) = env::var("SOLIO_TEST_VERSION") {
+        ensure!(version == expected);
+    }
+    ensure!(
+        fs::read(stock.join("stock-version.txt"))? == fs::read(release.join("stock-version.txt"))?
+    );
     build(
         scratch.path(),
         &public,
         &source,
         Ipv4Addr::new(192, 168, 10, 20),
+        original,
     )?;
     bundle::save_tools(&release)?;
     let destination = tempfile::tempdir()?;
@@ -33,6 +42,7 @@ fn offline_personalized_build() -> Result<()> {
         scratch.path(),
         destination.path(),
         time::OffsetDateTime::now_utc(),
+        &version,
     )?;
     ensure!(crate::backups::single_run(destination.path()).as_ref() == Some(&saved));
     let (release, _, job) = job::recovery(&saved, &activity)?;

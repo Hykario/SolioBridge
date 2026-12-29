@@ -11,8 +11,8 @@ use std::net::Ipv4Addr;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-const VERSION: &str =
-    "U-Boot 2021.10 (Sep 23 2026 - 03:13:58 +0000), Build: jenkins-Bridge-MT-SDK-197";
+// Build time and SDK build number can change without changing the boot protocol.
+const BANNER: &str = r"^U-Boot [0-9]{4}\.[0-9]{2} \([A-Za-z]{3} [ 0-9][0-9] [0-9]{4} - [0-9]{2}:[0-9]{2}:[0-9]{2} [+-][0-9]{4}\), Build: jenkins-Bridge-MT-SDK-[0-9]{1,9}$";
 const BOOTCMD: &str = concat!(
     "pwmled init 50 20 0; dcache on; fdisk -r 0:5 0x23000000 0 0x5000; ",
     "sigauth 23000000 0x21000000; bootm 0x23000000;"
@@ -173,11 +173,12 @@ impl Board {
     }
 
     fn boot_once(&mut self, recovery: bool, timeout: u64, cancel: &dyn Fn() -> bool) -> Result<()> {
+        let version = Regex::new(BANNER)?;
         self.wire.reset()?;
         self.activity.waiting("Waiting for the bridge to start");
         let banner = self.read_until("In:    serial", timeout, cancel)?;
         ensure!(
-            banner.lines().any(|s| s == VERSION) && !banner.contains("fdisk read"),
+            banner.lines().any(|s| version.is_match(s)) && !banner.contains("fdisk read"),
             "Unexpected board version or missed boot window."
         );
         self.wire.send(b" ")?;
@@ -269,6 +270,10 @@ impl Board {
         self.run("mount -t sysfs sysfs /sys")
             .map_err(|_| crate::job::Notice("Could not mount sysfs in maintenance. Check the serial connection and restart the installer."))?;
         self.run("grep -q '^/dev/root / squashfs ro,' /proc/mounts")?;
+        ensure!(
+            self.run("uname -r")? == "6.1.111-rt42",
+            crate::job::Notice("This kernel does not match the Bridge-MT radio drivers.")
+        );
         for (node, value) in [
             ("mmcblk0/size", "983040"),
             ("mmcblk0/mmcblk0p6/start", "60559"),

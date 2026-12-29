@@ -6,9 +6,11 @@ from pathlib import Path
 import struct
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import Mock, patch
 import zlib
 
 import _bootstrap  # noqa: F401
+import bridge_backup as backup
 import bridge_clone as clone
 
 
@@ -69,7 +71,7 @@ def stock(path):
             disk.write(b"\x55\xaa")
         disk.seek(P5)
         kernel = uimage(b"\xfd7zXZ\0" + bytes(3854750), 22, 0x20200000, 3)
-        disk.write(uimage(kernel + bytes(288), 2, 0, 0))
+        disk.write(uimage(kernel + b"SSTARSBT" + bytes(280), 2, 0, 0))
         disk.seek(P6 - 1)
         disk.write(b"!" + superblock(6180, 81089774) + b"x" * 8192)
         disk.seek(SIZE - 1)
@@ -159,6 +161,65 @@ class Clone(unittest.TestCase):
                         check(disk)
                     disk.seek(offset)
                     disk.write(original)
+
+    def test_stock_labels_are_literal_and_never_used_as_authority(self):
+        for version in ("1.1.0", "1.2.0", "23.45.678"):
+            profile = f"export OTHER=1.2.3\nexport CUBE_VERSION='{version}'\r\n"
+            self.assertEqual(clone.stock_version(profile), f"V{version}")
+        for value in ("", "../test", "$(id)", "1.2.0\nexport CUBE_VERSION=1.1.0"):
+            self.assertEqual(clone.stock_version("export CUBE_VERSION=" + value), "unknown")
+        clone.save_version(self.folder, "V1.2.0", "a" * 64)
+        self.assertIn("V1.2.0", (self.folder / "stock-version.txt").read_text())
+        with self.assertRaises(FileExistsError):
+            clone.save_version(self.folder, "unknown", "b" * 64)
+
+    def test_variable_stock_sizes_must_fit_the_boot_read_and_partition(self):
+        for used in (81089774, 83620390, 90000000):
+            self.assertEqual(clone.stock_size(superblock(6466, used)), used)
+        for used in (0, 96, clone.LIMIT + 1):
+            with self.assertRaises(ValueError):
+                clone.stock_size(superblock(1, used))
+        stock(self.a)
+        with self.a.open("r+b") as disk:
+            inner = uimage(b"\xfd7zXZ\0payload", 22, 0x20200000, 3)
+            disk.seek(P5)
+            disk.write(uimage(inner + b"SSTARSBT" + bytes(280), 2, 0, 0))
+            clone.check_kernel(disk)
+            disk.seek(P5)
+            disk.write(uimage(inner + bytes(288), 2, 0, 0))
+            with self.assertRaises(ValueError):
+                clone.check_kernel(disk)
+            disk.seek(P5 + 12)
+            disk.write(struct.pack(">I", 0x5000 * 512))
+            with self.assertRaises(ValueError):
+                clone.check_kernel(disk)
+
+    def test_manual_backup_labels_the_mounted_stock_version(self):
+        board = Mock()
+        board.shell.side_effect = [
+            "/dev/root / squashfs ro,x\n/dev/zram0 /tmp/trial squashfs ro,x\n"
+            "tmpfs /tmp/trial/run tmpfs x",
+            "inet 192.168.1.10/24",
+            "",
+            "export CUBE_VERSION=1.3.0",
+        ]
+        def receive(_board, _ip, path, **kwargs):
+            stock(path)
+
+        with (
+            patch.object(backup, "PRIVATE", self.folder),
+            patch.object(backup.ssl, "HAS_PSK", True, create=True),
+            patch.object(backup, "stage_helper"),
+            patch.object(backup, "receive", receive),
+            patch.object(backup, "verify", return_value="1" * 64),
+            patch("bridge_trial.load_image", return_value=b"trial"),
+            patch("builtins.print"),
+        ):
+            saved = backup.capture(board, "192.168.1.10")
+        self.assertTrue(saved.name.endswith("_SONOFF-V1.3.0"))
+        self.assertIn("V1.3.0", (saved / "stock-version.txt").read_text())
+        self.assertIn("1" * 64, (saved / "stock-version.txt").read_text())
+        self.assertIn("test ! -e /etc/bridge-stock-root", board.shell.call_args_list[2].args[0])
 
     def test_bad_stock_root(self):
         for image in self.a, self.b:

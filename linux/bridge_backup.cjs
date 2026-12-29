@@ -5,7 +5,7 @@ const tls = require("node:tls");
 const { pipeline } = require("node:stream");
 const [ip, port, mode] = process.argv.slice(2);
 const key = Buffer.from(fs.readFileSync(0, "ascii").trim(), "hex");
-if (key.length !== 32 || !["backup", "data", "stage"].includes(mode) ||
+if (key.length !== 32 || !["backup", "data", "p6", "json", "stage"].includes(mode) ||
     fs.readFileSync("/sys/class/block/mmcblk0/size", "ascii").trim() !== "983040")
   throw Error("Bad backup parameters");
 const server = tls.createServer({
@@ -20,8 +20,9 @@ const server = tls.createServer({
   if (mode === "stage") {
     pipeline(client, fs.createWriteStream("/run/original", { flags: "wx", mode: 0o600 }), done);
   } else {
-    const disk = mode === "data" ? "/dev/mmcblk0p8" : "/dev/mmcblk0";
-    pipeline(fs.createReadStream(disk, { highWaterMark: 262144 }), client, done);
+    const source = { backup: "/dev/mmcblk0", data: "/dev/mmcblk0p8", p6: "/dev/mmcblk0p6",
+      json: "/run/soliobridge-backup.json" }[mode];
+    pipeline(fs.createReadStream(source, { highWaterMark: 262144 }), client, done);
   }
 });
 server.maxConnections = 1;

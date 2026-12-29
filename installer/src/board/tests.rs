@@ -1,6 +1,9 @@
 use super::*;
 use std::collections::VecDeque;
 
+const VERSION: &str =
+    "U-Boot 2021.10 (Sep 23 2026 - 03:13:58 +0000), Build: jenkins-Bridge-MT-SDK-197";
+
 // Each reply is only available after the corresponding write. The small
 // fragments force the console parser to handle split prompts and CRLF.
 struct Replay {
@@ -120,6 +123,23 @@ fn boot_feedback_waits_for_a_valid_banner_and_requires_authentication_for_succes
         assert_eq!(kinds.first(), Some(&Kind::Waiting));
         assert_eq!(kinds.contains(&Kind::Doing), banner);
         assert_eq!(kinds.contains(&Kind::Done), authenticated);
+    }
+}
+
+#[test]
+fn later_bridge_sdk_still_requires_the_exact_board_and_boot_protocol() {
+    let newer = VERSION.replace("Sep 23", "Dec  2").replace("197", "209");
+    for (line, ok) in [
+        (newer.clone(), true),
+        (newer.replace("Bridge-MT", "Other"), false),
+        (format!("{newer}-suffix"), false),
+    ] {
+        let mut replay = startup(6);
+        replay.pending = format!("{line}\r\nIn:    serial").into_bytes().into();
+        if !ok {
+            replay.exchanges.clear();
+        }
+        assert_eq!(replay.board().boot(false, &|| false).is_ok(), ok);
     }
 }
 

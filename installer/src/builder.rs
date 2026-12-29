@@ -2,6 +2,7 @@
 //! extraction of Linux filenames onto the Windows filesystem.
 mod access;
 mod image;
+pub(crate) use image::check_installed;
 #[cfg(test)]
 mod tests;
 
@@ -29,12 +30,16 @@ fn save_image(dir: &Path, image: &[u8]) -> Result<()> {
     )
 }
 
-pub fn build(folder: &Path, public: &[u8], capture: &disk::Plan, ip: Ipv4Addr) -> Result<()> {
+pub struct Stock {
+    pub version: String,
+    radio: image::Files,
+}
+
+pub fn prepare(folder: &Path, capture: &disk::Plan) -> Result<Stock> {
     let stock = folder.join("stock");
     let release = folder.join("release");
     ensure!(folder.is_absolute() && folder.symlink_metadata()?.is_dir());
-    ensure!(stock.symlink_metadata()?.is_dir() && ip.is_private());
-    ensure!(disk::digest(public) == disk::PUBLIC && capture.custom == public);
+    ensure!(stock.symlink_metadata()?.is_dir());
     // Keep the original and the recovery copies independent. Never overwrite
     // an existing run, even if the previous attempt stopped midway.
     fs::create_dir(&release)?;
@@ -45,14 +50,35 @@ pub fn build(folder: &Path, public: &[u8], capture: &disk::Plan, ip: Ipv4Addr) -
         dest.sync_all()?;
     }
     let root = disk::stock_root(&release, capture)?;
-    let radio = image::radio(&root).map_err(|_| {
-        Notice("The radio files do not match the supported SONOFF firmware. Check the board and stock version.")
+    let fs = backhand::FilesystemReader::from_reader(io::Cursor::new(root))?;
+    let version = image::stock_version(&fs);
+    let info = format!(
+        "SONOFF Bridge-MT\nStock firmware {version}\nDisk SHA-256 {}\n",
+        capture.stock
+    );
+    for dir in [&stock, &release] {
+        bundle::create(&dir.join("stock-version.txt"), info.as_bytes())?;
+    }
+    let radio = image::radio(&fs).map_err(|_| {
+        Notice("Unrecognized SONOFF radio drivers or firmware. Keep the backups. Installation stopped before writing.")
     })?;
-    drop(root);
+    Ok(Stock { version, radio })
+}
+
+pub fn build(
+    folder: &Path,
+    public: &[u8],
+    capture: &disk::Plan,
+    ip: Ipv4Addr,
+    original: Stock,
+) -> Result<()> {
+    ensure!(ip.is_private() && disk::digest(public) == disk::PUBLIC && capture.custom == public);
+    let stock = folder.join("stock");
+    let release = folder.join("release");
     let access = release.join("access");
     access::provision(&stock, &access, ip, &capture.stock)?;
     save_image(&release.join("transport"), public)?;
-    let private = image::personalize(public, radio, &access, &capture.identity)?;
+    let private = image::personalize(public, original.radio, &access, &capture.identity)?;
     let dir = release.join("release");
     save_image(&dir, &private)?;
     bundle::create(

@@ -1,6 +1,6 @@
 # Bridge-MT V1.1 maintenance
 
-These tools target SONOFF V1.1.0, SDK 197. Keep both original disk reads and the latest private release archive. The [verified recovery procedure](README.md#write-or-restore-p6) still requires the factory p7 filesystem, the authenticated p5 kernel, UART and Ethernet. **Leave p7 intact.**
+Use these tools on a [compatible Bridge-MT](../docs/usb-flash.md#firmware-readiness-check). Keep both original disk reads and the latest private release archive. The [verified recovery procedure](README.md#write-or-restore-p6) still requires the factory p7 filesystem, the authenticated p5 kernel, UART and Ethernet. **Leave p7 intact.**
 
 ## Downloaded OTA cache on p8
 
@@ -11,7 +11,7 @@ The [cleanup tool](p8_cleanup.py) recognizes two layouts inspected offline in st
 | Download | Outer archive | Sole tar member `SStarOta_core.bin.gz` | p6 image |
 | --- | ---: | ---: | ---: |
 | [V1.2.0](../docs/software.md#v120-package-observed-on-v11) | 98,022,215 | 98,007,687 | 83,623,936 |
-| Version unconfirmed | 100,906,980 | 100,892,092 | 86,511,616 |
+| V1.3.0 (p6 profile) | 100,906,980 | 100,892,092 | 86,511,616 |
 
 Both contain exactly three image records. The tool checks their names, targets, sizes and masks, compares the 655,360-byte p3 image with stock and checks the SquashFS headers and padding of p6 and the 14,331,904-byte p7 image. These checks identify the cache layout. They do not authenticate firmware. The file must also be a regular, root-owned file with a single link, and its SHA-256 must match the download in the same bridge’s original stock archive. An older snapshot with a different package fails this check even if both layouts are known.
 
@@ -52,13 +52,15 @@ The test excludes physical boot authentication, Ethernet transfer, private data 
 
 **Version 1.0.0 is the first build with a pinned update key.** Its [read-only policy](updates.cjs) contains the Ed25519 public key and installed tag. Only newer stable releases qualify. A pre-1.0 installation needs a [manual upgrade](../docs/usb-flash.md#updating-p6-with-a-personalized-ethernet-build) using reviewed sources and its own private archive. Use the update checker after booting from persistent storage and synchronizing the clock.
 
+GitHub [limits anonymous API requests](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api) by public IP address. Other devices on the same connection can use up the quota. Version 1.0.0 reports this as a clock or connection error. If the bridge time and network are correct, wait for the quota to reset before checking again. The updated dashboard shows the retry time in your browser’s local time zone. The bridge pauses checks across all sessions until then. Select **Check GitHub Releases** again when the button becomes available.
+
 Maintainers should keep the matching private key offline and retain an encrypted recovery copy. Advance the policy tag and installer version together. Follow the [source distribution requirements](../licensing/README.md#preparing-a-release), then run the [packager](../ci/prepare_release.py) from a clean, reviewed checkout. For a protected key store, pass `-` and supply the PEM on standard input.
 
 ```sh
-python -B ci/prepare_release.py v1.0.0 /offline/soliobridge.pem
+python -B ci/prepare_release.py v1.0.1 /offline/soliobridge.pem
 ```
 
-Review the five output files under `dev/work/linux/release/v1.0.0/` and attach them together to the matching GitHub tag. The [signer](../ci/sign-update.cjs) signs the board-specific manifest including the source archive’s size and SHA-256. The installer and third-party source bundle have separate entries in `SHA256SUMS`. Never sign or publish a personalized image.
+Review the five output files under `dev/work/linux/release/v1.0.1/` and attach them together to the matching GitHub tag. The [signer](../ci/sign-update.cjs) signs the board-specific manifest including the source archive’s size and SHA-256. The installer and third-party source bundle have separate entries in `SHA256SUMS`. Never sign or publish a personalized image.
 
 On the trusted PC, use the tool from the **currently installed release** to revalidate the saved manifest and download the exact signed archive to a new file.
 

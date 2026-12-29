@@ -55,7 +55,8 @@ def main():
     root_hash = hashlib.sha256(root.read_bytes()).hexdigest()
     require(f"{root_hash}  root.squashfs" in (root.parent / "SHA256SUMS").read_text().splitlines(),
             "Root checksum mismatch")
-    for src, name in [("board-init", "linuxrc"), ("manager.cjs", "opt/manager.cjs")]:
+    for src, name in [("board-init", "linuxrc"), ("manager.cjs", "opt/manager.cjs"),
+                      ("gateway-settings.cjs", "opt/gateway-settings.cjs")]:
         content = subprocess.check_output(["unsquashfs", "-cat", root, name])
         require(content == (HERE / src).read_bytes(), f"Rebuild root for {name}")
     report = {

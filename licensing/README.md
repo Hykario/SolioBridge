@@ -34,10 +34,10 @@ python -B licensing/sources.py --dist dev/work/linux/distribution
 3. Keep the three outputs together. From the same reviewed, clean checkout on the offline signing host, run the [release packager](../ci/prepare_release.py) with the release tag and the path to the signing key outside the checkout.
 
 ```sh
-python -B ci/prepare_release.py v1.0.0 PRIVATE_KEY.pem
+python -B ci/prepare_release.py v1.0.1 PRIVATE_KEY.pem
 ```
 
-4. Attach the five files in `dev/work/linux/release/v1.0.0/` to a GitHub draft for that tag. Use `SolioBridge-Installer.exe`, `SolioBridge-Third-Party-Sources.tar`, `SolioBridge-BridgeMT-V1.1.tar.gz`, `SolioBridge-BridgeMT-V1.1.json` and the final `SHA256SUMS`. Link the installation guide, license and corresponding source. Verify all four digests, the downloadable tagged sources and the archive contents before publishing.
+4. Attach the five files in `dev/work/linux/release/v1.0.1/` to a GitHub draft for that tag. Use `SolioBridge-Installer.exe`, `SolioBridge-Third-Party-Sources.tar`, `SolioBridge-BridgeMT-V1.1.tar.gz`, `SolioBridge-BridgeMT-V1.1.json` and the final `SHA256SUMS`. Link the installation guide, license and corresponding source. Verify all four digests, the downloadable tagged sources and the archive contents before publishing.
 5. Retain matching sources for every distributed binary, including the public base image and any mirrors. Provide source at no extra charge alongside online downloads. On physical media, include the matching sources on that media. See [GPLv2 section 3](texts/GPL-2.txt), [GPLv3 sections 5–6](../LICENSE), [MPL 2.0 section 3](texts/MPL-2.0.txt) and the component notices. An inventory or a list of external links alone does not supply the archive.
 
 For a source-only rehearsal, omit `--dist`. This writes the archive under the ignored `dev/work/licensing/` directory. Add `--offline` to reuse verified cached files. The bundler uses explicit file lists and checksums. It refuses missing or altered inputs. Run `python -B licensing/sources.py --check` for the offline repository checks without downloading sources. To update the Alpine notices after reviewing new source pins, run `python -B licensing/alpine/notices.py` against the fetched inputs. Recheck the new output before publication.

@@ -18,7 +18,7 @@ Check the skip count on each platform. Shell tests need a POSIX shell and GNU ut
 | --- | --- |
 | Network | Simulated static boot, address conflicts, DHCP recovery, stalled Wi-Fi control replies, WPA2/WPA3 profiles, mDNS name collisions, NTP status and daylight-saving transitions |
 | Bluetooth and panel | Synthetic plain and encrypted BTHome advertisements, wrong keys and duplicate counters, MQTT mapping, speaker volume, mute and visual setup and reset cues |
-| System | Encrypted paired-network files, rejection of altered or mismatched backups, interrupted restore, diagnostic redaction, password changes and session revocation |
+| System | Import of the installer’s encrypted JSON through the dashboard backup service, rejection of altered or mismatched networks, interrupted restore, diagnostic redaction, password changes and session revocation |
 | Updates | Mocked GitHub releases, signature and compatibility checks, package integrity and overwrite protection |
 
 ## Browser and protocol tests
@@ -46,7 +46,9 @@ For an optional local rebuild, set `SOLIO_TEST_RUN` to a trusted installer folde
 cargo test --locked --release --manifest-path installer/Cargo.toml offline_personalized_build -- --ignored
 ```
 
-This test uses the installer’s built-in firmware builder, temporary copies and a test address. Keep the input private. To reproduce the public Wi-Fi tools and voice prompts, see [desktop installer assets](../docs/components.md#desktop-installer-assets).
+Set `SOLIO_TEST_VERSION` to the expected label, such as `V1.2.0`, to check detection. This test uses the installer’s built-in firmware builder, temporary copies and a test address. It compares both copies of `stock-version.txt` and verifies the published recovery archive. Keep the input private. To reproduce the public Wi-Fi tools and voice prompts, see [desktop installer assets](../docs/components.md#desktop-installer-assets).
+
+To rehearse Windows recovery from an older backup, set `SOLIO_TEST_RUN` to that backup and `SOLIO_TEST_UPDATE` to a larger private release from the same bridge. Run `cargo test --locked --release --manifest-path installer/Cargo.toml offline_larger_update_restore -- --ignored`. This builds the updated disk in memory, checks rejection of a wrong identity and a change past the update, then compares the simulated rollback with the older backup’s full disk checksum. Neither folder is modified.
 
 ## Virtual devices
 
@@ -59,6 +61,6 @@ This test uses the installer’s built-in firmware builder, temporary copies and
 Use the intended bridge and its own verified private archive. Reserve destructive tests for a spare unit. **Leave factory p7 intact.** Follow the [installation and verification procedure](../docs/usb-flash.md#test-install-and-verify) and keep the [hardware test record](../docs/usb-flash.md#firmware-readiness-check) separate from virtual results.
 
 - Use the [opt-in network checks](../linux/network.md#opt-in-physical-checks) on a paired test bridge. They verify pinned access to both web apps, factory addresses, negotiated Wi-Fi security and device continuity. The operator controls the interruption. Testing SAE on a mixed router leaves WPA3-only reconnection unverified.
-- For a [Zigbee backup and restore](../docs/roadmap.md) check, confirm the original button produces a fresh `single` MQTT event after restoring on the same coordinator with pairing closed. A saved database alone cannot establish that the radio still communicates.
+- For a [Zigbee backup and restore](../linux/README.md#backup-and-restore) check, confirm the original button produces a fresh `single` MQTT event after restoring on the same coordinator with pairing closed. A saved database alone cannot establish that the radio still communicates.
 - Compare [BTHome sensor values and units](../linux/sensors.md) with MQTT after reboot. Use a physical controller to verify Matter commissioning, switch control and reports. Test speaker limits, mute and visual cues on the actual panel.
 - See the [maintenance guide](../linux/recovery.md) before any p8 cleanup or personalized upgrade. Signed-release tests use temporary keys. They cannot authorize a production update.

@@ -1,14 +1,8 @@
 # SolioBridge 1.0.0
 
-SolioBridge runs Zigbee2MQTT 2.14.4, Mosquitto and a local HTTPS dashboard on the SONOFF Bridge Max Turbo. This release targets **Bridge-MT V1.1 with stock firmware 1.1.0 and SDK 197**. Check the [board photos](README.md#shield-side) before opening the enclosure.
+SolioBridge runs Zigbee2MQTT 2.14.4, Mosquitto and a local HTTPS dashboard on the SONOFF Bridge Max Turbo. The installer checks [Bridge-MT compatibility](usb-flash.md#firmware-readiness-check). Stock V1.1.0 was tested on board V1.1. V1.2.0 and V1.3.0 were tested offline.
 
-## Install, upgrade or restore
-
-- **From SONOFF**, use the [Windows x64 installer](../firmware/README.md#desktop-installer). Compare its SHA-256 with the installer entry in `SHA256SUMS`. Use a 3.3 V USB-to-UART adapter and wired Ethernet. Leave the adapter supply disconnected. Keep power connected through write and verification.
-- **From a development build**, save a [dashboard backup](../linux/README.md#backup-and-restore) and follow the [personalized upgrade procedure](usb-flash.md#updating-p6-with-a-personalized-ethernet-build) with your current archive. Keep the latest attempted archive even if the upgrade stops. The Windows installer is for stock installation and recovery.
-- **To return to SONOFF**, use [Restore SONOFF](../firmware/README.md#restore-sonoff) with the matching private archive. This restores the original disk data, including p8. The MG24 radio has separate storage. A disk image alone cannot recover a lost Zigbee network.
-
-Keep the complete private backup in a second secure location. If Windows redirects Documents to cloud storage, that service may sync the backup. Never attach backups, credentials or personalized firmware to public issues.
+**[Install on Windows](install.md)** · [Upgrade an existing installation](usb-flash.md#updating-p6-with-a-personalized-ethernet-build) · [Restore SONOFF](restore.md#restore-sonoff)
 
 ## What’s included
 
@@ -19,7 +13,7 @@ Keep the complete private backup in a second secure location. If Windows redirec
 
 ## Downloads
 
-Use all files from the same [GitHub release](https://github.com/Hykario/SolioBridge/releases). The signed package contains the public source and build inputs. Never flash the archive directly.
+For Windows, download only the installer and `SHA256SUMS` from [release 1.0.0](https://github.com/Hykario/SolioBridge/releases/tag/v1.0.0). The signed package contains source code and build inputs. Never flash the archive directly.
 
 | File | Purpose |
 | --- | --- |

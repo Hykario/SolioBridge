@@ -10,7 +10,7 @@ The [tested installation](usb-flash.md#physical-tests-on-stock-v110-sdk-build-19
 | Chip temperature | The [SSD2355 product brief, page 2](https://www.sigmastarsemi.com/uploadfile/file/20250811/20250811020912_12136.pdf#page=2) lists an internal sensor. On V1.1 with the signed kernel, the unprivileged gateway account read `Temperature 36` and `Temperature 37` from `/sys/class/sstar/msys/TEMP_R` during a RAM trial. Values are whole °C for the chip. The standard `thermal_zone0/temp` file was absent. |
 | Memory | The RAM chip is marked `QN3B256M16H-16A`. The [MES50H manual, section 2.2.3](https://www.meyesemi.com/upload/202506161424537.pdf#page=10) identifies the matching base part with suffix `:P` as 4 Gbit DDR3. Boot reported 512 MB DDR3 and U-Boot exposed 507 MiB. |
 | Storage | Crystal Flash [FLSD04GHFLT](https://www.jlc-smt.com/lcsc/detail/C56204103.html), 4 Gbit SD NAND, LGA-8. The [logical disk](usb-flash.md#live-storage-inspection) holds 480 MiB. SD/SPI support does not establish a safe in-circuit reader connection. |
-| Zigbee | MG24 coordinator on `/dev/ttyS8`. The [nearby RX and TX pads](README.md#component-side) are electrically unconfirmed. |
+| Zigbee | MG24 coordinator on `/dev/ttyS8`. The [nearby RX and TX pads](hardware.md#component-side) are electrically unconfirmed. |
 
 ## Checking a live boot
 
@@ -20,7 +20,7 @@ RAM trials and installed builds expose the same health service. The current Ethe
 
 ## Serial compatibility
 
-Give only one process access to the coordinator. Use the Ember adapter at 115200 baud with `serial.rtscts: false`. The stock service's initial options show XON and XOFF disabled, then the Ember ASH driver enables software flow control. This behavior appears in the V1.1.0 diagnostic logs `node/bridge/bridge.log` and `node/bridge/log.log`. The [TX1 boot console](README.md#ch340-listening-test) is a separate UART.
+Give only one process access to the coordinator. Use the Ember adapter at 115200 baud with `serial.rtscts: false`. The stock service's initial options show XON and XOFF disabled, then the Ember ASH driver enables software flow control. This behavior appears in the V1.1.0 diagnostic logs `node/bridge/bridge.log` and `node/bridge/log.log`. The [TX1 boot console](hardware.md#ch340-listening-test) is a separate UART.
 
 In the personalized RAM trial, with the gateway stopped, zigbee-herdsman 11.3.0 opened ttyS8 as the gateway user and negotiated EZSP 14. It read EmberZNet 8.0.2 build 397, matching stock zigbee-herdsman 10.0.7.
 
@@ -66,7 +66,7 @@ Offline inspection of the Bridge-MT V1.1 stock V1.1.0 p6 filesystem showed that 
 
 On Bridge-MT V1.1 with stock V1.1.0, SDK 197, the local web console sends separate WebSocket actions for `sys.checkFirmware` and `sys.upgradeFirmware`. The stock backend checks the regional device service using the installed firmware version and device authentication. The service supplies a download URL and SHA-256 digest for an eligible release. Checking can start a background download. An upgrade request can queue installation while the download is still running.
 
-For offline inspection, look in a verified p8 snapshot for `/.bridge/ota/downloaded/SStarOta.bin.gz`. The stock updater moves it to `/SStarOta.bin.gz` on p8 when staging installation. Keep the package private. Compare its SHA-256 with the recorded version digest, list the outer tar members and inspect the core offline. Never run a package script or the vendor installer on a live SolioBridge system. Two [different cache layouts](../linux/recovery.md#downloaded-ota-cache-on-p8) were observed on the same board. The version of the larger one is unconfirmed.
+For offline inspection, look in a verified p8 snapshot for `/.bridge/ota/downloaded/SStarOta.bin.gz`. The stock updater moves it to `/SStarOta.bin.gz` on p8 when staging installation. Keep the package private. Compare its SHA-256 with the recorded version digest, list the outer tar members and inspect the core offline. Never run a package script or the vendor installer on a live SolioBridge system. Two [different cache layouts](../linux/recovery.md#downloaded-ota-cache-on-p8) were observed on the same board. The larger package contains a p6 filesystem with `export CUBE_VERSION=1.3.0` in `/etc/profile`. Its 19 radio files match V1.2.0. The cached package identifies a download only. Read the profile on the captured p6 to identify the installed release.
 
 ### V1.2.0 package observed on V1.1
 

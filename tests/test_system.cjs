@@ -56,6 +56,43 @@ function fixture(t) {
   return {dir, current, options, snapshots};
 }
 
+test("Installer recovery JSON imports through the dashboard using the same private release", t => {
+  const {capture} = require("../linux/recovery-export.cjs");
+  const {defaults, validate} = require("../linux/gateway-settings.cjs")({board:true, wired:true, fixture:false});
+  const {dir, options} = fixture(t);
+  const pem = key(), box = protectedBackup(pem);
+  const space = path.join(dir, "bridgemax"), app = path.join(space, "app");
+  assert.equal(capture(dir, pem, options.yaml), null);
+  fs.mkdirSync(app, {recursive:true});
+  fs.writeFileSync(path.join(space,"volume"), "bridge-mt-v1\n");
+  const setup = JSON.parse(box.open(capture(dir, pem, options.yaml)));
+  assert.deepEqual(setup.settings, defaults);
+  assert.equal(setup.zigbee, null);
+  const settings = {...defaults,mode:"standalone",password:"secret fixture"};
+  fs.writeFileSync(path.join(app,"gateway.json"), JSON.stringify(settings));
+  fs.renameSync(path.join(dir,"z2m"),path.join(app,"z2m"));
+  fs.renameSync(path.join(dir,"coordinator.ieee"),path.join(app,"coordinator.ieee"));
+  const download = JSON.stringify(capture(dir, pem, options.yaml));
+  assert.doesNotMatch(download,/secret fixture|battery|network_key/);
+  const payload = JSON.parse(box.open(JSON.parse(download)));
+  const {reseal} = require("../linux/prepare-import.cjs");
+  const original = {id:"same device", box};
+  const fresh = {id:original.id, box:protectedBackup(key())};
+  assert.throws(() => fresh.box.open(JSON.parse(download)));
+  assert.throws(() => reseal(original, {...fresh,id:"other device"}, JSON.parse(download)));
+  assert.throws(() => reseal(fresh, original, JSON.parse(download)));
+  const converted = reseal(original, fresh, JSON.parse(download));
+  assert.deepEqual(JSON.parse(fresh.box.open(converted)), payload);
+  const dashboard = store({...options,dir:app,validate});
+  assert.deepEqual(payload, dashboard.capture(settings));
+  assert.deepEqual(dashboard.restore(payload, defaults, true), settings);
+  assert.deepEqual(dashboard.capture(settings), payload);
+  fs.writeFileSync(path.join(app,"coordinator.ieee"), "wrong");
+  assert.throws(() => capture(dir, pem, options.yaml));
+  fs.writeFileSync(path.join(app,"gateway.json"), "{}");
+  assert.throws(() => capture(dir, pem, options.yaml));
+});
+
 test("Encrypted paired network restores four files, even with a damaged live database", t => {
   const {snapshots, current, dir} = fixture(t);
   const payload = snapshots.capture(cfg);

@@ -92,6 +92,7 @@ fn embedded() -> Result<Files> {
         "opt/build-id.cjs" => "build-id.cjs",
         "opt/snapshot.cjs" => "snapshot.cjs",
         "opt/lan-status.cjs" => "lan-status.cjs",
+        "opt/gateway-settings.cjs" => "gateway-settings.cjs",
         "opt/manager.cjs" => "manager.cjs",
         "opt/index.html" => "index.html",
         "opt/soliobridge.png" => "../docs/assets/icon.png",
@@ -125,22 +126,77 @@ fn read_file(fs: &FilesystemReader<'_>, name: &str) -> Result<(NodeHeader, Vec<u
     Ok((node.header, bytes))
 }
 
-fn read_radio(root: &[u8], manifest: &BTreeMap<String, String>) -> Result<Files> {
-    let fs = FilesystemReader::from_reader(Cursor::new(root))?;
+/// Only a single literal stock export may become a folder label. Never source the profile.
+fn version(profile: &[u8]) -> Option<String> {
+    let mut exports = std::str::from_utf8(profile)
+        .ok()?
+        .lines()
+        .map(str::trim)
+        .filter_map(|s| s.strip_prefix("export CUBE_VERSION="));
+    let value = exports.next()?;
+    if exports.next().is_some() {
+        return None;
+    }
+    let value = value
+        .strip_prefix('"')
+        .and_then(|v| v.strip_suffix('"'))
+        .or_else(|| value.strip_prefix('\'').and_then(|v| v.strip_suffix('\'')))
+        .unwrap_or(value);
+    let value = value.strip_prefix(['v', 'V']).unwrap_or(value);
+    regex::Regex::new(r"^[0-9]{1,8}(\.[0-9]{1,8}){1,3}$")
+        .unwrap()
+        .is_match(value)
+        .then(|| format!("V{value}"))
+}
+
+pub(super) fn stock_version(fs: &FilesystemReader<'_>) -> String {
+    read_file(fs, "etc/profile")
+        .ok()
+        .and_then(|(_, data)| version(&data))
+        .unwrap_or_else(|| "unknown".into())
+}
+
+type Pins = BTreeMap<String, String>;
+
+fn read_radio(fs: &FilesystemReader<'_>, manifest: &Pins) -> Result<Files> {
     let mut files = Files::new();
     for (name, hash) in manifest {
-        let (_, bytes) = read_file(&fs, name)?;
+        let (_, bytes) = read_file(fs, name)?;
         ensure!(disk::digest(&bytes) == *hash, "Unexpected radio file");
         files.insert(name.clone(), (0o644, bytes));
     }
     Ok(files)
 }
 
-pub(super) fn radio(root: &[u8]) -> Result<Files> {
+pub(super) fn radio(fs: &FilesystemReader<'_>) -> Result<Files> {
     let mut pins: serde_json::Value = serde_json::from_str(RADIO)?;
-    let manifest: BTreeMap<String, String> = serde_json::from_value(pins["stock"].take())?;
-    ensure!(manifest.len() == 18);
-    read_radio(root, &manifest)
+    let common: Pins = serde_json::from_value(pins["common"].take())?;
+    let variants: Vec<Pins> = serde_json::from_value(pins["variants"].take())?;
+    select_radio(fs, &common, variants)
+}
+
+fn select_radio(fs: &FilesystemReader<'_>, common: &Pins, variants: Vec<Pins>) -> Result<Files> {
+    // Check a complete set. Never mix individual hashes across driver packages
+    // or silently leave out a new patch required by a later stock release.
+    let directory = Path::new("/lib/firmware/aic8800D80");
+    let count = fs
+        .files()
+        .filter(|n| n.fullpath.parent() == Some(directory))
+        .count();
+    for mut set in variants {
+        set.extend(common.clone());
+        if set
+            .keys()
+            .filter(|p| p.starts_with("lib/firmware/aic8800D80/"))
+            .count()
+            == count
+        {
+            if let Ok(files) = read_radio(fs, &set) {
+                return Ok(files);
+            }
+        }
+    }
+    anyhow::bail!("Unrecognized stock radio files")
 }
 
 fn verify_base(fs: &FilesystemReader<'_>) -> Result<()> {
@@ -149,6 +205,15 @@ fn verify_base(fs: &FilesystemReader<'_>) -> Result<()> {
     ensure!(fs.files().any(|node| node.fullpath == Path::new("/dev/console")
         && node.header.permissions == 0o600
         && matches!(node.inner, InnerNode::CharacterDevice(dev) if dev.device_number == 0x501)));
+    Ok(())
+}
+
+pub(crate) fn check_installed(image: &[u8], identity: &str) -> Result<()> {
+    let fs = FilesystemReader::from_reader(Cursor::new(image))?;
+    verify_base(&fs)?;
+    ensure!(read_file(&fs, "etc/bridge-web/p8.sha256")?.1 == format!("{identity}\n").as_bytes());
+    ensure!(regex::bytes::Regex::new(r"^bridge-mt-[0-9a-f]{12}\n$")?
+        .is_match(&read_file(&fs, BUILD)?.1));
     Ok(())
 }
 
@@ -230,6 +295,55 @@ mod tests {
     use std::fs;
 
     #[test]
+    fn only_a_single_literal_stock_export_is_a_backup_label() {
+        for v in ["1.1.0", "1.2.0", "9.87.654"] {
+            let profile = format!("export OTHER=1.2.3\nexport CUBE_VERSION={v}\n");
+            assert_eq!(version(profile.as_bytes()), Some(format!("V{v}")));
+        }
+        assert_eq!(
+            version(b"export CUBE_VERSION='v1.2.0'\r\n").as_deref(),
+            Some("V1.2.0")
+        );
+        for bad in [
+            "",
+            "export CUBE_VERSION=../../other",
+            "export CUBE_VERSION=$(id)",
+            "export CUBE_VERSION=1.2.0\nexport CUBE_VERSION=1.1.0",
+        ] {
+            assert!(version(bad.as_bytes()).is_none());
+        }
+    }
+
+    #[test]
+    fn radio_variants_require_a_complete_matching_set() -> Result<()> {
+        let header = NodeHeader::new(0o644, 0, 0, 0);
+        let mut writer = FilesystemWriter::default();
+        let dir = "lib/firmware/aic8800D80";
+        writer.push_dir_all(dir, header)?;
+        let name = |file: &str| format!("{dir}/{file}");
+        writer.push_file(&b"common"[..], name("common"), header)?;
+        writer.push_file(&b"new"[..], name("patch"), header)?;
+        writer.push_file(&b"extra"[..], name("ext1"), header)?;
+        let mut out = Cursor::new(Vec::new());
+        writer.write(&mut out)?;
+        let fs = FilesystemReader::from_reader(Cursor::new(out.into_inner()))?;
+        let common = Pins::from([(name("common"), disk::digest(b"common"))]);
+        let old = Pins::from([(name("patch"), disk::digest(b"old"))]);
+        let new = Pins::from([
+            (name("patch"), disk::digest(b"new")),
+            (name("ext1"), disk::digest(b"extra")),
+        ]);
+        let mut mixed = new.clone();
+        mixed.insert(name("patch"), disk::digest(b"old"));
+        assert!(select_radio(&fs, &common, vec![old.clone(), mixed]).is_err());
+        let mut incomplete = new.clone();
+        incomplete.remove(&name("ext1"));
+        assert!(select_radio(&fs, &common, vec![incomplete]).is_err());
+        assert_eq!(select_radio(&fs, &common, vec![old, new])?.len(), 3);
+        Ok(())
+    }
+
+    #[test]
     fn radio_is_limited_to_regular_files_with_the_pinned_digest() -> Result<()> {
         let mut writer = FilesystemWriter::default();
         let header = NodeHeader::new(0o644, 0, 0, 0);
@@ -239,9 +353,10 @@ mod tests {
         let mut out = Cursor::new(Vec::new());
         writer.write(&mut out)?;
         let root = out.into_inner();
+        let fs = FilesystemReader::from_reader(Cursor::new(&root))?;
         let extract = |name: &str, data: &[u8]| {
             read_radio(
-                &root,
+                &fs,
                 &BTreeMap::from([(name.to_owned(), disk::digest(data))]),
             )
         };
@@ -252,7 +367,7 @@ mod tests {
         assert!(extract("other", b"driver").is_err());
         assert!(extract("link", b"driver").is_err());
         assert!(extract("absent", b"driver").is_err());
-        assert!(radio(&root).is_err());
+        assert!(radio(&fs).is_err());
         Ok(())
     }
 

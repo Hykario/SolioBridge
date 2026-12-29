@@ -68,7 +68,7 @@ else
     touch etc/bridge-board etc/resolv.conf
 fi
 install -m 755 "$here/board-init" linuxrc
-install -m 644 "$here/manager.cjs" opt/manager.cjs
+install -m 644 "$here/"{manager,gateway-settings}.cjs opt/
 install -m 644 "$here/../docs/assets/icon.png" opt/soliobridge.png
 if [[ -z $private && ( $profile = hardware || $profile = stock-root ) ]]; then
     python3 "$here/hardware_root.py" "$PWD"
@@ -96,7 +96,7 @@ if [[ $profile = stock-root ]]; then
             opt/{network,sensors,bthome,updates,diagnostics,build-id,snapshot}.cjs \
             opt/{network-ui,sensors,updates,language}.js "${matter[@]}" \
             "$here/panel-voice.py" usr/lib/bridge/voice/*.wav \
-            usr/lib/bridge/dhcp opt/{manager.cjs,lan-status.cjs,index.html,soliobridge.png,ethernet.cjs,login.html} \
+            usr/lib/bridge/dhcp opt/{manager.cjs,gateway-settings.cjs,lan-status.cjs,index.html,soliobridge.png,ethernet.cjs,login.html} \
             etc/bridge-web/{cert.pem,eth0,wlan0,p8.sha256} | sha256sum)
     else
         build=$(cat etc/bridge-hardware "$here/board-root.sh" opt/soliobridge.png | sha256sum)

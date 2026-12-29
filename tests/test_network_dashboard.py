@@ -315,6 +315,7 @@ def verify():
                "diagnostics": {"format": "soliobridge-diagnostics-1"}}
     expired = False
     update = dict(state="checked", releases=[])
+    update_requests = []
 
     def intercept(route):
         url = urlsplit(route.request.url)
@@ -338,7 +339,8 @@ def verify():
             return route.fulfill(path=ROOT.parent / "docs/assets/icon.png", content_type="image/png")
         if path == "/updates":
             assert route.request.method == "POST" and route.request.post_data_json == {"action": "check"}
-            return route.fulfill(json=update)
+            update_requests.append(path)
+            return route.fulfill(status=429 if "retryAfter" in update else 200, json=update)
         if path in ["/diagnostics", "/backup"]:
             assert route.request.method == "POST"
             return route.fulfill(json=exports[path[1:]])
@@ -532,11 +534,24 @@ def verify():
         update.update(state="rejected")
         page.click("#checkUpdates")
         expect(status).to_contain_text("failed signature")
+        update = dict(retryAfter=2)
+        page.click("#checkUpdates")
+        expect(status).to_contain_text("GitHub request limit reached. Try again at ")
+        expect(status).to_contain_text("(local time)")
+        expect(page.locator("#checkUpdates")).to_be_disabled()
+        expect(status).to_have_text("You can check for updates again.")
+        expect(page.locator("#checkUpdates")).to_be_enabled()
+        assert len(update_requests) == 3, "The dashboard must not retry automatically"
         visit(page, "general")
         page.select_option("#language", "de")
         expect(page.locator("html")).to_have_attribute("lang", "de")
         visit(page, "updates")
         expect(page.locator("#checkUpdates")).to_have_text("GitHub-Releases prüfen")
+        page.click("#checkUpdates")
+        expect(status).to_contain_text("GitHub-Anfragelimit erreicht.")
+        expect(status).to_contain_text("Uhr (Ortszeit)")
+        expect(page.locator("#checkUpdates")).to_be_disabled()
+        expect(status).to_have_text("Du kannst wieder nach Updates suchen.")
         visit(page, "diagnostics")
         expect(page.locator("#diagnostics")).to_have_text("Diagnose herunterladen")
         expect(page.locator("#temp")).to_be_visible()
@@ -554,7 +569,7 @@ def verify():
         expect(page.locator("#resetHelp")).to_contain_text("15 Sekunden")
         layout(page, BOARD_TABS + LAB_TABS, (320, 390, 1280))
         visit(page, "updates")
-        update.update(state="checked", releases=[dict(tag="v1.2.3", signature="synthetic")])
+        update = dict(state="checked", releases=[dict(tag="v1.2.3", signature="synthetic")])
         page.click("#checkUpdates")
         prepare = page.get_by_role("button", name="Aktualisierung vorbereiten v1.2.3")
         page.once("dialog", lambda dialog: dialog.dismiss())

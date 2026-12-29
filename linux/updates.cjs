@@ -11,7 +11,7 @@ const target = { format: 1, board: "Bridge-MT V1.1", sdk: 197, kernel: "6.1.111-
 // Set these together in a reviewed build. No trust on first use and no key
 // supplied by GitHub, the dashboard, the update file or writable storage.
 const policy = Object.freeze({
-  version: "v1.0.0",
+  version: "v1.0.1",
   publicKey: `-----BEGIN PUBLIC KEY-----
 MCowBQYDK2VwAyEAWkbeVGhcCGW8setm68pUFXQUh1Lmk5nqKdiv2H8Tl+g=
 -----END PUBLIC KEY-----
@@ -61,6 +61,24 @@ function verify(envelope, trust) {
   return envelope;
 }
 
+class GitHubLimit extends Error {
+  constructor(seconds) {
+    super("GitHub request limit reached");
+    this.seconds = seconds;
+  }
+}
+
+function retryDelay({ status, headers }) {
+  const exhausted = headers.get("x-ratelimit-remaining") === "0";
+  const retry = Number(headers.get("retry-after"));
+  if (status !== 429 && !(status === 403 && (exhausted || retry > 0))) return 0;
+  // Use GitHub's clock for the reset interval, even if the bridge just booted.
+  const now = Date.parse(headers.get("date")) || Date.now();
+  const reset = exhausted ? Number(headers.get("x-ratelimit-reset")) - now / 1000 : 0;
+  const valid = n => Number.isSafeInteger(n) && n > 0 && n <= 86400 ? n : 0;
+  return Math.max(valid(retry), valid(Math.ceil(reset))) || 60;
+}
+
 async function request(url, limit, signal, binary = false) {
   const headers = {
     "User-Agent": "SolioBridge",
@@ -77,6 +95,8 @@ async function request(url, limit, signal, binary = false) {
   }
   if (response.status !== 200 || Number(response.headers.get("content-length")) > limit) {
     await response.body?.cancel();
+    const delay = retryDelay(response);
+    if (delay) throw new GitHubLimit(delay);
     throw Error("Release unavailable");
   }
   const parts = [];
@@ -109,10 +129,21 @@ async function check(trust = policy, get = request) {
   return { state: rejected ? "rejected" : "checked", releases };
 }
 
+// All dashboard sessions share the bridge's unauthenticated GitHub quota.
+let retryAt = 0;
 async function handle(data, send) {
   if (data?.action !== "check") return send(400, "Invalid update request.");
+  const remaining = Math.ceil((retryAt - performance.now()) / 1000);
+  if (remaining > 0) return send(429, { retryAfter: remaining });
+  retryAt = 0;
   try { return send(200, await check()); }
-  catch { return send(503, "Release check unavailable."); }
+  catch (error) {
+    if (error instanceof GitHubLimit) {
+      retryAt = performance.now() + error.seconds * 1000;
+      return send(429, { retryAfter: error.seconds });
+    }
+    return send(503, "Release check unavailable.");
+  }
 }
 
 async function download(envelope, output, trust = policy, get = request) {

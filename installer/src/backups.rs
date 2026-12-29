@@ -116,9 +116,18 @@ fn copy_verified(source: &Path, dest: &Path) -> Result<()> {
     Ok(())
 }
 
-pub fn publish(staging: &Path, root: &Path, start: OffsetDateTime) -> Result<PathBuf> {
+pub fn publish(
+    staging: &Path,
+    root: &Path,
+    start: OffsetDateTime,
+    version: &str,
+) -> Result<PathBuf> {
+    ensure!(
+        version == "unknown"
+            || regex::Regex::new(r"^V[0-9]{1,8}(\.[0-9]{1,8}){1,3}$")?.is_match(version)
+    );
     let name = format!(
-        "backups_{:04}-{:02}-{:02}_{:02}-{:02}-{:02}",
+        "backups_{:04}-{:02}-{:02}_{:02}-{:02}-{:02}_SONOFF-{version}",
         start.year(),
         start.month() as u8,
         start.day(),
@@ -192,12 +201,19 @@ mod tests {
         let root = root_in(temp.path())?;
         let staged = temp.path().join("stage");
         example(&staged)?;
-        let first = publish(&staged, &root, OffsetDateTime::UNIX_EPOCH)?;
-        assert_eq!(first, root.join("backups_1970-01-01_00-00-00"));
+        assert!(publish(&staged, &root, OffsetDateTime::UNIX_EPOCH, "../test").is_err());
+        let first = publish(&staged, &root, OffsetDateTime::UNIX_EPOCH, "V1.2.0")?;
+        assert_eq!(
+            first,
+            root.join("backups_1970-01-01_00-00-00_SONOFF-V1.2.0")
+        );
         example(&staged)?;
         fs::write(staged.join("release/first.img"), b"new")?;
-        let second = publish(&staged, &root, OffsetDateTime::UNIX_EPOCH)?;
-        assert_eq!(second, root.join("backups_1970-01-01_00-00-00_2"));
+        let second = publish(&staged, &root, OffsetDateTime::UNIX_EPOCH, "V1.2.0")?;
+        assert_eq!(
+            second,
+            root.join("backups_1970-01-01_00-00-00_SONOFF-V1.2.0_2")
+        );
         assert_eq!(fs::read(first.join("release/first.img"))?, b"fixture");
         assert_eq!(fs::read(second.join("release/first.img"))?, b"new");
         assert_eq!(single_run(&root), None);

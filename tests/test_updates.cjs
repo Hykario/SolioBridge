@@ -57,6 +57,35 @@ test("an arbitrary client cannot select a URL, key, or install operation", async
     assert.equal(await handle({ action }, (code) => code), 400);
 });
 
+test("GitHub limits pause checks across sessions until the server's reset time", async (t) => {
+  let now = 0, calls = 0;
+  t.mock.method(performance, "now", () => now);
+  const date = "Tue, 29 Dec 2026 02:35:22 GMT";
+  const replies = [
+    new Response("private response", { status: 403 }),
+    new Response(null, { status: 403, headers: {
+      date, "x-ratelimit-remaining": "0", "x-ratelimit-reset": String(Date.parse(date) / 1000 + 1577),
+    } }),
+    new Response(null, { status: 429, headers: { "retry-after": "15" } }),
+    new Response(null, { status: 429, headers: { "retry-after": "invalid" } }),
+    new Response("[]"),
+  ];
+  t.mock.method(global, "fetch", async () => replies[calls++]);
+  const request = () => handle({ action: "check" }, (code, body) => [code, body]);
+  assert.deepEqual(await request(), [503, "Release check unavailable."]);
+  assert.deepEqual(await request(), [429, { retryAfter: 1577 }]);
+  now += 1576999;
+  assert.deepEqual(await request(), [429, { retryAfter: 1 }]);
+  assert.equal(calls, 2);
+  now += 1;
+  assert.deepEqual(await request(), [429, { retryAfter: 15 }]);
+  now += 15000;
+  assert.deepEqual(await request(), [429, { retryAfter: 60 }]);
+  now += 60000;
+  assert.deepEqual(await request(), [200, { state: "checked", releases: [] }]);
+  assert.equal(calls, 5);
+});
+
 test("the public asset request rejects unsafe redirects and bounds streamed metadata", async (t) => {
   const original = global.fetch;
   t.after(() => { global.fetch = original; });
