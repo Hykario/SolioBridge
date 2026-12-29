@@ -53,6 +53,8 @@ The 50,663,424-byte personalized Linux build retained the optional Matter runtim
 
 The physical upgrade replaced 12,369 blocks of 4,096 bytes at the start of p6. All three live p8 snapshots matched. The full 503,316,480-byte readback matched the planned disk including unchanged p7 and p8. After the authenticated kernel boot, the dashboard and Zigbee2MQTT presented the original certificate, storage was persistent and Zigbee2MQTT and Mosquitto were running.
 
+On Ethernet, the installed dashboard reported 36 °C under **Diagnostics → Resources**. **Check GitHub Releases** completed with no newer compatible stable releases. Zigbee2MQTT listed one paired switch. Restoring the encrypted pre-upgrade backup on the same board restarted the gateway. A fresh frontend load showed the same switch with joining closed. A subsequent 50,667,520-byte build with the missing-sample display and temperature export passed the ARM64 virtual LAN check.
+
 In a **file-only simulation** with the same two releases and a copy of the captured p8, the p6 write stopped after 25,329,664 bytes. A normal retry was rejected. Recovery from the latest archive restored the five p8 extents and the original p6 prefix. All 503,316,480 bytes matched both stock reads. This test did not interrupt power on the board.
 
 **Physical stock restore**

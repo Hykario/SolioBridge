@@ -87,7 +87,9 @@ def reviewed_tree(tag, index):
 def archive_update(folder, tree, tag, files):
     # A tree and a fixed timestamp omit private commit metadata and make retries reproducible.
     archive = folder / ARCHIVE
-    git("archive", "--format=tar.gz", "--mtime=2000-01-01T00:00:00Z", "--prefix=SolioBridge/",
+    # Do not let a Windows checkout convert scripts to CRLF in the Linux source archive.
+    git("-c", "core.autocrlf=false", "-c", "core.eol=lf", "archive",
+        "--format=tar.gz", "--mtime=2000-01-01T00:00:00Z", "--prefix=SolioBridge/",
         "--output=" + str(archive), tree, "--", *PUBLIC)
     if not 0 < archive.stat().st_size <= 128 * 1024**2:
         raise ReleaseError("The update archive exceeds the bridge download limit.")

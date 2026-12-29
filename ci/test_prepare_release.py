@@ -59,7 +59,10 @@ class PrepareRelease(unittest.TestCase):
         (root / "firmware/SHA256SUMS").write_bytes(
             (checksum(root / "firmware/root.squashfs") + "  root.squashfs\n").encode())
         (root / ".gitignore").write_bytes(b"*.pem\n")
+        (root / ".gitattributes").write_bytes(b"* text=auto\n")
+        (root / "linux/updates.js").write_bytes(b"// Linux source\n")
         pack.git("add", ".")
+        pack.git("config", "core.autocrlf", "true")
         (root / "linux/untracked.log").write_bytes(b"private")
         (dist / pack.EXE).write_bytes(b"MZ linux/updates.cjs licensing/base/FRONTEND-NOTICES.txt")
         (dist / pack.SUMS).write_bytes(b"".join(
@@ -73,6 +76,7 @@ class PrepareRelease(unittest.TestCase):
         self.assertEqual(sums, b"".join(f"{checksum(dest / n)}  {n}\n".encode() for n in names))
         with tarfile.open(dest / pack.ARCHIVE) as update:
             self.assertIn("SolioBridge/linux/updates.cjs", update.getnames())
+            self.assertEqual(update.extractfile("SolioBridge/linux/updates.js").read(), b"// Linux source\n")
             self.assertIn("SolioBridge/tests/README.md", update.getnames())
             self.assertIn("SolioBridge/.gitignore", update.getnames())
             private = (".log", "AGENTS.md", "/ci/release.py", ".gitlab-ci.yml")
