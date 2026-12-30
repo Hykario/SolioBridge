@@ -28,6 +28,8 @@ Under **General → Local name and clock**, choose a time zone or enter another 
 
 ## Verification
 
+On Bridge-MT V1.1 over Ethernet, saving `time.cloudflare.com` corrected the clock from 1970 and the dashboard reported **Synchronized**. Automatic synchronization after a cold boot with the default settings still needs a hardware check.
+
 Run the following offline from the repository root with Node.js, Python Playwright, Chromium and OpenSSL. The proxy test uses loopback and the [lab dependency cache](README.md#zigbee2mqtt-gateway).
 
 ```sh

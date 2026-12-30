@@ -1,4 +1,4 @@
-//! SBU v1. Authenticate a bounded header, then verify every section before
+//! SBU v2. Authenticate a bounded header, then verify every section before
 //! parsing the firmware. No archive paths are extracted to the host.
 use super::image;
 use crate::disk;
@@ -17,7 +17,7 @@ use std::{
 };
 
 const KEY: &[u8] = include_bytes!("../../../linux/update-key.pub");
-const LIMITS: [usize; 4] = [1, 64, 16, 32];
+const LIMITS: [usize; 6] = [1, 64, 16, 32, 80, 48];
 
 pub struct Firmware {
     pub public: Vec<u8>,
@@ -48,16 +48,21 @@ fn header(reader: &mut impl BufRead, key: &[u8]) -> Result<(Value, Vec<u8>)> {
     let meta: Value = serde_json::from_slice(&line)?;
     let pattern = regex::Regex::new(r"^v(?:0|[1-9]\d{0,7})(?:\.(?:0|[1-9]\d{0,7})){2}$")?;
     ensure!(
-        meta.as_object().is_some_and(|o| o.len() == 7)
-            && meta["format"] == "soliobridge-sbu-1"
+        meta.as_object().is_some_and(|o| o.len() == 9)
+            && meta["format"] == "soliobridge-sbu-2"
             && meta["board"] == "Bridge-MT V1.1"
             && meta["sdk"] == 197
             && meta["kernel"] == "6.1.111-rt42"
-            && meta["appApi"] == 1
+            && meta["appApi"] == 2
+            && ["z2m", "herdsman"].iter().all(|field| {
+                meta[*field]
+                    .as_str()
+                    .is_some_and(|s| pattern.is_match(&format!("v{s}")))
+            })
             && meta["tag"]
                 .as_str()
                 .is_some_and(|tag| pattern.is_match(tag) && tag != "v0.0.0")
-            && meta["sections"].as_array().is_some_and(|a| a.len() == 4)
+            && meta["sections"].as_array().is_some_and(|a| a.len() == 6)
             && meta["sections"][1][1] == disk::PUBLIC
     );
     Ok((meta, signature))
@@ -79,6 +84,8 @@ fn decode(mut reader: impl BufRead, key: &[u8]) -> Result<(Firmware, String, Vec
     let public = section(1)?;
     let archive = section(2)?;
     let system = section(3)?;
+    section(4)?;
+    section(5)?;
     ensure!(reader.fill_buf()?.is_empty());
     let mut inputs = BTreeMap::new();
     for (name, src) in serde_json::from_slice::<BTreeMap<String, String>>(&app)? {
@@ -204,7 +211,7 @@ mod tests {
     }
 
     #[test]
-    fn signed_package_verifies_all_four_sections() -> Result<()> {
+    fn signed_package_verifies_all_six_sections() -> Result<()> {
         use openssl::sign::Signer;
         let key = PKey::generate_ed25519()?;
         let pin = key.public_key_to_pem()?;
@@ -223,13 +230,15 @@ mod tests {
             STANDARD.encode(include_bytes!("../../../linux/radio-pack.json")),
         );
         let system = serde_json::to_vec(&system)?;
-        let parts: [&[u8]; 4] = [
+        let parts: [&[u8]; 6] = [
             br#"{"index.html":"test"}"#,
             include_bytes!("../../../firmware/root.squashfs"),
             include_bytes!("../../assets/public.tar.gz"),
             &system,
+            b"runtime",
+            b"modules",
         ];
-        let meta=serde_json::json!({"format":"soliobridge-sbu-1","board":"Bridge-MT V1.1","sdk":197,"kernel":"6.1.111-rt42","appApi":1,"tag":"v1.4.0","sections":parts.map(|b|(b.len(),disk::digest(b)))}).to_string();
+        let meta=serde_json::json!({"format":"soliobridge-sbu-2","board":"Bridge-MT V1.1","sdk":197,"kernel":"6.1.111-rt42","appApi":2,"z2m":"2.14.4","herdsman":"11.3.0","tag":"v1.4.0","sections":parts.map(|b|(b.len(),disk::digest(b)))}).to_string();
         let sig = Signer::new_without_digest(&key)?.sign_oneshot_to_vec(meta.as_bytes())?;
         let mut bytes = format!("{meta}\n{}\n", STANDARD.encode(sig)).into_bytes();
         let start = bytes.len();

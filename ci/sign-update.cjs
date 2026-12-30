@@ -45,10 +45,24 @@ function packageBytes(tag, key, trust = policy, root = path.resolve(__dirname, "
     Buffer.from(JSON.stringify(files)), checked(path.join(root, "firmware/root.squashfs")),
     checked(path.join(root, "installer/assets/public.tar.gz")), Buffer.from(JSON.stringify(system)),
   ];
-  const header = { ...app.platform, tag, sections: sections.map(bytes => [bytes.length, app.digest(bytes)]) };
+  // Both installers and the RAM boot archives use the same reviewed source bytes.
+  const inputs = { ...system };
+  delete inputs["radio-pack.json"];
+  for (const [name, text] of Object.entries(files)) inputs[name] = Buffer.from(text).toString("base64");
+  const windows = process.platform === "win32";
+  const script = read(path.join(__dirname, "runtime.py")).toString();
+  const result = require("node:child_process").spawnSync(windows ? "wsl.exe" : "python3",
+    [...(windows ? ["--exec", "python3"] : []), "-B", "-c", script],
+    { input: JSON.stringify(inputs), cwd: root, maxBuffer: 128 << 20, windowsHide: true });
+  if (result.status !== 0) throw Error("Runtime packaging failed: " + (result.stderr || result.error));
+  const newline = result.stdout.indexOf(10);
+  const [z2m, herdsman, length] = JSON.parse(result.stdout.subarray(0, newline));
+  sections.push(result.stdout.subarray(newline + 1, newline + 1 + length),
+    result.stdout.subarray(newline + 1 + length));
+  const header = { ...app.platform, tag, z2m, herdsman, sections: sections.map(bytes => [bytes.length, app.digest(bytes)]) };
   const manifest = JSON.stringify(header);
   const signature = crypto.sign(null, Buffer.from(manifest), key).toString("base64");
-  app.verify({ ...header, signature, files }, "v0.0.0", trust);
+  app.verify({ ...header, signature }, trust);
   return Buffer.concat([Buffer.from(manifest + "\n" + signature + "\n"), ...sections]);
 }
 

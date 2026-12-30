@@ -24,7 +24,7 @@ MANIFEST = "SolioBridge-BridgeMT-V1.1.json"
 # Both checkouts contain these public inputs. Never export the full GitLab tree.
 PUBLIC = (".gitignore", ".gitattributes", "README.md", "CHANGELOG.md", "LICENSE", "firmware", "linux", "docs",
           "installer", "licensing", "tests", "ci/.gitattributes", "ci/build-windows.sh",
-          "ci/prepare_release.py", "ci/sign-update.cjs", "ci/test_prepare_release.py",
+          "ci/prepare_release.py", "ci/runtime.py", "ci/sign-update.cjs", "ci/test_prepare_release.py",
           "ci/test_sign_update.cjs", "ci/test-package.cjs")
 
 

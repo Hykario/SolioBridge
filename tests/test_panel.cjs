@@ -204,7 +204,7 @@ test("Only a short tap speaks. Mute or pending approval interrupts a reading", a
     p.advance(200);
     p.press(120);
     assert.deepEqual(calls, [["address", 50]]);
-    if (interrupt === "mute") await p.action("muted", true);
+    if (interrupt === "mute") await p.handle({action:"volume", volume:0}, code => code);
     else mode = "pending";
     p.advance(400);
     await settle();
@@ -364,21 +364,26 @@ test("A reset confirmation cannot also approve a pending browser", async () => {
 test("Stored volume limits apply to prompts and feedback. Muting preserves visual cues", async () => {
   const values = [], playSound = async (name, _, volume) => { values.push([name, volume]); };
   const p = fixture({}, {playSound});
-  for (const volume of [25, 50, 75, 100]) {
+  for (let volume = 1; volume <= 100; volume++) {
     assert.equal(await p.handle({action:"volume",volume}, code=>code),200);
     p.advance(1600);
     assert.equal(await p.action("beep"),200);
     assert.deepEqual(values.at(-1),["play",volume]);
   }
-  assert.equal(await p.handle({action:"volume",volume:101},code=>code),400);
-  assert.equal(await p.action("muted",true),200);
+  for (const volume of [-1, 0.1, 101, "70", null, true, undefined])
+    assert.equal(await p.handle({action:"volume",volume},code=>code),400);
+  assert.equal(await p.action("muted",true),400);
+  assert.equal(await p.handle({action:"volume",volume:0},code=>code),200);
+  p.advance(1600);
+  assert.equal(await p.action("beep"),409);
+  assert.deepEqual(p.saved.at(-1), {light:true, feedback:true, volume:0});
   const reboot = fixture({enrollment:()=>"pending"}, {settings:p.saved.at(-1),playSound});
-  assert.equal(reboot.status().muted,true);
+  assert.equal(reboot.status().volume,0);
   assert.equal(reboot.status().color,"blue");
   reboot.advance(600);
   reboot.key(0);
   reboot.advance(10500);
   assert.equal(reboot.status().reset,"release");
   await settle();
-  assert.equal(values.length,4);
+  assert.equal(values.length,100);
 });

@@ -1,5 +1,5 @@
-// Full system releases require a trusted host. Local application updates
-// share the pinned key, with a separate signed format and no p6 writer.
+// Dashboard releases use signed SBU headers. The host can independently
+// authenticate the corresponding source archive with the same pinned key.
 "use strict";
 const crypto = require("node:crypto");
 const fs = require("node:fs");
@@ -76,7 +76,7 @@ function retryDelay({ status, headers }) {
   return Math.max(valid(retry), valid(Math.ceil(reset))) || 60;
 }
 
-async function request(url, limit, signal, binary = false) {
+async function request(url, limit, signal, binary = false, stream = false) {
   const headers = {
     "User-Agent": "SolioBridge",
     Accept: binary ? "application/octet-stream" : "application/vnd.github+json",
@@ -96,6 +96,7 @@ async function request(url, limit, signal, binary = false) {
     if (delay) throw new GitHubLimit(delay);
     throw Error("Release unavailable");
   }
+  if (stream) return response.body;
   const parts = [];
   let length = 0;
   for await (const part of response.body) {
@@ -105,35 +106,100 @@ async function request(url, limit, signal, binary = false) {
   return Buffer.concat(parts);
 }
 
+const offers = new Map();
 async function check(trust = policy, get = request) {
   if (!trust.publicKey || !stable(trust.version) ||
       crypto.createPublicKey(trust.publicKey).asymmetricKeyType !== "ed25519")
     throw Error("Invalid release policy");
   const signal = AbortSignal.timeout(18000);
-  const rows = candidates(JSON.parse(await get(api + "?per_page=30", 1024 * 1024, signal)));
+  const rows = JSON.parse(await get(api + "?per_page=30", 1024 * 1024, signal));
+  const filename = row => "SolioBridge-" + row.tag_name + ".sbu";
+  const choices = rows.filter(row => row?.draft === false && row.prerelease === false &&
+    stable(row.tag_name) && compare(row.tag_name, trust.version) > 0 &&
+    Array.isArray(row.assets) && asset(row, filename(row))?.size <= 242 * 1048576)
+    .sort((a, b) => compare(b.tag_name, a.tag_name)).slice(0, 5);
   const releases = [];
+  offers.clear();
   let rejected = false;
-  for (const row of rows.filter((r) => compare(r.tag_name, trust.version) > 0).slice(0, 5)) {
-    const file = asset(row, manifest);
-    const bytes = await get(api + "/assets/" + file.id, file.size, signal, true);
+  for (const row of choices) {
+    const file = asset(row, filename(row));
+    const url = api + "/assets/" + file.id;
+    const stream = await get(url, file.size, signal, true, true);
+    let prefix = Buffer.alloc(0);
+    for await (const part of stream) {
+      prefix = Buffer.concat([prefix, part.subarray(0, 2048 - prefix.length)]);
+      if (prefix.length === 2048) break;
+    }
     try {
-      const signed = verify(JSON.parse(bytes), trust);
-      if (bytes.length !== file.size || signed.tag !== row.tag_name ||
-          signed.size !== asset(row, archive).size) throw Error("Release mismatch");
-      releases.push(signed);
+      const end = prefix.indexOf(10);
+      if (end < 1 || prefix[end + 89] !== 10) throw Error();
+      const pkg = require("./app-update.cjs").verify({
+        ...JSON.parse(prefix.subarray(0, end)), signature: prefix.toString("ascii", end + 1, end + 89),
+      }, trust);
+      if (pkg.tag !== row.tag_name || end + 90 + pkg.sections.reduce((n, p) => n + p[0], 0) !== file.size)
+        throw Error();
+      offers.set(pkg.signature, { url, size: file.size, pkg });
+      releases.push(pkg);
     } catch { rejected = true; }
   }
   return { state: rejected ? "rejected" : "checked", releases };
 }
 
+// Stream directly to the same bounded writer as local uploads. A client can
+// select a recently verified offer, never a URL, asset ID or arbitrary path.
+let progress;
+function startDownload(signature, scope, transfer, get = request) {
+  const offer = offers.get(signature);
+  if (!offer || progress?.running) throw Error("Unknown or busy release");
+  const { url, size, pkg } = offer;
+  const { id } = transfer.begin(pkg, scope);
+  const index = require("./app-update.cjs").section(scope);
+  const length = pkg.sections[index][0];
+  const start = size - pkg.sections.slice(index).reduce((n, pair) => n + pair[0], 0);
+  progress = { id, running: true, offset: 0, length };
+  (async () => {
+    const stream = await get(url, size, AbortSignal.timeout(300000), true, true);
+    let position = 0;
+    for await (const part of stream) {
+      const skip = Math.max(0, start - position);
+      position += part.length;
+      if (position > size) throw Error("Release too large");
+      if (skip < part.length && progress.offset < length) {
+        const take = Math.min(part.length - skip, length - progress.offset);
+        progress.offset = transfer.chunk(id, progress.offset, part.subarray(skip, skip + take)).offset;
+      }
+    }
+    if (position !== size) throw Error("Incomplete download");
+  })().catch(() => {
+    transfer.close();
+    progress.failed = true;
+  }).finally(() => { progress.running = false; });
+  return { id };
+}
+function downloadStatus(id) {
+  if (!progress || id !== progress.id) throw Error("Unknown download");
+  return { ...progress };
+}
+
 // All dashboard sessions share the bridge's unauthenticated GitHub quota.
 let retryAt = 0;
-async function handle(data, send) {
+async function handle(data, send, software) {
   if (data?.action !== "check") return send(400, "Invalid update request.");
   const remaining = Math.ceil((retryAt - performance.now()) / 1000);
   if (remaining > 0) return send(429, { retryAfter: remaining });
   retryAt = 0;
-  try { return send(200, await check()); }
+  try {
+    const result = await check();
+    if (software) {
+      result.releases = result.releases.filter(pkg => {
+        try {
+          require("./app-update.cjs").inspect(pkg, data.scope, software);
+          return true;
+        } catch { return false; }
+      });
+    }
+    return send(200, result);
+  }
   catch (error) {
     if (error instanceof GitHubLimit) {
       retryAt = performance.now() + error.seconds * 1000;
@@ -173,4 +239,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { handle, check, verify, download, target, policy, stable, compare };
+module.exports = { startDownload, downloadStatus, downloading: () => !!progress?.running, handle, check, verify, download, target, policy, stable, compare };

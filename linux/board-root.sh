@@ -47,7 +47,7 @@ if [[ -n $private ]]; then
     python3 -B "$here/panel-voice.py"
     python3 -B "$here/radio-pack.py" "$private/first.img"
     install -m 644 "$here/"{bridge-bluetooth,radio,ssh,ipv4,owner,enrollment}.cjs opt/
-    install -m 644 "$here/update-key.pub" "$here/"{network,sensors,bthome,updates,app-update,diagnostics,build-id,snapshot}.cjs opt/
+    install -m 644 "$here/update-key.pub" "$here/"{network,sensors,bthome,updates,app-update,boot-update,diagnostics,build-id,snapshot,recovery-export}.cjs opt/
     install -m 644 "$here/"{network-ui,sensors,updates,language,ssh}.js opt/
     matter=()
     if [[ -n ${SOLIO_MATTER_BUNDLE:-} ]]; then
@@ -93,7 +93,7 @@ if [[ $profile = stock-root ]]; then
         build=$(cat etc/bridge-hardware "$here/board-root.sh" linuxrc usr/sbin/bridge-{hardware,storage} \
             opt/bridge-{panel,speaker}.sh opt/ssh-session.sh opt/{panel,bridge-zigbee}.cjs \
             opt/{bridge-bluetooth,radio,ssh,ipv4,owner,enrollment}.cjs "$here/"radio-pack.{json,py} \
-            opt/update-key.pub opt/{network,sensors,bthome,updates,app-update,diagnostics,build-id,snapshot}.cjs \
+            opt/update-key.pub opt/{network,sensors,bthome,updates,app-update,boot-update,diagnostics,build-id,snapshot,recovery-export}.cjs \
             opt/{network-ui,sensors,updates,language,ssh}.js "${matter[@]}" \
             "$here/panel-voice.py" usr/lib/bridge/voice/*.wav \
             usr/lib/bridge/dhcp opt/{manager.cjs,gateway-settings.cjs,lan-status.cjs,index.html,soliobridge.png,ethernet.cjs,login.html} \

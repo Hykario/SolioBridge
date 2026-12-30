@@ -10,7 +10,7 @@ The tested [build](SHA256SUMS) is `bridge-mt-c405809beee0` (42,291,200 bytes). I
 
 ## How the desktop installer works
 
-Windows and Linux use the same signed `.sbu` package. It contains the base image, [Wi-Fi tools and voice prompts](../docs/components.md#desktop-installer-assets). The installer authenticates the package and verifies each section before opening the serial port. **Licenses** opens the bundled [third-party notices](../licensing/README.md).
+Windows and Linux use the same signed SBU v2 package as the [dashboard updater](../linux/recovery.md#dashboard-updates). It contains the base image, [Wi-Fi tools and voice prompts](../docs/components.md#desktop-installer-assets). The installer authenticates the package and verifies each section before opening the serial port. **Licenses** opens the bundled [third-party notices](../licensing/README.md).
 
 1. The installer checks the bootloader, reads the disk twice and verifies both copies, the [partition map](../docs/usb-flash.md#live-storage-inspection) and kernel checksums.
 2. It builds a private image with this bridge’s factory addresses, stock radio drivers and a unique HTTPS identity. It saves the complete recovery folder in Documents before testing. The folder name and `stock-version.txt` record the original SONOFF version from `CUBE_VERSION` in the captured p6 `/etc/profile`. A cached update on p8 has no effect on this label.

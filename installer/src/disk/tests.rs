@@ -1,4 +1,4 @@
-//! Synthetic disk files and protocol replies only. No serial port or LAN access.
+//! Offline disk tests. Private backups are read only in explicitly selected tests.
 
 use super::*;
 use std::io::{Cursor, Write};
@@ -390,8 +390,46 @@ fn offline_larger_update_restore() -> Result<()> {
     live[new.custom.len()] ^= 1;
     ensure!(restored.cleanup.as_ref().unwrap().live_p6 == digest(live));
     let mut source = sized(&folder.join("first.img"), SIZE)?;
+    let data = START as usize..(START + LENGTH) as usize;
+    if let Some(path) = std::env::var_os("SOLIO_TEST_P8") {
+        let path = PathBuf::from(path);
+        let mut saved = sized(&path, LENGTH)?;
+        ensure!(image::identity(&mut saved, 0)? == old.identity);
+        let hash = file_digest(&mut saved, LENGTH)?;
+        ensure!(manifest(&path.with_file_name("SHA256SUMS"))?
+            .lines()
+            .eq([format!("{hash}  data.img")]));
+        saved.rewind()?;
+        saved.read_exact(&mut disk[data.clone()])?;
+        let protected = live_outside(&mut source, &mut saved, restored.original.len() as u64)?;
+        let outside = |bytes: &[u8]| {
+            let mut sha = Sha256::new();
+            sha.update(&bytes[..start]);
+            sha.update(&bytes[start + restored.original.len()..]);
+            hex::encode(sha.finalize())
+        };
+        ensure!(outside(&disk) == protected);
+        // Even a single changed byte on factory p7 must block this restore.
+        let p7 = 322_912 * 512;
+        disk[p7] ^= 1;
+        ensure!(outside(&disk) != protected);
+        disk[p7] ^= 1;
+    }
     source.seek(SeekFrom::Start(START))?;
-    source.read_exact(&mut disk[START as usize..(START + LENGTH) as usize])?;
+    let mut snapshot = Cursor::new(disk[data.clone()].to_vec());
+    changes(
+        &mut source,
+        &mut snapshot,
+        LENGTH,
+        EXTENT,
+        |index, before, payload| {
+            let offset = data.start + (index * EXTENT) as usize;
+            let target = &mut disk[offset..offset + payload.len()];
+            ensure!(digest(target) == before);
+            target.copy_from_slice(payload);
+            Ok(())
+        },
+    )?;
     let mut outside = Sha256::new();
     outside.update(&disk[..start]);
     outside.update(&disk[start + restored.original.len()..]);

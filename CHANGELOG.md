@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### Features
+
+- Install signed system updates from GitHub or a local `.sbu` file in **Updates** after a one-time base firmware upgrade.
+- Update Zigbee2MQTT separately from its own page using a compatible SolioBridge release.
+- Keep the previous software and data until the updated services pass their startup checks.
+
+### Changes
+
+- See one SolioBridge version for the system, dashboard and gateway in **Updates**.
+- Find light, speaker and IP announcement controls beside their status in **Lights & sound**.
+- Adjust speaker volume in 1% steps. Set it to 0% to mute all tones and voice prompts.
+- Use the installer backup folder for [SONOFF update cache cleanup](linux/recovery.md#downloaded-ota-cache-on-p8). The tool checks stock recovery before and after removal.
+
 ## [v1.1.0](https://github.com/Hykario/SolioBridge/releases/tag/v1.1.0)
 
 ### Features

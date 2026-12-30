@@ -2,7 +2,7 @@
 
 Use this guide for a **SONOFF Bridge Max Turbo (Bridge-MT)** running original SONOFF firmware. The installer checks the [boot process, storage and radio files](usb-flash.md#firmware-readiness-check). Board V1.1 with V1.1.0 was tested on hardware. V1.2.0 and V1.3.0 were tested offline. Check the board markings against the wiring guide before soldering.
 
-Already using SolioBridge? [Update offline](../linux/recovery.md#offline-application-updates), [check GitHub](../linux/recovery.md#signed-github-updates) or [restore SONOFF](restore.md#restore-sonoff).
+Already using SolioBridge? [Update the system or Zigbee2MQTT](../linux/recovery.md#dashboard-updates), [check GitHub](../linux/recovery.md#signed-github-updates) or [restore SONOFF](restore.md#restore-sonoff).
 
 ## Before you start
 

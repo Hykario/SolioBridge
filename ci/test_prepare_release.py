@@ -11,9 +11,10 @@ import unittest
 from unittest.mock import patch
 
 if __package__:
-    from . import prepare_release as pack
+    from . import prepare_release as pack, runtime
 else:
     import prepare_release as pack
+    import runtime
 
 
 def checksum(path):
@@ -25,6 +26,24 @@ def sign_fixture(tag, folder, key):
     data = dict(tag=tag, archive=archive.name, size=archive.stat().st_size, sha256=checksum(archive))
     (folder / pack.MANIFEST).write_text(json.dumps(data))
     (folder / f"SolioBridge-{tag}.sbu").write_bytes(b"fixture")
+
+
+class RuntimeRadio(unittest.TestCase):
+    def test_only_a_complete_pinned_kernel_and_firmware_set_is_accepted(self):
+        root = Path(self.enterContext(TemporaryDirectory()))
+        module = "lib/modules/6.1.111-rt42/driver.ko"
+        firmware = "lib/firmware/aic8800D80/firmware.bin"
+        for name in (module, firmware):
+            (root / name).parent.mkdir(parents=True)
+            (root / name).write_bytes(name.encode())
+        pins = {"common": {module: checksum(root / module)}, "variants": [{firmware: checksum(root / firmware)}]}
+        runtime.radio(root, pins)
+        (root / firmware).write_bytes(b"other")
+        with self.assertRaises(ValueError):
+            runtime.radio(root, pins)
+        (root / firmware).unlink()
+        with self.assertRaises(ValueError):
+            runtime.radio(root, pins)
 
 
 @unittest.skipUnless(shutil.which("git"), "requires Git")

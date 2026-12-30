@@ -23,6 +23,32 @@ from test_bridge_flash import CUSTOM, PREVIOUS, digest
 CACHE = LINUX.parent / "dev/work/linux"
 OUT = CACHE / "out/recovery"
 
+# Only the disposable virtio disk can be changed. Boot independently, replace
+# synthetic p7, then prove the ordinary restore refuses it until it is repaired.
+P7_TRIAL = r"""
+guard_p7() {
+    grep -q " $(cat /sys/class/block/vda/dev) / / ro,.* - squashfs " /proc/self/mountinfo
+    test "$(cat /sys/class/block/vdb7/start)" = 322912
+    test "$(cat /sys/class/block/vdb7/size)" = 49956
+    test -z "$(ls -A /sys/class/block/vdb7/holders)"
+    test "$(grep -c " $(cat /sys/class/block/vdb7/dev) " /proc/self/mountinfo)" = 0
+    test ! -e /dev/mmcblk0
+}
+guard_p7
+echo '@P7_HASH@  p7.saved' | sha256sum -cs -
+echo '@P7_HASH@  /dev/vdb7' | sha256sum -cs -
+dd if=p7.candidate of=/dev/vdb7 bs=4096 conv=notrunc,fsync
+blockdev --flushbufs /dev/vdb
+echo '@TEST_HASH@  /dev/vdb7' | sha256sum -cs -
+if sh live.sh check-restore; then exit 1; fi
+guard_p7
+dd if=p7.saved of=/dev/vdb7 bs=512 count=49956 conv=notrunc,fsync
+blockdev --flushbufs /dev/vdb7
+blockdev --flushbufs /dev/vdb
+echo '@P7_HASH@  /dev/vdb7' | sha256sum -cs -
+echo RECOVERY_P7_RESTORED
+"""
+
 # Adapt only the device identities in copies of the real guarded writers.
 # The development kernel has CONFIG_SWAP disabled, hence no /proc/swaps.
 GUEST = r"""
@@ -57,6 +83,7 @@ echo RECOVERY_UPGRADE_PASS
 # Simulate changed data plus a torn subsequent write inside the p6 prefix.
 dd if=changed of=/dev/vdb8 bs=512 seek=32768 count=1 conv=notrunc,fsync
 dd if=changed of=/dev/vdb6 bs=512 seek=2 count=1 conv=notrunc,fsync
+@P7_TRIAL@
 sh live.sh check-restore
 dd if=/dev/zero of=trial/run/original bs=1M count=16
 sh p8.sh check 1 @BEFORE@ @AFTER@
@@ -67,7 +94,7 @@ echo RECOVERY_STOCK_PASS
 """
 
 
-def fixture(folder, installed):
+def fixture(folder, candidate, installed):
     header = bytearray(2048)
     header[1080:1082] = b"\x53\xef"
     header[1128:1144] = bytes(range(16))
@@ -77,16 +104,16 @@ def fixture(folder, installed):
     previous.mkdir()
     disk = folder / "test.raw"
     first = folder / "first.img"
+    p7_start, p7_length = (n * bridge_clone.SECTOR for n in bridge_clone.LOGICAL[2])
     for path in [first, folder / "second.img", disk]:
         stock(path)
         with path.open("r+b") as image:
             image.seek(bridge_data.START)
             image.write(header)
-            if installed:
-                # This second fixture has the candidate as its immutable p7
-                # baseline. A physical archive must always retain factory p7.
-                image.seek(bridge_clone.LOGICAL[2][0] * bridge_clone.SECTOR)
-                image.write(installed)
+            image.seek(p7_start)
+            image.write(candidate if installed else b"Synthetic factory recovery")
+            image.seek(p7_start + p7_length - 1)
+            image.write(b"!")
             if path == disk:
                 image.seek(bridge_clone.OFFSET)
                 image.write(PREVIOUS)
@@ -111,6 +138,15 @@ def fixture(folder, installed):
     update = bridge_flash.plan(folder, previous)
     rollback = bridge_flash.plan(folder, current_data=live)
     guest = GUEST.replace("@ROOT@", "vdb7" if installed else "vda")
+    extra = {}
+    guest = guest.replace("@P7_TRIAL@", "" if installed else P7_TRIAL)
+    if not installed:
+        with first.open("rb") as source:
+            source.seek(p7_start)
+            original = source.read(p7_length)
+        extra = {"p7.saved": original, "p7.candidate": candidate}
+        guest = guest.replace("@P7_HASH@", digest(original))
+        guest = guest.replace("@TEST_HASH@", digest(candidate + original[len(candidate):]))
     guest = guest.replace("@BEFORE@", digest(changed + bytes(bridge_data.EXTENT - len(changed))))
     guest = guest.replace("@AFTER@", digest(bytes(bridge_data.EXTENT)))
     staging = folder / "staging.tar"
@@ -118,7 +154,7 @@ def fixture(folder, installed):
         for name, body in {
             "p6": update.script, "p8": bridge_data.WRITER.read_bytes(), "live": rollback.script,
             "bridge.sq": update.custom, "p6.saved": update.original,
-            "changed": changed, "test.sh": guest.encode(),
+            "changed": changed, "test.sh": guest.encode(), **extra,
         }.items():
             member = tarfile.TarInfo(name)
             member.size = len(body)
@@ -140,7 +176,7 @@ def main():
         CACHE / "qemu/qemu-system-aarch64.exe"
     )
     with tempfile.TemporaryDirectory(dir=OUT) as tmp:
-        disk, staging, expected = fixture(Path(tmp), candidate if args.installed else None)
+        disk, staging, expected = fixture(Path(tmp), candidate, args.installed)
         cmd = [
             qemu, "-machine", "virt,gic-version=3", "-cpu", "cortex-a35", "-smp", "4", "-m", "507M",
             "-nodefaults", "-display", "none", "-monitor", "none", "-nic", "none", "-serial", "stdio",
@@ -178,6 +214,8 @@ def main():
                     process.kill()
                     process.wait()
         output = log.read_bytes().replace(b"\r", b"").splitlines()
+        if output.count(b"RECOVERY_P7_RESTORED") != int(not args.installed):
+            raise RuntimeError(f"Unexpected synthetic p7 restore result. See {log}")
         if process.returncode or output.count(b"BRIDGE_DISK_VERIFIED") != 2 or not {
             b"RECOVERY_ROOT_READY", b"RECOVERY_UPGRADE_PASS", b"BRIDGE_P8_CHECKED",
             b"BRIDGE_P8_VERIFIED", b"RECOVERY_STOCK_PASS",

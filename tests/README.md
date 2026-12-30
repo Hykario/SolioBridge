@@ -23,7 +23,7 @@ Check the skip count on each platform. Shell tests need a POSIX shell and GNU ut
 | Network | Simulated static boot, address conflicts, DHCP recovery, stalled Wi-Fi control replies, WPA2/WPA3 profiles, mDNS name collisions, NTP status and daylight-saving transitions |
 | Bluetooth and panel | Synthetic plain and encrypted BTHome advertisements, wrong keys and duplicate counters, MQTT mapping, Heart audio format and peak limits, short-tap IP speech, network selection, speaker volume, mute and visual setup and reset cues |
 | System | Import of the installer’s encrypted JSON through the dashboard backup service, rejection of altered or mismatched networks, interrupted restore, diagnostic redaction, password changes and session revocation |
-| Updates | Mocked GitHub releases, offline application signing and verification, version checks, package readback, startup fallback and overwrite protection |
+| Updates | Mocked GitHub releases, signed system and Zigbee2MQTT selection, bounded transfers, readback, trial data copies, rollback and health checks |
 
 ## Browser and protocol tests
 
@@ -46,9 +46,11 @@ After building the [ARM64 gateway lab](../linux/README.md#zigbee2mqtt-gateway) w
 
 The offline suite checks the [license and source manifests](../licensing/README.md) against the public firmware and dependency locks. It tests stale inputs, reproducible source packaging and checksum failures using temporary files. For the full download and archive check, run `python -B licensing/sources.py`.
 
-Run the desktop executable with `--check` to verify encrypted transfer support, write access and free space. Use `--verify-package FILE.sbu` to authenticate the package and verify all four sections. To check a private recovery archive, use `--verify-archive FOLDER`. All checks work offline without WSL, leave the serial port closed and return exit code zero on success.
+Run the desktop executable with `--check` to verify encrypted transfer support, write access and free space. Use `--verify-package FILE.sbu` to authenticate the package and verify all six sections. To check a private recovery archive, use `--verify-archive FOLDER`. All checks work offline without WSL, leave the serial port closed and return exit code zero on success.
 
-For a cross-language test, set `SOLIO_TEST_PACKAGE` to an unused absolute directory in a private temporary location. Run `node ci/test-package.cjs`, then `cargo test --release --locked --manifest-path installer/Cargo.toml node_signed_package -- --ignored`. It checks a full public package with a disposable signing key. Production installers must reject that fixture.
+For a cross-language test, set `SOLIO_TEST_PACKAGE` to an unused absolute directory in a private temporary location. Run `node ci/test-package.cjs`, then `cargo test --release --locked --manifest-path installer/Cargo.toml node_signed_package -- --ignored`. It checks a full public package with a disposable signing key. Production installers must reject that fixture. Creating the package requires Python 3.12+ and squashfs-tools on Linux or in the default WSL distribution.
+
+With the same fixture, run `python -B tests/test_update_boot.py` using the [stock-root virtual kernel](../linux/README.md) at `dev/work/linux/out/stock-root-virt/Image` and QEMU for ARM64. The test uses an isolated virtio disk in place of zram and a temporary data tree. It checks readback, read-only mounts, dependency loading as nobody and database rollback. No physical devices or network are attached.
 
 For an optional local rebuild, set `SOLIO_TEST_RUN` to a trusted installer folder containing `stock/` and `SOLIO_TEST_SBU` to a signed firmware file. Run the following from the repository root.
 
@@ -58,13 +60,13 @@ cargo test --locked --release --manifest-path installer/Cargo.toml offline_perso
 
 Set `SOLIO_TEST_VERSION` to the expected label, such as `V1.2.0`, to check detection. This test uses the installer’s built-in firmware builder, temporary copies and a test address. It compares both copies of `stock-version.txt` and verifies the published recovery archive. Keep the input private. To reproduce the public Wi-Fi tools and voice prompts, see [desktop installer assets](../docs/components.md#desktop-installer-assets).
 
-To rehearse Windows recovery from an older backup, set `SOLIO_TEST_RUN` to that backup and `SOLIO_TEST_UPDATE` to a larger private release from the same bridge. Run `cargo test --locked --release --manifest-path installer/Cargo.toml offline_larger_update_restore -- --ignored`. This builds the updated disk in memory, checks rejection of a wrong identity and a change past the update, then compares the simulated rollback with the older backup’s full disk checksum. Neither folder is modified.
+To rehearse Windows recovery from an older backup, set `SOLIO_TEST_RUN` to that backup and `SOLIO_TEST_UPDATE` to a larger private release from the same bridge. To test [cache cleanup](../linux/recovery.md#downloaded-ota-cache-on-p8), also set `SOLIO_TEST_P8` to the post-cleanup `p8-*/data.img` with its adjacent `SHA256SUMS`. Run `cargo test --locked --release --manifest-path installer/Cargo.toml offline_larger_update_restore -- --ignored`. The test builds the updated disk in memory, checks rejection of a wrong identity and a change past the update, and applies the installer's p8 extent comparison. With a snapshot it also checks the volume identity, manifest and rejection of a one-byte p7 change. The restored disk must match the older backup’s full checksum. All input files stay untouched.
 
 ## Virtual devices
 
 - The [virtual lab](../linux/README.md#zigbee2mqtt-gateway) covers the gateway, MQTT, serial loopback and ARM64 boot. Use its disposable fixture for tests that change settings.
 - Run `python -B linux/matter/build.py` with Node.js 24, npm and registry access or a populated cache. This [optional build](../linux/sensors.md#build-and-verification) runs `test_matter.mjs` on a simulated IP network and checks commissioning, switch control, reports and saved controller state.
-- Follow the [standalone recovery guide](../linux/recovery.md#standalone-recovery-candidate) to build the candidate and run `python -B tests/test_recovery_boot.py` with and without `--installed`. The latter boots synthetic p7. These QEMU checks leave physical partitions untouched and do not demonstrate restoration of factory p7.
+- Follow the [standalone recovery guide](../linux/recovery.md#standalone-recovery-candidate) to build the candidate and run `python -B tests/test_recovery_boot.py` with and without `--installed`. The default QEMU run replaces and restores synthetic p7 from a separate boot disk. The installed run boots directly from synthetic p7 and leaves it untouched. Neither run accesses hardware.
 
 ## Physical checks
 

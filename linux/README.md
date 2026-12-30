@@ -103,7 +103,7 @@ Restore checks the coordinator identity recorded on p8. A running network must a
 
 **Diagnostics → Download diagnostics** gives software identifiers, service state and up to 120 categorized events. It excludes raw log lines, credentials, names and network addresses.
 
-Under **Updates**, use [Choose update package](recovery.md#offline-application-updates) for a signed local dashboard and gateway update or [Check GitHub Releases](recovery.md#signed-github-updates) for full system releases.
+Open **Updates** for the bridge system or **Zigbee2MQTT → Update Zigbee2MQTT** for the service alone. Both [update options](recovery.md#dashboard-updates) accept a GitHub release or a signed local `.sbu` file. Older installations need a one-time personalized p6 upgrade.
 
 #### Browser tests
 
@@ -143,11 +143,15 @@ Without confirmation the previous profile returns automatically. A DHCP server m
 
 ### Light, button and speaker
 
-Under **Lights & sound**, use **Test LED colors** to cycle red, green and blue, or **Play test tone** to check the speaker. Green normally means running, amber indicates startup or setup, and red calls for checking the gateway and broker. With **Read IP address on tap** enabled, tap once for less than a second to hear the current IPv4 address digit by digit. Ethernet takes priority over Wi-Fi, then setup Wi-Fi. If no address is ready, the bridge says so. A pending browser approval or factory reset confirmation takes priority over the address. Hold for **two seconds** and release **before five seconds** to toggle the status light. Select one of four volume levels or **Mute all sounds and prompts**. The highest level uses the previously tested mixer setting of 463. Preferences persist on p8. Muting silences setup and reset speech too. Follow the visual cues below.
+Under **Lights & sound**, use **Test LED colors** to cycle red, green and blue. Green normally means running, amber indicates startup or setup, and red calls for checking the gateway and broker. Hold the device button for **two seconds** and release **before five seconds** to toggle the status light.
+
+Drag **Speaker volume** from 0% to 100% in 1% steps. At **0%**, all tones and voice prompts are silent, including setup and reset instructions. Follow the visual cues below. Raise the slider above zero to restore sound and enable **Play test tone**. The maximum uses the previously tested mixer setting of 463. Preferences persist on p8.
+
+With **Read IP address** enabled, tap once for less than a second to hear the current IPv4 address digit by digit. Ethernet takes priority over Wi-Fi, then setup Wi-Fi. If no address is ready, the bridge says so. A pending browser approval or factory reset confirmation takes priority over the address.
 
 ### Physical factory reset
 
-**Back up first.** Save the [encrypted dashboard backup](#backup-and-restore) and a native Zigbee2MQTT backup. Reset removes offline application updates and erases the bridge password, SSH settings and host key, gateway and panel preferences, Wi-Fi credentials, Bluetooth keys, Matter state, network and clock settings, Zigbee2MQTT files and local MQTT data. It preserves the installed firmware, certificate, hardware addresses, original SONOFF files and the state of the Zigbee coordinator chip. Restoring SONOFF requires the [separate rollback procedure](#write-or-restore-p6).
+**Back up first.** Save the [encrypted dashboard backup](#backup-and-restore) and a native Zigbee2MQTT backup. Reset erases the bridge password, SSH settings and host key, gateway and panel preferences, Wi-Fi credentials, Bluetooth keys, Matter state, network and clock settings, Zigbee2MQTT files and local MQTT data. It preserves the installed firmware, certificate, hardware addresses, original SONOFF files and the state of the Zigbee coordinator chip. Restoring SONOFF requires the [separate rollback procedure](#write-or-restore-p6).
 
 On a persistent installation, use the physical button even if you have forgotten the password. The dashboard only displays instructions. If the saved administrator or gateway configuration is malformed, the manager keeps the button available and blocks login and enrollment. Restore a verified backup or use the procedure below.
 

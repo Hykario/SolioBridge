@@ -44,13 +44,12 @@ function keyEvents(pressed, { begin, bounce, lost } = {}) {
 }
 
 const file = "/data/app/panel.json";
-const volumes = [25, 50, 75, 100];
+const validVolume = value => Number.isInteger(value) && value >= 0 && value <= 100;
 function preferences(saved) {
   return {
     light: saved?.light !== false,
     feedback: saved?.feedback !== false,
-    muted: saved?.muted === true,
-    volume: volumes.includes(saved?.volume) ? saved.volume : 100,
+    volume: validVolume(saved?.volume) ? saved.volume : 100,
   };
 }
 const prompts = ["new", "pending", "claimed", "holding", "release", "cancelled", "resetting", "failed",
@@ -134,7 +133,7 @@ function controller({ gateway, log, write, factoryReset, enrollment, claim }, ha
     }
   }
   function sound(name) {
-    if (!speaker || settings.muted ||
+    if (!speaker || settings.volume === 0 ||
         (name === "play" && (active || now() - lastTone < 1500)) ||
         (name === "address" && (!voice || (active && active.name !== "new")))) return false;
     lastTone = now();
@@ -206,7 +205,7 @@ function controller({ gateway, log, write, factoryReset, enrollment, claim }, ha
       else if (age >= 10000 && reset === "holding") {
         transition("release");
         void sound("release");
-      } else if (age >= 5000 && reset === "idle" && (led || (speaker && !settings.muted))) {
+      } else if (age >= 5000 && reset === "idle" && (led || (speaker && settings.volume > 0))) {
         transition("holding");
         void sound("holding");
       }
@@ -303,13 +302,13 @@ function controller({ gateway, log, write, factoryReset, enrollment, claim }, ha
       }
       if (data?.action === "beep" && speaker)
         return await sound("play") ? send(200, "Test tone played.") : send(409, "Check the speaker or try again shortly.");
-      if (data?.action === "volume" && volumes.includes(data.volume)) {
+      if (data?.action === "volume" && validVolume(data.volume)) {
         save({ volume: data.volume });
+        if (settings.volume === 0) active?.abort();
         return send(200, "Panel preference saved.");
       }
-      if (["light", "feedback", "muted"].includes(data?.action) && typeof data.enabled === "boolean") {
+      if (["light", "feedback"].includes(data?.action) && typeof data.enabled === "boolean") {
         save({ [data.action]: data.enabled });
-        if (settings.muted) active?.abort();
         return send(200, "Panel preference saved.");
       }
       return send(400, "Unavailable panel action.");

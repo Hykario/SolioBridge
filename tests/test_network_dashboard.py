@@ -1,5 +1,6 @@
 """Chromium with every request intercepted. No real network or device."""
 
+import base64
 import hashlib
 import json
 from pathlib import Path
@@ -299,7 +300,7 @@ def verify():
         cpu=2, total=512, available=260, temp=34, logs=["08:30:01  Starting"], manager=32, z2m=126, restarts=0,
         address="192.0.2.10", version="2.14.4", broker="Online", network="dhcp",
         panel=dict(light=True, feedback=True, key=True, presses=2, led=True, speaker=True, voice=True,
-                   volume=100, muted=False, color="green", reset="idle"),
+                   volume=100, color="green", reset="idle"),
     )
     saved, errors, sensors = [], [], []
     sensor = dict(address="00:00:5E:00:53:55", encrypted=True)
@@ -319,11 +320,11 @@ def verify():
     expired = False
     update = dict(state="checked", releases=[])
     update_requests, package_requests = [], []
-    parts = [b'{"index.html":"test"}', b"base", b"archive", b"system"]
-    header = dict(format="soliobridge-sbu-1", tag="v1.2.3",
+    parts = [b'{"index.html":"test"}', b"base", b"archive", b"system", b"runtime", b"modules"]
+    header = dict(format="soliobridge-sbu-2", tag="v1.2.3", z2m="2.15.0",
                   sections=[[len(part), hashlib.sha256(part).hexdigest()] for part in parts])
     signature = "A" * 86 + "=="
-    package = dict(**header, signature=signature, files=json.loads(parts[0]))
+    package = dict(**header, signature=signature)
     binary = json.dumps(header).encode() + b"\n" + signature.encode() + b"\n" + b"".join(parts)
 
     def intercept(route):
@@ -348,15 +349,31 @@ def verify():
             return route.fulfill(path=ROOT.parent / "docs/assets/icon.png", content_type="image/png")
         if path == "/updates":
             data = route.request.post_data_json
-            if data.get("action") in ("inspect-package", "install-package"):
-                package_requests.append(data["action"])
-                if data["package"] != package:
-                    return route.fulfill(status=400, json="Invalid application package.")
-                if data["action"] == "inspect-package":
-                    return route.fulfill(json=dict(current=state["release"], tag=package["tag"]))
+            action = data.get("action")
+            if action != "check":
+                package_requests.append(action)
+                if action in ("inspect-package", "begin-package"):
+                    if data["package"] != package:
+                        return route.fulfill(status=400, json="Invalid update package.")
+                    if action == "begin-package":
+                        assert data["scope"] == "z2m"
+                        return route.fulfill(json=dict(id="transfer"))
+                    versions = ((state["release"], package["tag"]) if data["scope"] == "system"
+                                else (state["version"], package["z2m"]))
+                    return route.fulfill(json=dict(current=versions[0], tag=versions[1], z2m=package["z2m"]))
+                if action == "download-package":
+                    assert data["signature"] == signature and data["scope"] == "system"
+                    return route.fulfill(json=dict(id="transfer"))
+                assert data["id"] == "transfer"
+                if action == "download-status":
+                    return route.fulfill(json=dict(running=False))
+                if action == "package-chunk":
+                    assert data["offset"] == 0 and base64.b64decode(data["bytes"]) == parts[5]
+                    return route.fulfill(json=dict(offset=len(parts[5])))
+                assert action == "install-package"
                 return route.fulfill(json="Rebooting")
-            assert route.request.method == "POST" and route.request.post_data_json == {"action": "check"}
-            update_requests.append(path)
+            assert route.request.method == "POST" and data["scope"] in ("system", "z2m")
+            update_requests.append(data["scope"])
             return route.fulfill(status=429 if "retryAfter" in update else 200, json=update)
         if path in ["/diagnostics", "/backup"]:
             assert route.request.method == "POST"
@@ -450,6 +467,8 @@ def verify():
         visit(page, "updates")
         expect(page.locator("#checkUpdates")).to_be_disabled()
         expect(page.locator("#chooseUpdate")).to_be_hidden()
+        visit(page, "gateway")
+        expect(page.locator("#updateZigbee")).to_be_hidden()
         expect(page.locator("#ramWarning")).to_contain_text(
             "Saved Zigbee2MQTT data is unavailable. Leave onboarding untouched. Restart is disabled."
         )
@@ -580,11 +599,30 @@ def verify():
         speech.uncheck()
         expect(page.locator("#message")).to_have_text("Panel preference saved.")
         assert state["panel"]["feedback"] is False
-        page.select_option("#volume", "25")
-        expect(page.locator("#message")).to_have_text("Panel preference saved.")
-        page.check("#muted")
+        volume = page.get_by_role("slider", name="Speaker volume")
+        expect(volume).to_have_value("100")
+        volume.press("Home")
+        expect(page.locator("#level")).to_have_text("0 %")
+        expect(page.locator("#panelSpeaker")).to_have_text("Muted")
+        expect(page.locator("#panelVoice")).to_have_text("Voice prompts muted")
         expect(page.locator("#beep")).to_be_disabled()
-        expect(page.locator("#volume")).to_be_disabled()
+        expect(volume).to_be_enabled()
+        expect(page.locator("#message")).to_have_text("Panel preference saved.")
+        assert state["panel"]["volume"] == 0
+        # Back-to-back keyboard adjustments may arrive before the first save
+        # completes. The last percentage must survive a fresh status poll.
+        volume.evaluate("""slider => {
+            for (const value of [61, 62, 63]) {
+                slider.value = value;
+                slider.dispatchEvent(new Event('input'));
+                slider.dispatchEvent(new Event('change'));
+            }
+        }""")
+        page.wait_for_function("!busy && state.panel.volume === 63")
+        page.evaluate("refresh()")
+        expect(page.locator("#beep")).to_be_enabled()
+        expect(page.locator("#level")).to_have_text("63 %")
+        assert state["panel"]["volume"] == 63
         for action in ["diagnostics", "backup"]:
             visit(page, action)
             with page.expect_download() as downloaded:
@@ -596,7 +634,9 @@ def verify():
         expect(page.locator("#message")).to_have_text("Backup restored. Gateway restarting.")
         assert restored == [exports["backup"]]
         visit(page, "updates")
-        expect(page.locator("#build")).to_have_text("SolioBridge v1.2.0 · test")
+        expect(page.locator("#build")).to_have_text("v1.2.0")
+        expect(page.locator("#updateZigbee")).to_be_hidden()
+        expect(page.locator("#updates select")).to_have_count(0)
         chooser = page.locator("#chooseUpdate")
         expect(chooser).to_have_text("Choose update package")
         page.set_viewport_size(dict(width=1280, height=800))
@@ -608,19 +648,19 @@ def verify():
             picker.value.set_files(dict(name="offline.sbu", mimeType="application/octet-stream", buffer=data))
 
         choose_package(b"not a package")
-        expect(page.locator("#packageStatus")).to_contain_text("signed .sbu")
+        expect(page.locator("#systemUpdates [data-package]")).to_contain_text("signed .sbu")
         assert not package_requests
         choose_package(binary[:-1] + b"X")
-        expect(page.locator("#packageStatus")).to_contain_text("signed .sbu")
+        expect(page.locator("#systemUpdates [data-package]")).to_contain_text("signed .sbu")
         choose_package(binary.replace(b"A" * 86, b"B" * 86))
-        expect(page.locator("#packageStatus")).to_contain_text("Package rejected")
+        expect(page.locator("#systemUpdates [data-package]")).to_contain_text("Package rejected")
         choose_package(binary)
-        expect(page.locator("#packageVersions")).to_have_text("v1.2.0 → v1.2.3")
+        expect(page.locator("#packageVersions")).to_have_text("v1.2.0 → v1.2.3 · Zigbee2MQTT 2.15.0")
         page.click("#cancelPackage")
         expect(page.locator("#packageReview")).to_be_hidden()
         assert not update_requests and package_requests == ["inspect-package"] * 2
         page.click("#checkUpdates")
-        status = page.locator("#releaseStatus")
+        status = page.locator("#systemUpdates [data-release]")
         expect(status).to_contain_text("No newer compatible stable releases found.")
         update.update(state="rejected")
         page.click("#checkUpdates")
@@ -643,13 +683,33 @@ def verify():
         expect(status).to_contain_text("GitHub-Anfragelimit erreicht.")
         expect(status).to_contain_text("Uhr (Ortszeit)")
         expect(page.locator("#checkUpdates")).to_be_disabled()
-        choose_package(binary)
-        expect(page.locator("#packageTitle")).to_have_text("Offline-Update installieren?")
-        page.click("#installPackage")
-        expect(page.locator("#packageStatus")).to_contain_text("Bridge startet neu")
-        assert package_requests == ["inspect-package"] * 3 + ["install-package"]
-        assert len(update_requests) == 4
+        visit(page, "gateway")
+        toggle = page.get_by_role("button", name="Zigbee2MQTT aktualisieren", exact=True)
+        expect(toggle).to_have_attribute("aria-expanded", "false")
+        toggle.click()
+        expect(page.locator("#chooseUpdate")).to_be_hidden()
+        expect(toggle).to_have_attribute("aria-expanded", "true")
+        expect(page.locator("#checkZigbeeUpdates")).to_be_disabled()
         expect(status).to_have_text("Du kannst wieder nach Updates suchen.")
+        update = dict(state="checked", releases=[package])
+        page.click("#checkZigbeeUpdates")
+        page.locator("#zigbeeUpdates [data-releases] button").click()
+        expect(page.locator("#packageComponent")).to_have_text("Nur Zigbee2MQTT")
+        expect(page.locator("#packageVersions")).to_have_text("2.14.4 → 2.15.0")
+        page.click("#cancelPackage")
+        visit(page, "overview")
+        expect(page.locator("#zigbeeUpdates")).to_be_hidden()
+        expect(page.locator("#updateZigbee")).to_be_hidden()
+        visit(page, "gateway")
+        chooser = page.locator("#chooseZigbeeUpdate")
+        choose_package(binary)
+        expect(page.locator("#packageTitle")).to_have_text("Update installieren?")
+        expect(page.locator("#packageComponent")).to_have_text("Nur Zigbee2MQTT")
+        expect(page.locator("#packageVersions")).to_have_text("2.14.4 → 2.15.0")
+        page.click("#installPackage")
+        expect(page.locator("#zigbeeUpdates [data-package]")).to_contain_text("Bridge startet neu")
+        assert package_requests == ["inspect-package"] * 4 + ["begin-package", "package-chunk", "install-package"]
+        assert update_requests == ["system"] * 4 + ["z2m"]
         visit(page, "diagnostics")
         expect(page.locator("#diagnostics")).to_have_text("Diagnose herunterladen")
         expect(page.locator("#temp")).to_be_visible()
@@ -663,24 +723,30 @@ def verify():
         page.fill("#search", "Lautstärke")
         page.press("#search", "Enter")
         active(page, "panel")
-        expect(page.locator("#muted")).to_be_checked()
-        expect(page.locator("#volume")).to_have_value("25")
+        expect(page.get_by_role("slider", name="Lautstärke")).to_have_value("63")
+        expect(page.locator("#panelSpeaker")).to_have_text("Lautsprecher bereit")
+        expect(page.locator("#panelVoice")).to_have_text("Sprachansagen verfügbar")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.set_viewport_size(dict(width=1280, height=920))
+        assert abs(page.locator("#volume").bounding_box()["y"] - page.locator("#beep").bounding_box()["y"]) < 8
         expect(page.get_by_label("IP-Adresse bei kurzem Tastendruck vorlesen")).not_to_be_checked()
         page.locator("#resetHelp summary").click()
         expect(page.locator("#resetHelp")).to_contain_text("15 Sekunden")
         layout(page, BOARD_TABS + LAB_TABS, (320, 390, 1280))
         visit(page, "updates")
-        update = dict(state="checked", releases=[dict(tag="v1.2.3", signature="synthetic")])
+        page.reload()
+        visit(page, "updates")
+        update = dict(state="checked", releases=[package])
         page.click("#checkUpdates")
-        prepare = page.get_by_role("button", name="Aktualisierung vorbereiten v1.2.3")
-        page.once("dialog", lambda dialog: dialog.dismiss())
+        prepare = page.get_by_role("button", name="Update prüfen v1.2.3")
         prepare.click()
-        expect(status).to_have_text("")
-        page.once("dialog", lambda dialog: dialog.accept())
-        with page.expect_download() as download:
-            prepare.click()
-        assert json.loads(download.value.path().read_bytes()) == update["releases"][0]
-        expect(status).to_contain_text("Freigabedatei")
+        expect(page.locator("#packageVersions")).to_contain_text("v1.2.0 → v1.2.3")
+        page.click("#cancelPackage")
+        expect(page.locator("#packageReview")).to_be_hidden()
+        prepare.click()
+        page.click("#installPackage")
+        expect(page.locator("#systemUpdates [data-package]")).to_contain_text("Bridge startet neu")
+        assert package_requests[-3:] == ["download-package", "download-status", "install-package"]
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         visit(page, "general")
         expect(page.locator("#saveNetwork")).to_have_text("Name und Uhrzeit speichern")

@@ -276,12 +276,13 @@
       .actions { flex-wrap:wrap; }
       .actions svg.icon { width:16px; }
       #controls .row { gap:14px; flex-wrap:wrap; }
-      #controls .actions { margin-top:0; }
+      #controls .row .actions { margin-top:0; }
       .return { margin:15px 0 -7px; }
       .return .icon { transform:rotate(180deg); width:15px; }
       .card .sub { line-height:1.55; }
       #diagnostics, #shutdown, #localNetwork .actions, #localNetwork dl { margin-top:18px; }
-      #updates .actions:empty, #updates [role="status"]:empty { display:none; }
+      .update-panel .actions:empty, .update-panel [role="status"]:empty { display:none; }
+      #zigbeeUpdates { margin-top:16px; border-top:1px solid var(--border); padding-top:14px; }
       #packageReview { width:min(440px,92vw); border:1px solid var(--border); border-radius:18px; padding:24px; background:var(--bg); color:var(--ink); }
       #packageReview::backdrop { background:#091a3e80; }
       #packageReview .actions { justify-content:flex-end; }
@@ -453,7 +454,7 @@
         font-size: 13px;
         font-weight: 550;
       }
-      input:not([type="checkbox"]),
+      input:not([type="checkbox"], [type="range"]),
       select,
       code {
         width: 100%;
@@ -507,28 +508,84 @@
         border: 1px solid var(--border);
         margin-right: 7px;
       }
-      #panel .fields { gap: 8px; }
-      #panel .fields label { margin-top: 12px; }
-      .ipv4, #resetHelp {
+      #panel { container-type:inline-size; }
+      #panel .card { padding-block:0; }
+      #panel h2 { font-size:15px; }
+      #panel small { display:block; font-size:12.5px; margin-top:2px; }
+      .panel-row { display:flex; align-items:center; gap:14px; padding:14px 0; min-height:78px; }
+      .panel-row + .panel-row, #resetHelp { border-top:1px solid var(--border); }
+      .panel-row .tile { width:37px; height:37px; }
+      .panel-row .line { gap:14px; margin-right:auto; }
+      .panel-row button { min-width:164px; font-size:12.5px; }
+      .panel-row button .icon, #resetHelp .icon { width:15px; height:15px; }
+      .panel-row .radio-toggle { min-width:44px; min-height:44px; justify-content:flex-end; }
+      #cycle { margin-right:12px; }
+      .panel-volume { display:flex; align-items:center; gap:14px; width:39%; margin-right:10px; }
+      #volume { flex:1; min-width:0; margin:0; height:44px; accent-color:var(--accent); cursor:pointer; }
+      @media (forced-colors:none) {
+        #volume {
+          appearance:none; --fill:#5269eb;
+          background:linear-gradient(to right, var(--fill) var(--level), var(--dot) var(--level)) center / 100% 6px no-repeat;
+        }
+        #volume::-webkit-slider-thumb {
+          appearance:none; width:22px; height:22px; border-radius:50%;
+          background:white; border:3px solid var(--fill);
+        }
+        #volume::-moz-range-track { background:transparent; }
+        #volume::-moz-range-thumb {
+          width:16px; height:16px; border-radius:50%;
+          background:white; border:3px solid var(--fill);
+        }
+      }
+      #volume:disabled { opacity:.5; cursor:default; }
+      #level { min-width:48px; text-align:right; font-weight:620; }
+      #panel .panel-guide { padding-top:16px; }
+      .panel-guide h2 .icon { color:var(--accent); }
+      .panel-guide > p { font-size:13px; margin:8px 0 15px; }
+      #resetNotice { color:var(--warn); font-weight:600; margin-top:16px; }
+      #resetHelp { font-size:13px; }
+      #resetHelp summary { padding:13px 0; font-weight:500; color:var(--dim); }
+      #resetHelp div { padding-bottom:15px; }
+      @container (max-width:640px) {
+        .panel-row { gap:9px; }
+        .panel-row .line { gap:10px; }
+        .panel-row button { min-width:0; padding:7px 9px; font-size:12px; }
+        .panel-row:has(.panel-volume) { flex-wrap:wrap; gap:5px; }
+        .panel-volume { order:1; width:100%; margin:0; }
+        #cycle { margin-right:0; }
+      }
+      @container (max-width:480px) {
+        .panel-row:has(#cycle) { flex-wrap:wrap; gap:0; }
+        #cycle { order:1; width:100%; justify-content:flex-start; padding:0 0 0 47px; border:0; color:var(--accent); }
+        .panel-guide .row { flex-wrap:wrap; gap:3px 8px; }
+      }
+      @container (max-width:400px) {
+        .panel-row .tile, #beep .icon { display:none; }
+        #cycle { padding:0; }
+        #panel small { font-size:11.5px; }
+        #beep { padding:6px; font-size:11.5px; }
+      }
+      .ipv4 {
         margin-top: 16px;
         border: 1px solid var(--border);
         border-radius: 9px;
         font-size: 13px;
       }
-      .ipv4 summary, #resetHelp summary {
+      .ipv4 summary {
         padding: 12px 15px;
         font-weight: 570;
-        cursor: pointer;
         border-radius: inherit;
       }
-      .ipv4 summary {
+      .ipv4 summary, #resetHelp summary {
+        cursor: pointer;
         display: flex;
         align-items: center;
         gap: 8px;
       }
-      .ipv4 summary::-webkit-details-marker { display: none; }
-      .ipv4 summary::after {
+      .ipv4 summary::-webkit-details-marker, #resetHelp summary::-webkit-details-marker { display: none; }
+      .ipv4 summary::after, #resetHelp summary::after {
         content: "";
+        flex:none;
         width: 7px;
         height: 7px;
         margin: 0 2px 3px 4px;
@@ -536,11 +593,11 @@
         border-bottom: 1.5px solid currentColor;
         transform: rotate(45deg);
       }
-      .ipv4[open] summary::after { transform: rotate(225deg); margin-bottom: -3px; }
+      .ipv4[open] summary::after, #resetHelp[open] summary::after { transform: rotate(225deg); margin-bottom: -3px; }
       .ipv4 summary:hover, #resetHelp summary:hover { background: var(--rail); }
       .ipv4 summary span { color: var(--dim); margin-left: auto; font-size: 12px; font-weight: 480; }
       .ipv4[open] summary { border-bottom: 1px solid var(--border); border-radius: 9px 9px 0 0; }
-      .ipv4 .editor, #resetHelp div { padding: 0 15px 15px; }
+      .ipv4 .editor { padding: 0 15px 15px; }
       .ipv4 label { margin-top: 14px; }
       #network .ipv4 .fields { grid-template-columns: repeat(auto-fit, minmax(min(224px, 100%), 1fr)); gap: 0 16px; }
       .ipv4 .actions { margin-top: 14px; }
@@ -634,7 +691,7 @@
       .dark #stop:hover {
         color: #ff9087;
       }
-      output {
+      #message {
         position: fixed;
         bottom: 18px;
         right: 20px;
@@ -855,6 +912,7 @@
         <path id="i-close" d="M6 6l12 12M6 18 18 6"/>
         <path id="i-globe" d="M2 12a10 10 0 1 0 20 0 10 10 0 1 0-20 0M2 12h20M12 2q-8 10 0 20 8-10 0-20Z"/>
         <path id="i-sound" d="M3 9h4l5-5v16l-5-5H3zM16 8q4 4 0 8m3-11q6 7 0 14"/>
+        <path id="i-silent" d="M3 9h4l5-5v16l-5-5H3zM16 9l6 6m0-6-6 6"/>
         <path id="i-light" d="M9 18v-2a7 7 0 1 1 6 0v2zm1 3h4"/>
         <path id="i-up" d="M12 17V4m-5 5 5-5 5 5M4 16v4h16v-4"/>
         <path id="i-pulse" d="M2 12h5l3-9 4 18 3-9h5"/>
@@ -885,7 +943,7 @@
         </section>
         <section>
           <div class="cap">Integrations</div>
-          <button data-tab="gateway" data-terms="gateway zigbee z2m topic discovery home assistant radio coordinator"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-mesh"/></svg>Zigbee2MQTT</button>
+          <button data-tab="gateway" data-terms="gateway zigbee z2m topic discovery home assistant radio coordinator update sbu"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-mesh"/></svg>Zigbee2MQTT</button>
           <button data-tab="mqtt" data-terms="mosquitto server test connection password username"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-mqtt"/></svg>MQTT broker</button>
           <button data-tab="bluetooth" class="board-only" data-terms="bthome sensors bindkey ble scan"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-bt"/></svg>Bluetooth</button>
           <button data-tab="matter" class="board-only" data-terms="pair commission controller"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-matter"/></svg>Matter</button>
@@ -894,7 +952,7 @@
           <div class="cap">System</div>
           <button data-tab="backup" data-terms="zigbee2mqtt z2m backup download export import files"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-restore"/></svg>Backup &amp; restore</button>
           <button data-tab="diagnostics" data-terms="logs activity events resource memory cpu temperature report storage"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-pulse"/></svg>Diagnostics</button>
-          <button data-tab="updates" data-terms="firmware build version releases github image slot board offline package sbu"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-up"/></svg>Updates</button>
+          <button data-tab="updates" data-terms="firmware build version releases github image slot board offline package sbu update"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-up"/></svg>Updates</button>
         </section>
         <p id="noMatch" hidden>No matching settings</p>
       </nav>
@@ -1022,6 +1080,9 @@
             <div><h2>Service controls</h2><small id="version">Zigbee2MQTT</small></div>
             <div class="actions">
               <a id="open" class="primary" target="_blank" rel="noopener" hidden>Open Zigbee2MQTT <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-ext"/></svg></a>
+              <span class="board-only" data-view="gateway" hidden>
+                <button type="button" id="updateZigbee" aria-controls="zigbeeUpdates" aria-expanded="false" hidden><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-up"/></svg>Update Zigbee2MQTT</button>
+              </span>
               <button id="restart"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-restore"/></svg>Restart</button>
               <button id="stop">Stop</button>
             </div>
@@ -1035,46 +1096,56 @@
           </div>
           </section>
         </div>
-        <div data-view="panel" class="card board-only" hidden>
-          <p id="panelMissing">Hardware unavailable</p>
-          <section id="panel" hidden>
-            <h2>Light, button &amp; speaker</h2>
-            <p class="sub">Tap once to hear the IP address. To toggle the status light, hold for 2 seconds and release before 5 seconds.</p>
-            <dl>
-              <dt>Status light</dt>
-              <dd><i id="panelColor" class="panel-color"></i><span id="panelLed"></span></dd>
-              <dt>Button presses since startup</dt><dd id="panelCount"></dd>
-              <dt>Speaker</dt><dd id="panelSpeaker"></dd>
-              <dt id="voiceLabel">Voice prompts</dt><dd id="panelVoice"></dd>
-            </dl>
+        <div data-view="panel" class="board-only" hidden>
+          <p id="panelMissing" class="card">Hardware unavailable</p>
+          <div id="panel" hidden>
             <p class="sub" role="alert" id="resetNotice" hidden></p>
-            <div class="fields">
-              <label><input id="light" type="checkbox" />Show status light</label>
-              <label><input id="feedback" type="checkbox" />Read IP address on tap</label>
-              <label>Speaker volume
-                <select id="volume">
-                  <option value="25">25%</option><option value="50">50%</option>
-                  <option value="75">75%</option><option value="100">100%</option>
-                </select>
-              </label>
-              <label><input id="muted" type="checkbox" />Mute all sounds and prompts</label>
-            </div>
-            <div class="actions">
-              <button id="cycle">Test LED colors</button>
-              <button id="beep">Play test tone</button>
-            </div>
-            <details id="resetHelp">
-              <summary>Factory reset with the physical button</summary>
-              <div>
-                <p>Reset erases SolioBridge settings, Wi-Fi credentials, SSH access, dashboard access, Zigbee2MQTT files and MQTT data.
-                  It preserves firmware, original SONOFF files, the Zigbee coordinator and hardware addresses.</p>
-                <p class="sub">Reset also removes offline application updates.</p>
-                <p class="sub">Hold the button past the amber warning at 5 seconds. When the light flashes red at 10 seconds,
-                  release and tap once within 15 seconds to confirm. Let the timer expire to cancel.</p>
-                <p class="sub">After reset, select Start setup in your browser. Tap the button when the light flashes blue, then choose your new password.</p>
+            <div class="card">
+              <div class="panel-row">
+                <div class="line">
+                  <span class="tile green"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-light"/></svg></span>
+                  <div><h2>Status light</h2><small><i id="panelColor" class="panel-color"></i><span id="panelLed"></span></small></div>
+                </div>
+                <button id="cycle" type="button"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 21a9 9 0 1 1 9-9q0 4-4 4h-2q-2 0-1 2.5Q15 21 12 21ZM6 11h.2M9 7h.2M14 6h.2M17 10h.2"/></svg>Test LED colors</button>
+                <label class="radio-toggle"><input id="light" type="checkbox" role="switch" aria-label="Show status light"></label>
               </div>
-            </details>
-          </section>
+              <div class="panel-row">
+                <div class="line">
+                  <span class="tile"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use id="speakerIcon" href="#i-sound"/></svg></span>
+                  <div><h2 id="volumeLabel">Speaker volume</h2><small id="panelSpeaker"></small></div>
+                </div>
+                <div class="panel-volume">
+                  <input id="volume" type="range" min="0" max="100" step="1" aria-labelledby="volumeLabel">
+                  <output id="level" for="volume"></output>
+                </div>
+                <button id="beep" type="button"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 4v16l13-8Z"/></svg>Play test tone</button>
+              </div>
+              <div class="panel-row">
+                <div class="line">
+                  <span class="tile"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20v-3a7 7 0 1 1 10-6l2 3h-2v3h-4v3M18 7q3 3 0 6m3-8q4 5 0 10"/></svg></span>
+                  <div><h2>Read IP address</h2><small>On short press<span id="voiceLabel"> · <span id="panelVoice"></span></span></small></div>
+                </div>
+                <label class="radio-toggle"><input id="feedback" type="checkbox" role="switch" aria-label="Read IP address on tap"></label>
+              </div>
+            </div>
+            <section class="card panel-guide">
+              <div class="row">
+                <h2 class="line"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m9 9 12 4-5 2 5 5-1 1-5-5-2 5zM4 4l2 2m4-4v3M2 10h3m10-6-2 2m-9 9 2-2"/></svg>Device button</h2>
+                <small><span id="panelCount"></span> <span>button presses since startup</span></small>
+              </div>
+              <p>To toggle the status light, hold for 2 seconds and release before 5 seconds.</p>
+              <details id="resetHelp">
+                <summary><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-restore"/></svg>Factory reset with the physical button</summary>
+                <div>
+                  <p>Reset erases SolioBridge settings, Wi-Fi credentials, SSH access, dashboard access, Zigbee2MQTT files and MQTT data.
+                    It preserves firmware, original SONOFF files, the Zigbee coordinator and hardware addresses.</p>
+                  <p class="sub">Hold the button past the amber warning at 5 seconds. When the light flashes red at 10 seconds,
+                    release and tap once within 15 seconds to confirm. Let the timer expire to cancel.</p>
+                  <p class="sub">After reset, select Start setup in your browser. Tap the button when the light flashes blue, then choose your new password.</p>
+                </div>
+              </details>
+            </section>
+          </div>
         </div>
         <div data-view="security" id="securityPage" class="board-only" hidden>
           <section class="card" id="admin">
@@ -1452,10 +1523,9 @@
             <dt class="board-only">Board</dt><dd class="board-only">Bridge-MT V1.1</dd>
             <dt class="lab-only">Active slot</dt>
             <dd class="lab-only" id="slot"></dd>
-            <dt class="board-only">Build</dt>
+            <dt class="board-only">SolioBridge</dt>
             <dt class="lab-only">Image ID</dt>
             <dd id="build"></dd>
-            <dt class="board-only">Dashboard &amp; gateway</dt><dd class="board-only" id="appRelease"></dd>
           </dl>
           <div class="lab-only">
           <p class="sub">Power off first. Run these commands from the repository root on the host.</p>
@@ -2111,7 +2181,7 @@
         put("zone", net?.zone || "—");
         put("clockTime", net?.clock || "—");
         put("gatewayValue", s.phase);
-        put("volumeValue", !s.panel?.speaker ? "—" : s.panel.muted ? "Muted" : s.panel.volume + "%");
+        put("volumeValue", !s.panel?.speaker ? "—" : s.panel.volume === 0 ? "Muted" : s.panel.volume + "%");
         put("lightValue", s.panel?.led ? (s.panel.light ? "On" : "Off") : "—");
         put("lanValue", s.radio ? (s.radio.lan ? "Connected" : "Not connected") : s.address || "—");
         put("ipValue", s.address || "—");
@@ -2122,6 +2192,20 @@
         $("ramWarning").hidden = !wired || setupOnly || s.persistent !== false;
         $("panelMissing").hidden = !!s.panel;
         $("matterMissing").hidden = !!s.sensors?.installed;
+      }
+
+      const volume = $("volume");
+      let queuedVolume;
+      function renderSpeaker(p) {
+        const level = volume.valueAsNumber;
+        volume.style.setProperty("--level", level + "%");
+        $("speakerIcon").setAttribute("href", level === 0 ? "#i-silent" : "#i-sound");
+        put("level", p.speaker ? level + " %" : "—");
+        put("panelSpeaker", !p.speaker ? "Unavailable" : level === 0 ? "Muted" : "Speaker ready");
+        $("voiceLabel").hidden = typeof p.voice !== "boolean";
+        put("panelVoice", !p.voice ? "Voice prompts unavailable" :
+          level === 0 ? "Voice prompts muted" : "Voice prompts available");
+        $("beep").disabled = volume.disabled || level === 0;
       }
 
       function render(s) {
@@ -2195,7 +2279,7 @@
           entries = s.logs;
           renderLogs();
         } else if (!paused && $("live").textContent !== "Live") renderLogs();
-        put("build", s.board ? "SolioBridge " + s.release + " · " + s.build : s.build);
+        put("build", s.board ? s.release : s.build);
         if (board) {
           const p = s.panel;
           $("panel").hidden = !p;
@@ -2215,30 +2299,21 @@
             put("panelLed", !p.led ? "Unavailable" : p.reset === "holding" ? "Amber · Reset warning" :
               reset ? "Red · Reset" : p.testing ? "Testing colors" : names[p.color]);
             put("panelCount", p.key ? p.presses : "Unavailable");
-            put("panelSpeaker", p.speaker ? "Ready" : "Unavailable");
-            $("voiceLabel").hidden = $("panelVoice").hidden = typeof p.voice !== "boolean";
-            put("panelVoice", p.voice ? "Available" : "Unavailable");
             $("light").checked = p.light;
             $("feedback").checked = p.feedback;
-            $("muted").checked = !!p.muted;
-            $("volume").value = String(p.volume);
-            $("muted").disabled = !!reset || !p.speaker;
-            $("volume").disabled = !!reset || !p.speaker || p.muted;
+            volume.disabled = !!reset || !p.speaker;
+            // Status polling must not move the thumb under the user's pointer.
+            if (volume.disabled || (!volume.matches(":active") && queuedVolume === undefined))
+              volume.value = p.volume;
+            renderSpeaker(p);
             $("cycle").disabled = !!reset || !p.led || p.testing;
             $("light").disabled = !!reset || !p.led;
             $("feedback").disabled = !!reset || !p.key || !p.voice;
-            $("beep").disabled = !!reset || !p.speaker || p.muted;
           }
           put("diskLabel", s.persistent ? "Persistent data" : "App data in RAM");
           $("backup").disabled = $("restore").disabled = !s.persistent;
           // A RAM trial remains temporary until the next boot.
-          if ($("checkUpdates")) {
-            put("appRelease", s.appRelease || s.release);
-            $("packageFailed").hidden = !s.appUpdateFailed;
-            $("packageHelp").hidden = !s.persistent;
-            $("chooseUpdate").hidden = !s.persistent;
-            if (!s.persistent) $("checkUpdates").disabled = true;
-          }
+          window.renderUpdates?.(s);
           const retention = s.persistent
             ? "Settings and Zigbee2MQTT files survive reboot on partition 8."
             : "Settings and Zigbee2MQTT files are in RAM. Rebooting clears them.";
@@ -2328,6 +2403,11 @@
         } finally {
           busy = false;
           updateRestart();
+          if (queuedVolume !== undefined) {
+            const level = queuedVolume;
+            queuedVolume = undefined;
+            if (!volume.disabled) await action("panel", { action: "volume", volume: level });
+          }
         }
       }
       form.onsubmit = (e) => {
@@ -2371,8 +2451,12 @@
       };
       for (const id of ["backup", "diagnostics", "restart", "stop"]) $(id).onclick = () => action(id);
       for (const id of ["cycle", "beep"]) $(id).onclick = () => action("panel", { action: id });
-      $("volume").onchange = () => action("panel", { action: "volume", volume: Number($("volume").value) });
-      for (const id of ["light", "feedback", "muted"])
+      volume.oninput = () => renderSpeaker(state.panel);
+      volume.onchange = () => {
+        if (busy) queuedVolume = volume.valueAsNumber;
+        else action("panel", { action: "volume", volume: volume.valueAsNumber });
+      };
+      for (const id of ["light", "feedback"])
         $(id).onchange = () => action("panel", { action: id, enabled: $(id).checked });
       $("shutdown").onclick = () =>
         confirm(tr("Power off this VM? Launch it from the host to reconnect.")) && action("shutdown");
