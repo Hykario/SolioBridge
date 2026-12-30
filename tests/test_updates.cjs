@@ -232,6 +232,37 @@ test("successful boots commit migrated data, isolated Z2M leaves the system rele
   }
 });
 
+test("the same v1.2.0 base can skip releases, roll back to a dashboard update and retry", async t => {
+  const { root, file, ops } = fixture(t);
+  const installed = { ...base, tag: "v1.2.0" };
+  const boot = () => slots(root, installed, trust, ops);
+  const current = () => versions(boot().prepare().state, installed);
+  async function update(tag) {
+    const data = Buffer.from("runtime " + tag);
+    const sections = pkg.sections.slice();
+    sections[4] = [data.length, app.digest(data)];
+    const transfer = app.transfer(file("app"), current(), trust, () => {});
+    const { id } = transfer.begin(signed({ tag, sections }), "system");
+    transfer.chunk(id, 0, data);
+    await transfer.finish(id, () => "Running");
+    const trial = boot().prepare();
+    assert.ok(trial.trial);
+    assert.equal(trial.state.system.tag, tag);
+  }
+  await update("v1.3.0");
+  fs.writeFileSync(file("app/z2m/database.db"), "paired after first upgrade");
+  boot().commit();
+  await update("v1.6.0");
+  fs.writeFileSync(file("app/z2m/database.db"), "failed migration");
+  assert.ok(boot().recover());
+  assert.equal(current().tag, "v1.3.0");
+  assert.equal(fs.readFileSync(file("app/z2m/database.db"), "utf8"), "paired after first upgrade");
+  await update("v1.6.0");
+  boot().commit();
+  assert.equal(current().tag, "v1.6.0");
+  assert.equal(fs.readFileSync(file("app/z2m/database.db"), "utf8"), "paired after first upgrade");
+});
+
 test("paired routers, end devices and names survive both installs and a failed trial", async t => {
   const { store, stage, file } = fixture(t);
   const records = ["Coordinator", "Router", "EndDevice"].map((type, i) => ({

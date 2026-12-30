@@ -26,7 +26,7 @@ Use an isolated network and a spare bridge with verified backups for disruptive 
 
 - **[Desktop installers](install.md)** — Verify the automatic RAM trial with the signed `.sbu` on Windows and Linux x64. Exercise installation, full disk readback and [SONOFF restore](restore.md#restore-sonoff) from Linux. Check paired-device operation after recovery.
 - **[Stock firmware](usb-flash.md#offline-stock-firmware-tests)** — On units running SONOFF V1.2.0 and V1.3.0, verify installation, boot, radio operation and restoration.
-- **[Dashboard updates](../linux/recovery.md#dashboard-updates)** — Test both GitHub and offline installs on V1.1 with the new p6 loader. Check zram readback, cold boot, peak memory, free p8 space, network access, retained MQTT messages and paired devices after each update.
+- **[Dashboard updates](../linux/recovery.md#dashboard-updates)** — Keep routine upgrades in the dashboard. Test GitHub and offline updates on the original v1.2.0 p6 loader, both from the previous release and after skipping releases. Check zram readback, cold boot, peak memory, free p8 space, network access, retained MQTT messages and paired devices after each update.
 - **[Rollback](../linux/recovery.md#data-and-rollback)** — On an isolated spare, interrupt a trial during the data switch and force a failed gateway startup. Compare settings, keys and the paired database with the pre-update state. Physical power-loss recovery remains unverified.
 - **[SSH](../linux/README.md#ssh-access)** — Test password and key access, host fingerprint persistence after reboot and session termination when SSH is disabled.
 

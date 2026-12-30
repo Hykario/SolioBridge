@@ -88,6 +88,8 @@ Commit requires four consecutive successful checks of the running versions, pers
 
 ### Preparing a package
 
+For future dashboard releases, test against the unchanged v1.2.0 [loader](boot-update.cjs). Its [verifier](app-update.cjs) requires the original signing key, SBU format 2, app API 2 and the same board, SDK and kernel. Keep the system image within 80 MiB and the separate Zigbee archive within 48 MiB compressed and 80 MiB unpacked. Check that the release can open existing data even when users skip versions. Test failed startup and rollback with the same data.
+
 Use Node.js 24 and Linux with Python 3.12+ and squashfs-tools, or Windows with those Linux tools in the default WSL distribution. [Build the Matter worker](sensors.md#build-and-verification) with npm before transferring the inputs to the offline signer. The [packager](../ci/sign-update.cjs) verifies the pinned worker, public root and desktop assets. The [runtime builder](../ci/runtime.py) combines the same inputs into a key-free system SquashFS and a separate ARM64 dependency archive. The signed header binds all six sections and both Zigbee versions. When updating dependencies, rebuild the pinned root, review the [coordinator guard](bridge-zigbee.cjs) and test existing networks before signing.
 
 Maintainers should keep the matching private key offline and retain an encrypted recovery copy. Advance the firmware policy tag for each package. The installer has its own version. Follow the [source distribution requirements](../licensing/README.md#preparing-a-release), then run the [packager](../ci/prepare_release.py) from a clean, reviewed checkout. For a protected key store, pass `-` and supply the PEM on standard input.

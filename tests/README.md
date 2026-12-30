@@ -23,7 +23,7 @@ Check the skip count on each platform. Shell tests need a POSIX shell and GNU ut
 | Network | Simulated static boot, address conflicts, DHCP recovery, stalled Wi-Fi control replies, WPA2/WPA3 profiles, mDNS name collisions, NTP status and daylight-saving transitions |
 | Bluetooth and panel | Synthetic plain and encrypted BTHome advertisements, wrong keys and duplicate counters, MQTT mapping, Heart audio format and peak limits, short-tap IP speech, network selection, speaker volume, mute and visual setup and reset cues |
 | System | Import of the installer’s encrypted JSON through the dashboard backup service, rejection of altered or mismatched networks, interrupted restore, diagnostic redaction, password changes and session revocation |
-| Updates | Mocked GitHub releases, signed system and Zigbee2MQTT selection, bounded transfers, readback, trial data copies, rollback and health checks |
+| Updates | Mocked GitHub releases, signed system and Zigbee2MQTT selection, bounded transfers, readback, trial data copies, skipped releases on the same base, rollback, retry and health checks |
 
 ## Browser and protocol tests
 
