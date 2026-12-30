@@ -62,7 +62,25 @@ The USB driver alone selected different station addresses across boots. [Startup
 
 ## Stock Matter bridge
 
-Offline inspection of the Bridge-MT V1.1 stock V1.1.0 p6 filesystem showed that `/etc/init.d/S99matter-bridge-app` launches `/usr/bin/matter-bridge-app`. This 10,402,512-byte ARM64 executable contains C++ `chip::` symbols, `connectedhomeip` source paths and eWeLink, Zigbee and BTHome topic patterns. These point to a vendor integration built on the [open-source Matter SDK](https://github.com/project-chip/connectedhomeip). The stock backend package manifest and module tree showed no dependency on [Luligu’s Matterbridge](https://github.com/Luligu/matterbridge), the Node.js candidate for the [SolioBridge feasibility test](roadmap.md#matter-feasibility-test). The stock executable size does not predict runtime memory use.
+Offline inspection of the Bridge-MT V1.1 stock V1.1.0 p6 filesystem showed that `/etc/init.d/S99matter-bridge-app` launches `/usr/bin/matter-bridge-app`. This 10,402,512-byte ARM64 executable contains C++ `chip::` symbols, `connectedhomeip` source paths and eWeLink, Zigbee and BTHome topic patterns. These point to a vendor integration built on the [open-source Matter SDK](https://github.com/project-chip/connectedhomeip). The stock backend package manifest and module tree showed no dependency on [Luligu’s Matterbridge](https://github.com/Luligu/matterbridge). The stock executable size does not predict runtime memory use.
+
+## Matter feasibility test
+
+The [SolioBridge implementation](../linux/sensors.md#local-matter-bridge) uses matter.js directly with up to 16 selected endpoints. The firmware includes the worker and starts it only after a selection. The measurements below apply only to a comparison with Matterbridge and its plugins. The [physical boot test](usb-flash.md#firmware-readiness-check) ran with Matter inactive.
+
+On x86-64 Linux under WSL2 with Node.js 24.24.0, Matterbridge 3.11.9, the [Zigbee2MQTT plugin](https://github.com/Luligu/matterbridge-zigbee2mqtt) 3.4.0 and the [MQTT plugin](https://github.com/Luligu/matterbridge-mqtt) 1.0.3 used 139.9 MiB unpacked or 21.9 MiB as a standalone XZ SquashFS with 128 KiB blocks. Both figures exclude Node.js and writable data.
+
+With the frontend enabled, an isolated Mosquitto 2.0.18 broker and ten simulated Zigbee switches advertised through retained MQTT messages, the Matterbridge process peaked at 329.0 MiB RSS and used 202.8 MiB after 45 seconds. With `--max-old-space-size=160 --max-semi-space-size=2 --optimize-for-size`, it peaked at 206.2 MiB and used 200.6 MiB after 45 seconds.
+
+With 256 simulated switches, the same flags exhausted the JavaScript heap after 192–193 endpoints. The following runs used `max_inflight_messages 512` on the broker. The tuned runs varied only `--max-old-space-size` from the ten-switch flags.
+
+| Node.js settings | Switch endpoints ready | Peak RSS | RSS at 60 s |
+| --- | ---: | ---: | ---: |
+| Default | 256 | 524.8 MiB | 327.0 MiB |
+| Tuned, 224 MiB old space | 256 | 315.8 MiB | 303.0 MiB |
+| Tuned, 256 MiB old space | 256 | 317.9 MiB | 305.3 MiB |
+
+With the default broker limits, 118 of 256 initial state requests hit MQTT quotas in both the default and tuned 256 MiB runs. With the higher limit, the broker acknowledged all 256 requests in each completed run. The simulation excluded device replies, live Zigbee2MQTT and Matter controller pairing. The MQTT plugin reported a closed broadcast channel during shutdown.
 
 ## Stock firmware updates
 

@@ -6,16 +6,17 @@ import subprocess
 import sys
 from pathlib import Path
 
-from check_ram_tree import children, fdt, features, reservations
+from check_ram_tree import check_board_io, check_optee, children, fdt, features, reservations
 
 
 REFERENCE = "5625690595a071816e16b3d7eee8eb2addb7c6f280b185dd3e1dc9a02abd0b35"
 SOC = set("""
 gic@16000000 sstar_main_intc sstar_pm_main_intc sstar_gpi_intc sstar_pm_gpi_intc
-arch_timer clocks gpio padmux pad_init fuart0@1F221000 uart8@1F228800
+arch_timer clocks riu-timeout gpio padmux pad_init fuart0@1F221000 uart8@1F228800
 emac0 emac1 sstar_sdmmc0 sound asoc_sound asoc2_sound asoc3_sound
 bach1 bach2 bach3 dummy_codec1 dummy_codec2 dummy_codec3 bach_dma1 bach_dma2 bach_dma3
-pwm@0x1F203480 pwm@0x1F2034C0 pwm@0x1F203800
+pwm@0x1F203200 pwm@0x1F203240 pwm@0x1F203280 pwm@0x1F2032C0
+pwm@0x1F203400 pwm@0x1F203440 pwm@0x1F203480 pwm@0x1F2034C0 pwm@0x1F203800
 msb250x-udc-p0 utmi@0x1f284200 bc@0x1f284400 usbc@0x1f284600 uhc@0x1f284800
 utmi@0x1f285200 bc@0x1f285400 usbc@0x1f285600 uhc@0x1f285800
 u2phy1@0x1f284200 u2phy2@0x1f285200 sstar-ehci-1
@@ -30,7 +31,7 @@ def build(reference, dest):
     text = text.replace("/ {\n", "/memreserve/ 0x1006400000 0x40000;\n/ {\n", 1)
     text = text.replace('model = "PCUPID";', 'model = "Bridge-MT V1.1 hardware test";')
     text = re.sub(r"^\s*operating-points-v2 = .*?;", "", text, flags=re.M)
-    text = re.sub(r"^\t(memory|aliases|chosen|__symbols__|opp_table0|firmware|reserved-memory) \{.*?^\t\};",
+    text = re.sub(r"^\t(memory|aliases|chosen|__symbols__|opp_table0|reserved-memory) \{.*?^\t\};",
                   "", text, flags=re.M | re.S)
     start = text.index("\n\tsoc {")
     end = text.index("\n\t};", start)
@@ -67,6 +68,8 @@ def build(reference, dest):
                    text=True, check=True)
     if set(children(dest, "/soc")) != SOC or dest.stat().st_size >= 128 * 1024:
         raise ValueError("Unexpected peripheral list or oversized DTB")
+    check_optee(dest)
+    check_board_io(dest, reference, diskless=False)
     for node in ("emac0", "emac1", "sstar_sdmmc0", "uart8@1F228800", "msb250x-udc-p0",
                  "sstar-ehci-1", "sound", "gpio", "padmux"):
         if fdt(dest, "/soc/" + node, "status") != "okay":

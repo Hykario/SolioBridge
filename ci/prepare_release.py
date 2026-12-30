@@ -4,7 +4,6 @@ import argparse
 from contextlib import contextmanager, ExitStack
 import hashlib
 import json
-import os
 from pathlib import Path
 import re
 import shutil
@@ -24,7 +23,7 @@ MANIFEST = "SolioBridge-BridgeMT-V1.1.json"
 # Both checkouts contain these public inputs. Never export the full GitLab tree.
 PUBLIC = (".gitignore", ".gitattributes", "README.md", "CHANGELOG.md", "LICENSE", "firmware", "linux", "docs",
           "installer", "licensing", "tests", "ci/.gitattributes", "ci/build-windows.sh",
-          "ci/prepare_release.py", "ci/sign-update.cjs", "ci/test_prepare_release.py",
+          "ci/prepare_release.py", "ci/runtime.py", "ci/sign-update.cjs", "ci/test_prepare_release.py",
           "ci/test_sign_update.cjs", "ci/test-package.cjs")
 
 
@@ -107,13 +106,16 @@ def archive_update(folder, tree, tag, files):
         pin = contents("linux/update-key.pub")
         installer = files[EXE].read()
         frontend = "licensing/base/FRONTEND-NOTICES.txt"
+        matter = "licensing/matter/NOTICES.txt"
         def verify_installer(binary):
-            if not pin or pin not in binary or updater in binary or contents(frontend) not in binary:
+            if not pin or pin not in binary or updater in binary or any(
+                    contents(name) not in binary for name in (frontend, matter)):
                 raise ReleaseError("Rebuild the desktop installers with the reviewed pin and notices.")
         verify_installer(installer)
         with tarfile.open(folder / LINUX, "r:gz") as linux:
             verify_installer(linux.extractfile("SolioBridge-Installer").read())
-        for name in ("licensing/NOTICE.txt", frontend, "installer/Cargo.lock", "linux/package-lock.json",
+        for name in ("licensing/NOTICE.txt", frontend, matter, "installer/Cargo.lock", "linux/package-lock.json",
+                     "linux/matter/package-lock.json",
                      "licensing/alpine/sources.tsv", "licensing/zigbee.tsv"):
             if sources.extractfile(name).read() != contents(name):
                 raise ReleaseError("Rebuild the third-party sources for this version.")
@@ -128,13 +130,16 @@ def sign_update(tag, folder, key):
     with tempfile.TemporaryDirectory(dir=folder.parent) as tmp:
         with tarfile.open(folder / ARCHIVE, "r:gz") as update:
             update.extractall(tmp, filter="data")
+        # Build dependencies stay off the signing host. The signer checks the
+        # worker bytes against the checksum from the reviewed Git archive.
+        worker = Path(tmp) / "SolioBridge/dev/work/linux/matter/matter.mjs"
+        worker.parent.mkdir(parents=True)
+        shutil.copyfile(DIST.parent / "matter/matter.mjs", worker)
         subprocess.run(["node", "ci/sign-update.cjs", tag, str(folder), key],
                        cwd=Path(tmp) / "SolioBridge", check=True)
 
 
 def prepare(tag, key, *, index=False):
-    if os.environ.get("SOLIO_MATTER_BUNDLE"):
-        raise ReleaseError("Unset SOLIO_MATTER_BUNDLE for a standard release.")
     tree = reviewed_tree(tag, index)
     if key != "-":
         path = Path(key).resolve(strict=True)

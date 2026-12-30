@@ -47,14 +47,10 @@ if [[ -n $private ]]; then
     python3 -B "$here/panel-voice.py"
     python3 -B "$here/radio-pack.py" "$private/first.img"
     install -m 644 "$here/"{bridge-bluetooth,radio,ssh,ipv4,owner,enrollment}.cjs opt/
-    install -m 644 "$here/update-key.pub" "$here/"{network,sensors,bthome,updates,app-update,diagnostics,build-id,snapshot}.cjs opt/
+    install -m 644 "$here/update-key.pub" "$here/"{network,sensors,bthome,updates,app-update,boot-update,diagnostics,build-id,snapshot,recovery-export}.cjs opt/
     install -m 644 "$here/"{network-ui,sensors,updates,language,ssh}.js opt/
-    matter=()
-    if [[ -n ${SOLIO_MATTER_BUNDLE:-} ]]; then
-        test -s "$SOLIO_MATTER_BUNDLE"
-        install -m 644 "$SOLIO_MATTER_BUNDLE" opt/matter.mjs
-        matter=(opt/matter.mjs)
-    fi
+    install -m 644 "$here/../dev/work/linux/matter/matter.mjs" opt/matter.mjs
+    (cd opt && sha256sum --check "$here/matter/SHA256SUMS")
     install -m 644 "$here/lan-status.cjs" opt/
 else
     if [[ $profile != stock-root ]]; then
@@ -93,8 +89,8 @@ if [[ $profile = stock-root ]]; then
         build=$(cat etc/bridge-hardware "$here/board-root.sh" linuxrc usr/sbin/bridge-{hardware,storage} \
             opt/bridge-{panel,speaker}.sh opt/ssh-session.sh opt/{panel,bridge-zigbee}.cjs \
             opt/{bridge-bluetooth,radio,ssh,ipv4,owner,enrollment}.cjs "$here/"radio-pack.{json,py} \
-            opt/update-key.pub opt/{network,sensors,bthome,updates,app-update,diagnostics,build-id,snapshot}.cjs \
-            opt/{network-ui,sensors,updates,language,ssh}.js "${matter[@]}" \
+            opt/update-key.pub opt/{network,sensors,bthome,updates,app-update,boot-update,diagnostics,build-id,snapshot,recovery-export}.cjs \
+            opt/{network-ui,sensors,updates,language,ssh}.js opt/matter.mjs \
             "$here/panel-voice.py" usr/lib/bridge/voice/*.wav \
             usr/lib/bridge/dhcp opt/{manager.cjs,gateway-settings.cjs,lan-status.cjs,index.html,soliobridge.png,ethernet.cjs,login.html} \
             etc/bridge-web/{cert.pem,eth0,wlan0,p8.sha256} | sha256sum)
@@ -129,6 +125,7 @@ unsquashfs -cat "$tmp/root.squashfs" linuxrc | cmp - linuxrc
 unsquashfs -cat "$tmp/root.squashfs" opt/soliobridge.png | cmp - "$here/../docs/assets/icon.png"
 if [[ $profile = stock-root ]]; then
     if [[ -n $private ]]; then
+        unsquashfs -cat "$tmp/root.squashfs" opt/matter.mjs | cmp - opt/matter.mjs
         cd "$private/release"
         umask 077
         touch PRIVATE

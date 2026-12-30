@@ -1,6 +1,7 @@
 """Offline release checks. No device, developer cache or network needed."""
 import hashlib
 import io
+import json
 from pathlib import Path
 import subprocess
 import tarfile
@@ -21,12 +22,46 @@ class LicensingTests(unittest.TestCase):
         self.assertEqual(len(sources.alpine_packages()), 50)
         self.assertEqual(len(list(sources.crates())), 323)
         self.assertEqual(len(list(sources.zigbee_sources())), 4)
-        self.assertEqual(len(inputs), 434)
+        self.assertEqual(len(inputs), 446)
         self.assertIn(sources.BOOTSTRAP_SOURCE, inputs)
         self.assertTrue(all(i.url.startswith("https://") for i in inputs))
         self.assertTrue(all(n.startswith(("licensing/", "installer/licenses/"))
                             or n in {"LICENSE", "installer/Cargo.lock", "linux/package-lock.json",
-                                     "linux/Inter-LICENSE.txt"} for n in sources.PUBLIC))
+                                     "linux/matter/package-lock.json", "linux/Inter-LICENSE.txt"}
+                            for n in sources.PUBLIC))
+
+    def test_matter_sources_match_the_worker_including_nested_dependencies(self):
+        packages = list(sources.matter_sources())
+        self.assertEqual(len(packages), 12)
+        self.assertTrue(all(len(item.checksum) == 128 for item in packages))
+        names = {item.name for item in packages}
+        self.assertIn("matter/noble-hashes-2.4.0.tgz", names)
+        self.assertIn("matter/noble-hashes-2.5.1.tgz", names)
+        self.assertFalse(any("esbuild" in name or "ciphers" in name for name in names))
+        self.assertIn("licensing/matter/NOTICES.txt", sources.PUBLIC)
+        self.assertIn("linux/matter/package-lock.json", sources.PUBLIC)
+
+    def test_matter_rejects_changed_locks_and_untrusted_sources(self):
+        lock_path = "linux/matter/package-lock.json"
+        notice_path = "licensing/matter/NOTICES.txt"
+        for path in (lock_path, notice_path):
+            (self.folder / path).parent.mkdir(parents=True)
+            (self.folder / path).write_bytes((sources.ROOT / path).read_bytes())
+        locked = json.loads((self.folder / lock_path).read_bytes())
+        main = locked["packages"]["node_modules/@matter/main"]
+        with patch.object(sources, "ROOT", self.folder):
+            notice = self.folder / notice_path
+            complete = notice.read_text(encoding="utf-8")
+            notice.write_text(complete.split("\n", 1)[1], encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "Incomplete Matter notices"):
+                list(sources.matter_sources())
+            notice.write_text(complete, encoding="utf-8")
+            for key, changed in (("version", "9.0.0"), ("resolved", "https://example.org/package.tgz"),
+                                 ("integrity", "sha512-YQ=="), ("license", "MIT")):
+                with self.subTest(key=key), patch.dict(main, {key: changed}):
+                    (self.folder / lock_path).write_text(json.dumps(locked))
+                    with self.assertRaisesRegex(ValueError, "Matter"):
+                        list(sources.matter_sources())
 
     def test_cache_rejects_missing_changed_or_unsafe_files(self):
         for name in ("../private", "/other", "x\\y", "x/./a", "C:/file"):

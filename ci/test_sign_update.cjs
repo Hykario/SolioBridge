@@ -5,8 +5,30 @@ const crypto = require("node:crypto");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { signRelease } = require("./sign-update.cjs");
+const { signRelease, signPackage } = require("./sign-update.cjs");
+const { names } = require("../linux/app-update.cjs");
 const { target, verify } = require("../linux/updates.cjs");
+
+test("the signer refuses a missing or changed Matter worker before packaging", t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "solio-worker-"));
+  t.after(() => fs.rmSync(root, { recursive: true }));
+  const { privateKey, publicKey } = crypto.generateKeyPairSync("ed25519");
+  const trust = { version: "v1.0.0", publicKey: publicKey.export({ type: "spki", format: "pem" }) };
+  const output = path.join(root, "bad.sbu");
+  const worker = path.join(root, "dev/work/linux/matter/matter.mjs");
+  for (const dir of ["linux/matter", "installer", "dev/work/linux/matter"])
+    fs.mkdirSync(path.join(root, dir), { recursive: true });
+  const paths = require("../installer/firmware.json");
+  assert.equal(paths["matter.mjs"], "opt/matter.mjs");
+  fs.writeFileSync(path.join(root, "installer/firmware.json"), JSON.stringify({"matter.mjs":paths["matter.mjs"]}));
+  for (const name of names) fs.writeFileSync(path.join(root, "linux", name), "// fixture");
+  fs.writeFileSync(path.join(root, "linux/matter/SHA256SUMS"), "0".repeat(64) + "  matter.mjs\n");
+  const sign = () => signPackage(trust.version, output, privateKey, trust, root);
+  assert.throws(sign, /matter\.mjs/);
+  fs.writeFileSync(worker, "changed");
+  assert.throws(sign, /checksum mismatch/);
+  assert.equal(fs.existsSync(output), false);
+});
 
 test("the release signer requires the embedded tag and Ed25519 pin before writing", (t) => {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), "solio-sign-"));

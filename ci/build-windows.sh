@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # Run from the checkout root in the disposable x86-64 Linux job.
 set -euo pipefail
-# The optional Matter bundle is outside the release source inventory.
-unset SOLIO_MATTER_BUNDLE
 export LC_ALL=C.UTF-8
 target=x86_64-pc-windows-gnu
 dist=dev/work/linux/distribution

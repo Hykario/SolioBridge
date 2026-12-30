@@ -77,24 +77,44 @@ class VendorPackage(unittest.TestCase):
 
 
 class Maintenance(unittest.TestCase):
+    def test_installer_folder_and_direct_private_archive_select_the_same_images(self):
+        with tempfile.TemporaryDirectory() as work:
+            installer = Path(work)
+            release = installer / "release"
+            (release / "release").mkdir(parents=True)
+            (release / "first.img").touch()
+            (release / "release/PERSISTENT").touch()
+            with self.assertRaisesRegex(ValueError, "private release"):
+                cleanup.archive_path(installer)
+            (release / "release/PRIVATE").touch()
+            self.assertEqual(cleanup.archive_path(installer), release)
+            self.assertEqual(cleanup.archive_path(release), release)
+            with self.assertRaisesRegex(ValueError, "private release"):
+                cleanup.archive_path(installer / "stock")
+
     def test_requires_fresh_snapshot_current_p6_review_and_explicit_deletion(self):
         image = b"A" * 4096
         job = Mock(custom=image)
-        for fault in ("no capture", "bad trees", "wrong p6", "dry run", "changed trees", "success"):
+        for fault in ("no capture", "bad trees", "wrong p6", "dry run", "changed archive",
+                      "no second capture", "same capture", "changed p6", "changed trees",
+                      "still cached", "success"):
             with self.subTest(fault=fault):
                 board = Mock()
                 board.shell.side_effect = [
-                    ("bad" if fault == "wrong p6" else digest(image)) + "  -", "BRIDGE_CACHE_REMOVED"
+                    ("bad" if fault == "wrong p6" else digest(image)) + "  -", "BRIDGE_CACHE_REMOVED",
+                    ("bad" if fault == "changed p6" else digest(image)) + "  -",
                 ]
+                after = {"same capture": "new", "no second capture": None}.get(fault, "after")
                 with (
-                    patch.object(cleanup.flash, "rehearse_restore", return_value=None if fault == "no capture" else "new"),
+                    patch.object(cleanup.flash, "rehearse_restore",
+                                 side_effect=[None if fault == "no capture" else "new", after]) as rehearse,
+                    patch.object(cleanup.flash, "plan", return_value=None if fault == "changed archive" else job),
                     patch.object(cleanup, "review", return_value=("d" * 64, b"trees"),
                                  side_effect=ValueError if fault == "bad trees" else None),
                     patch.object(cleanup.data, "guard"),
                     patch.object(cleanup, "stage_file") as stage,
-                    patch.object(cleanup.data, "snapshot", return_value="after"),
                     patch.object(cleanup, "snapshot", return_value=("digest", b"" if fault == "changed trees" else b"trees")),
-                    patch.object(cleanup, "inspect", return_value=b""),
+                    patch.object(cleanup, "inspect", return_value=b"/SStarOta.bin.gz/" if fault == "still cached" else b""),
                     patch("builtins.print"),
                 ):
                     args = board, "ip", "folder", job, "uuid", "e" * 64, fault != "dry run"
@@ -103,11 +123,14 @@ class Maintenance(unittest.TestCase):
                     else:
                         with self.assertRaises(ValueError):
                             cleanup.maintenance(*args)
-                    if fault in ("success", "changed trees"):
+                    if fault in ("success", "changed trees", "changed p6", "still cached",
+                                 "no second capture", "same capture"):
                         stage.assert_called_once()
-                        self.assertTrue(board.shell.call_args.args[0].startswith("sh /tmp/cleanup.sh "))
+                        self.assertTrue(board.shell.call_args_list[1].args[0].startswith("sh /tmp/cleanup.sh "))
+                        self.assertEqual(rehearse.call_count, 2)
                     else:
                         stage.assert_not_called()
+                        self.assertEqual(rehearse.call_count, 1)
 
 
 @unittest.skipUnless(os.name == "posix" and all(shutil.which(x) for x in ("mkfs.ext4", "e2fsck", "debugfs")),

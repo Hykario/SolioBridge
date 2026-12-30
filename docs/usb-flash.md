@@ -61,7 +61,7 @@ The [rollback rehearsal](../linux/README.md#write-or-restore-p6) passed on the p
 
 **1.0.0 upgrade and recovery tests on V1.1**
 
-The 50,663,424-byte personalized Linux build retained the optional Matter runtime from the previous installation. The standard Windows package excludes that runtime. In the physical RAM trial, the dashboard displayed **SolioBridge v1.0.0**, Mosquitto was online and the shared browser session opened Zigbee2MQTT onboarding. The unprivileged user read 36 °C from the chip. Both factory addresses and the HTTPS certificate matched the previous archive. The encrypted backup from the installed system validated against the original HTTPS key and contained a coordinator and one paired button. The read-only recovery rehearsal checked five changed p8 extents.
+The 50,663,424-byte personalized Linux build retained the optional Matter runtime from the previous installation. The v1.0.0 Windows package excluded that runtime. In the physical RAM trial, the dashboard displayed **SolioBridge v1.0.0**, Mosquitto was online and the shared browser session opened Zigbee2MQTT onboarding. The unprivileged user read 36 °C from the chip. Both factory addresses and the HTTPS certificate matched the previous archive. The encrypted backup from the installed system validated against the original HTTPS key and contained a coordinator and one paired button. The read-only recovery rehearsal checked five changed p8 extents.
 
 The physical upgrade replaced 12,369 blocks of 4,096 bytes at the start of p6. All three live p8 snapshots matched. The full 503,316,480-byte readback matched the planned disk including unchanged p7 and p8. After the authenticated kernel boot, the dashboard and Zigbee2MQTT presented the original certificate, storage was persistent and Zigbee2MQTT and Mosquitto were running.
 
@@ -103,7 +103,9 @@ For a desktop installer backup, `STOCK` is the run's `stock/` subdirectory and `
 
 For a **first installation**, run `python linux/bridge_macs.py --port PORT STOCK` after both stock reads have passed, before running `prepare.sh`. Power-cycle when prompted. The [reader](../linux/bridge_macs.py) boots p7 read-only, verifies the data volume, mounts p8 read-only without journal replay and runs the vendor address reader with its companion service. The command leaves p8 unmounted. Keep `STOCK/factory-macs.json` in the same private archive. It is bound to the verified stock digest.
 
-Run `bash firmware/prepare.sh STOCK NEW IP`. For the same board at the same address, `bash firmware/prepare.sh STOCK NEW IP CURRENT` reuses the current access files. The [preparation script](../firmware/prepare.sh) verifies both stock reads, copies them to the new archive and checks the published bootstrap against its pinned SHA-256. It extracts the base, installs the gateway, dashboard and HTTPS code from this checkout, then repacks the XZ filesystem with [board-root.sh](../linux/board-root.sh). It checks the partition map, kernel CRCs and release before exiting. It never opens a serial port.
+First [build and verify the Matter worker](../linux/sensors.md#build-and-verification) with `python -B linux/matter/build.py` on a PC with Node.js 24 and npm. Use the same checkout for Linux or WSL packaging, or copy `dev/work/linux/matter/matter.mjs` to that path in the matching checkout.
+
+Run `bash firmware/prepare.sh STOCK NEW IP`. For the same board at the same address, `bash firmware/prepare.sh STOCK NEW IP CURRENT` reuses the current access files. The [preparation script](../firmware/prepare.sh) verifies the worker and both stock reads, copies the captures to the new archive and checks the published bootstrap against its pinned SHA-256. It extracts the base, installs the gateway, Matter worker, dashboard and HTTPS code from this checkout, then repacks the XZ filesystem with [board-root.sh](../linux/board-root.sh). It checks the partition map, kernel CRCs and release before exiting. It never opens a serial port.
 
 The [radio packer](../linux/radio-pack.py) adds the stock `aic_load_fw`, `aic8800_fdrv` and `aic_btusb` modules for Linux `6.1.111-rt42` and 15 (V1.1.0) or 16 (V1.2.0 and V1.3.0) files from `/lib/firmware/aic8800D80/`. It extracts only the [listed radio files](../linux/radio-pack.json) from p6 in `NEW/first.img` and checks each digest. Use the same board's original capture. The three modules match across all three releases. V1.2.0 changes ten firmware or configuration files and adds `fw_patch_8800d80_u02_ext1.bin`. A new set requires review of all files together before adding its hashes. Keep development kernel modules out of this build. The [Alpine packages](../firmware/README.md#requirements) supply only `hostapd`, `hostapd_cli` and `dnsmasq`.
 
@@ -153,23 +155,28 @@ The [PCUPID boot guide](https://doc.comake.online/Pcupid_DLC173V2.3.3_disp_sigdo
 
 U-Boot identified MSC 0 as LYXSD SD NAND on a four-bit, 48 MHz bus. Linux reported 983,040 sectors of 512 bytes each (480 MiB). Both disk captures confirmed these DOS partition entries.
 
-| Partition | Start sector | Sector count | Type (hex) | Observed use |
-| --- | ---: | ---: | --- | --- |
-| 1 | 8649 | 8649 | 06 | FAT16 with `IPL`, `IPL_CUST`, `UBOOT`, `OPTEE` and `TF_A` |
-| 2 | 17298 | 961 | 83 | All 492,032 bytes were `0xff` in both stock reads. Purpose unknown. Preserve. |
-| 3 | 18259 | 21142 | 83 | Stock `/misc`. FirmwareFS metadata includes audio and boot logo settings. |
-| 4 | 39401 | 942741 | 05 | Extended partition containing the logical partition chain for p5–p8 |
-| 5 | 39417 | 21126 | 83 | Signed kernel and device tree |
-| 6 | 60559 | 262337 | 83 | Normal root, read-only SquashFS |
-| 7 | 322912 | 49956 | 83 | Factory root, read-only SquashFS |
-| 8 | 372884 | 609274 | 83 | ext4, stock `/data` and SolioBridge data in `/bridgemax/app` |
+| Partition | Size (MiB) | Start sector | Sector count | Type (hex) | Observed use |
+| --- | ---: | ---: | ---: | --- | --- |
+| p1 | 4.22 | 8649 | 8649 | 06 | FAT16 with `IPL`, `IPL_CUST`, `UBOOT`, `OPTEE` and `TF_A` |
+| p2 | 0.47 | 17298 | 961 | 83 | All 492,032 bytes were `0xff` in both stock reads. Purpose unknown. Preserve. |
+| p3 | 10.32 | 18259 | 21142 | 83 | Stock `/misc`. FirmwareFS metadata includes audio and boot logo settings. |
+| p4 | 460.32 | 39401 | 942741 | 05 | Extended partition containing the logical partition chain for p5–p8 |
+| p5 | 10.32 | 39417 | 21126 | 83 | Signed kernel and device tree |
+| p6 | 128.09 | 60559 | 262337 | 83 | Normal root, read-only SquashFS |
+| p7 | 24.39 | 322912 | 49956 | 83 | Factory recovery root, read-only SquashFS |
+| p8 | 297.50 | 372884 | 609274 | 83 | ext4, stock `/data` and SolioBridge data in `/bridgemax/app` |
+
+Count p5–p8 once when adding capacities. The p4 container adds no storage. The remaining 4.69 MiB outside p1–p3 and p5–p8 includes boot data, partition records and gaps.
+
+Clearing p7 would leave p8 the same size and disable the [verified recovery path](../linux/recovery.md#standalone-recovery-candidate). In an offline copy of the partition table, removing p7 from the logical partition chain renumbered the data partition to p7. The [layout check](../linux/bridge_clone.py) rejected the changed link after p6. [Storage startup](../linux/bridge-storage.sh) requires p8.
 
 **Preserve the extended partition chain.** The last sector of p8 is 982,157, which is 16 sectors beyond the last sector described by p4. Both are within the disk. Do not let a partition editor resize or repair this layout.
 
 - **Before p1**, sector 632 contains U-Boot environment strings including `bootcmd` and `bootargs`. Keep the entire disk capture. Partition files alone omit this region.
 - **p1** contains separate U-Boot and OP-TEE device trees. Offline decompilation found a four-bit, 48 MHz MMC0 configuration in U-Boot. Its power and card-detect pads are both `0xffff`, while Linux specifies PAD16 and PAD15. Do not copy the Linux power settings into a replacement loader without board measurements.
 - **p5** contains two nested legacy images. Both header and payload CRCs passed. The outer payload spans 3,855,108 bytes. The ARM64 header at byte 64 reports 3,854,756 payload bytes, with load and entry addresses of `0x20200000`. XZ data begins at byte 128. Preserve the 288-byte trailer beginning with `SSTARSBT`. Its complete format is unverified.
-- **V1.1.0 stock p6** uses SquashFS 4.0 with XZ, 128 KiB blocks, 6,180 inodes and 81,089,774 bytes used. The default boot arguments select `init=/linuxrc` and `console=null`. **p7** reports 13,807,740 bytes used. Keep these read-only boot filesystems separate from application data.
+- **V1.1.0 stock p6** uses SquashFS 4.0 with XZ, 128 KiB blocks, 6,180 inodes and 81,089,774 bytes used. The default boot arguments select `init=/linuxrc` and `console=null`.
+- **V1.1.0 stock p7** matched across both disk captures. Its read-only recovery filesystem occupies 13,807,740 bytes and includes the [factory address tools](../linux/bridge_macs.py). The remaining 11,769,732 bytes contained only `0x00` and `0xff` padding. The recovery image's `/data` directory was empty. The [downloaded update cache](../linux/recovery.md#downloaded-ota-cache-on-p8) lives on p8.
 
 ### Partition 8
 
@@ -185,11 +192,11 @@ An offline rollback test used the captured p8 from the reboot test. Applying the
 
 ## Physical board compatibility
 
-The physical tests used the installed kernel and device tree. The [development kernel](../linux/README.md#bridge-mt-v11-hardware-profile) is unsigned and has only been checked off the board.
+All physical boots used the installed SONOFF kernel and device tree. The bridge unpacked and verified both unsigned [development images](../linux/README.md#bridge-mt-v11-hardware-profile) in RAM under that kernel.
 
 ### Stock device tree comparison
 
-The inner p5 kernel payload decompressed to 12,306,944 bytes. Its 103,519-byte device tree starts at byte 11,919,760. This is the packaged tree before U-Boot changes. Keep the extracted tree private. After building the diskless test, use `python3 linux/check_ram_tree.py --reference /path/to/reference.dtb` with device-tree-compiler.
+The inner p5 kernel payload decompressed to 12,306,944 bytes. Its 103,519-byte device tree starts at byte 11,919,760. This is the packaged tree before U-Boot changes. Keep the extracted tree private. After building the hardware probe, use `python3 linux/check_ram_tree.py --hardware --reference /path/to/reference.dtb` with device-tree-compiler.
 
 | Area | Verified configuration |
 | --- | --- |
@@ -205,17 +212,35 @@ The stock tree maps SDMMC0 to GPIOE_00 through GPIOE_05 (D1, D0, CLK, CMD, D3, D
 
 DLC173 V2.3.3 (2025-09-18) ships Comake Pi D1 eMMC configurations. Its `sdmmc.ext4fs.tfa.partition.config` assumes 4 GiB, kernel on p2, writable root on p3 and customer data on p6. **Never apply that layout or a full factory upgrade to this board.**
 
-The [offline build](../linux/README.md#dlc173-v233-offline-board-build) produced a 3,185,108-byte unsigned Linux 6.1.111-rt42 image with a 43,390-byte embedded tree. The decompressed image matched the SDK helpers' output. The 42,569,728-byte development SquashFS passed three boots with a separate QEMU kernel. These tests cover packaging and virtual startup only.
+The [offline build](../linux/README.md#dlc173-v233-offline-board-build) produced a 3,185,108-byte unsigned Linux 6.1.111-rt42 image with a 43,390-byte embedded tree. The decompressed image matched the SDK helpers' output. The 42,582,016-byte development SquashFS passed three boots with a separate QEMU kernel. These tests cover packaging and virtual startup only.
 
 ### Replacing the kernel on p5
 
-The [hardware profile](../linux/README.md#bridge-mt-v11-hardware-profile) produced a separate 3,969,156-byte unsigned image with a 52,598-byte device tree. Rebuilding the tree from this board's p5 DTB reproduced it byte for byte. The image fits the 10 MiB read window, but uses one legacy header and has no verified [boot authorization](#secure-boot-status). Normal p6 startup and p7 recovery both load Linux from p5.
+**Keep the installed p5 intact.** Normal p6 startup and p7 recovery both load Linux from p5. The existing [RAM trial](../linux/bridge_trial.py) runs a different root filesystem under that same authenticated kernel.
+
+The [hardware profile](../linux/README.md#bridge-mt-v11-hardware-profile) produced a 4,048,340-byte unsigned Linux 6.1.111-rt42 image for V1.1. Both CRCs, XZ decompression and the embedded 54,203-byte tree passed offline checks. It has one legacy header and no verified [boot authorization](#secure-boot-status). The [image check](../linux/dlc173-check.py) leaves 352 bytes in the 10 MiB read window for the stock outer header and trailer. It also checks that the ARM64 runtime extent at `0x20200000` ends by `0x21000000`, the second address in the stock authentication command.
+
+The [tree check](../linux/check_ram_tree.py) verifies the original OP-TEE SMC interface, SPI 31 interrupt, pad tables, RIU timeout controller and PWM order. The kernel includes the pad initialization driver, zram, XZ SquashFS, TEE and OP-TEE. DLC173's PWM core allocates one number per controller as it probes. Keep channels 0 through 5 ahead of the [RGB channels](software.md#peripheral-support-on-the-stock-kernel) so the panel can find pwmchip6 through pwmchip8.
+
+The three V1.1.0 AIC modules had matching version strings and resolvable symbols even when the SDK layouts of `wireless_dev`, `wiphy`, `mm_struct` and `vm_area_struct` differed. Enabling `CFG80211_WEXT`, `SWAP` and `KSM` aligned those layouts. This enables kernel support only. The probe activates no swap or page merging. Comparing DWARF from the stock modules and the rebuilt USB, wireless, network, Bluetooth and module loader objects found matching sizes, named member offsets and bitfield widths for 710 shared structures. The required symbols resolved in [startup order](../linux/bridge-hardware.sh). This static comparison cannot establish full binary compatibility or radio operation.
+
+The [diskless build](../linux/hardware-ram.sh) excludes MMC, ATA, SCSI and USB storage, disables SD NAND and removes its eight pad entries. It embeds a small [initramfs](../linux/hardware-probe.sh) because the full gateway would overlap the compressed input at `0x23000000`. DLC173's `early_atags_to_fdt` replaces the embedded boot arguments when the loader supplies a command line. A supported RAM loader must preserve `console=ttyS0,115200n8 rdinit=/init LX_MEM=0x1000000000,0x1FB00000 cma=2M`. Neither development kernel has booted on this board.
+
+**Physical RAM checks on V1.1, SDK 197.** U-Boot authenticated p5 and started p7 read-only. Complete p5 and p7 SHA-256 digests matched the stock archive. With p6 and p8 unmounted, all 76 selected live properties matched the stock DTB and the hardware tree. These covered CPUs, clocks, OP-TEE, UARTs, Ethernet, audio, USB, pins, PWM and SD. The diskless tree differed on two of those properties as intended, SD controller status and the padmux table.
+
+The bridge received the images over the encrypted staging channel in tmpfs. For each, SHA-256 matched the host copy before and after XZ decompression and for the extracted DTB. The diskless image measured 4,762,308 bytes packed and 13,064,704 bytes expanded, with a 54,059-byte tree. Its ARM64 memory extent ended at `0x20ec0000`. The embedded initramfs matched the build, and its BusyBox ran natively and syntax-checked `/init`. After resetting zram and restarting normally, the original certificate, persistent storage, running gateway and local broker were confirmed.
+
+**Virtual tests.** QEMU virt used four Cortex-A35 CPUs, 507 MiB RAM and `initcall_blacklist=sstar_init_late` because it lacks SigmaStar power registers. All virtual kernels used QEMU's device tree.
+
+- The [diskless probe](../tests/test_hardware_probe.py) detected a missing network interface, then passed with a restricted virtio network and no disks. Both boots restarted as expected.
+- A separate build with read-only virtio disks mounted the V1.1.0 capture's p6 and p7 as XZ SquashFS. It copied a 50,900,992-byte SolioBridge root into zram, matched the full SHA-256 readback, mounted it read-only and reset zram to zero capacity.
+- A separate boot with the portable initramfs passed the Node.js, loopback MQTT and Zigbee2MQTT onboarding checks. The virtual tests exclude the physical boot chain, storage controller, trusted firmware and radios.
 
 Before any p5 write on a spare bridge, verify all three requirements.
 
 1. Demonstrate a recovery method that can restore the original p5 without booting it. The current [p7 procedure](../linux/README.md#write-or-restore-p6) restores p6 and p8 only. A complete backup alone cannot start that procedure.
 2. Obtain a board-supported way to authenticate and boot a development kernel. Start in RAM with storage disabled. Verify the console, memory reservations and Ethernet before testing read-only storage access.
-3. Check maintenance and hardware support. The tested development configuration lacks zram for [RAM trials](../linux/bridge_trial.py) and TEE support for the [factory address reader](../linux/bridge_macs.py). The [development tree](../linux/hardware_tree.py) also drops the stock `/firmware/optee` node. An isolated Kconfig check accepted `BLK_DEV`, `ZRAM`, `TEE` and `OPTEE` as built-ins. Physical tests of those changes, both roots and the radio modules remain outstanding.
+3. Verify both roots, zram transfers, the [factory address reader](../linux/bridge_macs.py), provisioned addresses and radio operation on physical hardware. Keep the existing flash and full readback checks.
 
 Keep the [board-specific DDR initialization](https://doc.comake.online/Pcupid_DLC173V2.3.3_disp_sigdoc_en/platform/BSP/partitionfile_en.html) on p1. Changing p1 would additionally require a verified [independent loader](#usb-ram-boot-compatibility) for this DDR3 board.
 

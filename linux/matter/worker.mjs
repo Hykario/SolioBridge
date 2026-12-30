@@ -11,10 +11,13 @@ function shutdown() {
 }
 process.on("disconnect", shutdown);
 process.on("SIGTERM", shutdown);
+function send(event) {
+  if (!done && process.connected) process.send(event);
+}
 process.on("message", data => {
   if (done) return;
   queue = queue.then(async () => {
-    if (!instance) instance = await bridge({...data, send:event => process.send(event)});
+    if (!instance) instance = await bridge({...data, send});
     else await instance.report(data.id, data.value);
   }).catch(() => process.exit(1));
 });

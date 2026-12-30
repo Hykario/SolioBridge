@@ -18,16 +18,25 @@ for (const item of output.imports) {
 }
 const packages = JSON.parse(readFileSync("package-lock.json", "utf8")).packages;
 const licenses = new Map();
+const included = new Set(Object.keys(output.inputs).map(name =>
+  name.match(/^.*node_modules\/(?:@[^/]+\/)?[^/]+(?=\/)/)?.[0]).filter(Boolean));
 for (const [path, {version, license}] of Object.entries(packages)) {
-  if (!path || !Object.keys(output.inputs).some(name => name.startsWith(path + "/"))) continue;
+  if (!included.delete(path)) continue;
   if (!["Apache-2.0", "MIT"].includes(license)) throw Error("Review component " + path);
   const text = readFileSync(path + "/LICENSE", "utf8").trim();
   const group = licenses.get(text) ?? [];
   group.push(path.split("node_modules/").pop() + " " + version + " (" + license + ")");
   licenses.set(text, group);
 }
+if (included.size) throw Error("Unlocked dependencies: " + [...included].join(", "));
 const notices = [...licenses].map(([text, names]) => names.join("\n") + "\n" + text).join("\n\n");
 if (!notices.includes("@matter/main") || !notices.includes("@noble/")) throw Error("Missing licenses");
-const source = result.outputFiles[0].text + "\n/*! SolioBridge bundled dependencies\n" +
-  notices.replaceAll("*/", "* /") + "\n*/\n";
-writeFileSync(test ? "check.mjs" : "matter.mjs", source);
+if (process.argv.includes("--notices")) {
+  process.stdout.write(notices + "\n");
+} else {
+  if (!test && readFileSync("NOTICES.txt", "utf8") !== notices + "\n")
+    throw Error("Review the Matter dependency sources and regenerate licensing/matter/NOTICES.txt");
+  const source = result.outputFiles[0].text + "\n/*! SolioBridge bundled dependencies\n" +
+    notices.replaceAll("*/", "* /") + "\n*/\n";
+  writeFileSync(test ? "check.mjs" : "matter.mjs", source);
+}

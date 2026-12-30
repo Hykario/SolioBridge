@@ -21,6 +21,7 @@ const persistent = wired
   ? fs.existsSync("/run/bridge-persistent")
   : !board || read("/proc/mounts").includes(" /data ext4 rw,");
 const appUpdate = wired && persistent ? require("./app-update.cjs") : null;
+const trial = () => appUpdate && fs.existsSync("/run/update-trial");
 const fixture = !board && arg("fixture") === "1",
   host = "127.0.0.1:" + (board ? "8081" : arg("port"));
 const dir = "/data/app/",
@@ -277,7 +278,7 @@ function launch(requested = false, edit) {
   if (wired) delete env.Z2M_ONBOARD_FORCE_RUN;
   else if (cfg.mode === "setup") env.Z2M_ONBOARD_FORCE_RUN = "1";
   const started = performance.now();
-  const args = ["node_modules/zigbee2mqtt/index.js"];
+  const args = [modules + "zigbee2mqtt/index.js"];
   if (wired && persistent && fs.existsSync(coordinator)) {
     env.BRIDGE_RESUME = "1";
     args.unshift("--require", "./bridge-zigbee.cjs");
@@ -348,10 +349,11 @@ const sensors = wired && !recovery
 // Deliberately absent from handle() and the web proxy. Only the physical
 // hold, release and confirmation sequence calls this function.
 async function factoryReset() {
-  if (!wired || !persistent || busy || rebootPending) throw Error("Gateway busy");
+  if (!wired || !persistent || busy || rebootPending || trial()) throw Error("Gateway busy");
   rebootPending = true;
   try {
     await stop(true);
+    transfer?.close();
     write("/run/bridge-control/factory-reset", "1");
   } catch (error) {
     rebootPending = false;
@@ -414,13 +416,14 @@ function status() {
     z2m: mib(z, "VmRSS"),
     manager: mib(read("/proc/self/status"), "VmRSS"),
     uptime: Math.round(os.uptime()),
-    version: require("./node_modules/zigbee2mqtt/package.json").version,
+    version: require(modules + "zigbee2mqtt/package.json").version,
     // Reserved blocks are unavailable to the unprivileged gateway account.
     storage: Math.round(((disk.blocks - disk.bfree + disk.bavail) * disk.bsize) / 1048576),
     free: Math.round((disk.bavail * disk.bsize) / 1048576),
     slot: arg("slot"),
     release: wired ? require("./updates.cjs").policy.version : undefined,
-    ...appUpdate?.status(),
+    updateFailed: !!appUpdate && fs.existsSync("/run/update-failed"),
+    updateTrial: !!trial(),
     build: wired ? read("/etc/bridge-hardware").trim() : arg("build"),
     network: read("/run/netmode").trim(),
     address: os.networkInterfaces().eth0?.find((i) => i.family === "IPv4")?.address,
@@ -438,10 +441,17 @@ function status() {
     logs,
   };
 }
-let busy = false, rebootPending = false;
+let busy = false, rebootPending = false, transfer;
 if (recovery) return;
+const modules = appUpdate && fs.existsSync("/run/zigbee/node_modules") ? "/run/zigbee/node_modules/" : __dirname + "/node_modules/";
+const software = appUpdate && {
+  tag: require("./updates.cjs").policy.version,
+  z2m: require(modules + "zigbee2mqtt/package.json").version,
+  herdsman: require(modules + "zigbee-herdsman/package.json").version,
+};
+transfer = appUpdate?.transfer("/data/app", software);
 if (radio) radio.announce();
-const asset = name => appUpdate ? appUpdate.asset(name) : fs.readFileSync(name);
+const asset = name => fs.readFileSync(name);
 const page = asset("index.html");
 const icon = !wired && fs.readFileSync("soliobridge.png");
 async function stopForSnapshot(all) {
@@ -454,13 +464,51 @@ async function stopForSnapshot(all) {
   }
   return running;
 }
+function scheduleReboot(send) {
+  rebootPending = true;
+  send(200, "Rebooting");
+  setTimeout(() => {
+    try {
+      fs.writeFileSync("/run/bridge-control/reboot", "1");
+    } catch {
+      rebootPending = false;
+      log("Reboot request failed. Restart the gateway service.");
+    }
+  }, 750);
+}
 async function handle(route, data, send) {
   if (snapshots?.pending() && route !== "/reboot" && route !== "/diagnostics")
     return send(409, "Restore interrupted. Reboot to finish.");
+  if (trial() && route !== "/diagnostics") return send(409, "Validating the update.");
   if (route === "/updates" && appUpdate) {
-    if (["inspect-package", "install-package"].includes(data?.action))
-      return appUpdate.handle(data, send, () => handle("/reboot", {}, send));
-    return require("./updates.cjs").handle(data, send);
+    const releases = require("./updates.cjs");
+    if (data?.action === "check") return releases.handle(data, send, software);
+    let stopped = false;
+    try {
+      if (data.action === "download-status") return send(200, releases.downloadStatus(data.id));
+      if (releases.downloading()) return send(409, "Download in progress.");
+      if (data.action === "download-package")
+        return send(200, releases.startDownload(data.signature, data.scope, transfer));
+      if (data.action === "inspect-package") return send(200, appUpdate.inspect(data.package, data.scope, software));
+      if (data.action === "begin-package") return send(200, transfer.begin(data.package, data.scope));
+      if (data.action === "package-chunk")
+        return send(200, transfer.chunk(data.id, data.offset, Buffer.from(data.bytes, "base64")));
+      if (data.action !== "install-package") return send(400, "Invalid update request.");
+      if (!["Running", "Setup ready", "Listening", "Client attached"].includes(phase))
+        return send(409, "Wait for gateway startup.");
+      await transfer.finish(data.id, async () => {
+        const previous = phase;
+        stopped = true;
+        await stopForSnapshot(true);
+        return previous;
+      });
+      return scheduleReboot(send);
+    } catch (error) {
+      if (stopped) { startBroker(); launch(); }
+      if (stopped || error.code === "ENOSPC" || error.message === "Storage full")
+        return send(507, "Could not safely stage the update.");
+      return send(400, "Invalid update package.");
+    }
   }
   if (route === "/diagnostics" && wired) return send(200, require("./diagnostics.cjs").report(status()));
   if (route === "/radio" && radio) {
@@ -494,18 +542,9 @@ async function handle(route, data, send) {
   }
   if (route === "/reboot") {
     if (!wired || !persistent) return send(403, "Persistent Ethernet profile required.");
+    transfer?.close();
     await stop(true);
-    rebootPending = true;
-    send(200, "Rebooting");
-    setTimeout(() => {
-      try {
-        fs.writeFileSync("/run/bridge-control/reboot", "1");
-      } catch {
-        rebootPending = false;
-        log("Reboot request failed. Restart the gateway service.");
-      }
-    }, 750);
-    return;
+    return scheduleReboot(send);
   }
   if (route === "/shutdown") {
     await stop(true);
@@ -633,9 +672,7 @@ http
       return res.end(page);
     }
     if (req.method === "GET" && req.url === "/status") {
-      // Commit the trial only after the dashboard can request a full status.
       const report = status();
-      if (appUpdate) res.once("finish", () => appUpdate.ready());
       return send(200, report);
     }
     if (req.method === "GET" && req.url === "/setup-status" && radio) {

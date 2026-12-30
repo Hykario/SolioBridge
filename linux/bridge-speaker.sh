@@ -36,12 +36,10 @@ case "${1:-}" in
         ;;
     play|new|pending|claimed|holding|release|cancelled|resetting|failed|address)
         test -f "$ready"
-        # Fixed attenuation steps below the tested ceiling, never a raw mixer value.
+        # Zero is silent and never starts playback. Attenuate by 6 dB (48
+        # mixer steps) per 25 percentage points below the tested ceiling.
         case "${2:-}" in
-            25) level=319 ;;
-            50) level=367 ;;
-            75) level=415 ;;
-            100) level=463 ;;
+            [1-9]|[1-9][0-9]|100) level=$((463 - ((100 - $2) * 48 + 12) / 25)) ;;
             *) exit 2 ;;
         esac
         amixer -q -c 0 cset 'name=DAC Playback Volume' "$level,$level"

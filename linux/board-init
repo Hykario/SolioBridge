@@ -3,6 +3,8 @@
 set -eu
 export PATH=/sbin:/bin:/usr/sbin:/usr/bin
 trap 'echo "Bridge startup stopped"; while :; do sleep 3600; done' EXIT
+# Only the read-only p6 bootstrap mounts storage and selects the runtime.
+bootstrap() {
 mount -t proc proc /proc
 if [ -f /etc/bridge-stock-root ]; then
     grep -qs ' /dev devtmpfs ' /proc/mounts || mount -t devtmpfs devtmpfs /dev
@@ -42,7 +44,9 @@ echo offline >/run/netmode
 if [ -f /etc/bridge-hardware ]; then
     hostname bridge-mt-test
     touch /run/resolv.conf
-    /usr/sbin/bridge-hardware network &
+    if [ ! -f /etc/bridge-web/p8.sha256 ] || [ "$$" != 1 ] || [ -b /dev/vda ]; then
+        /usr/sbin/bridge-hardware network &
+    fi
 fi
 volume=
 for arg in $(cat /proc/cmdline); do
@@ -59,8 +63,16 @@ case "$volume" in
         test "$$" = 1
         test -f /etc/bridge-web/p8.sha256
         mount -t tmpfs -o size=1m,mode=755,nodev,nosuid,noexec tmpfs /data
-        /usr/sbin/bridge-storage start
-        /usr/sbin/bridge-storage watch &
+        /usr/sbin/bridge-storage start || {
+            if [ -f /run/update-trial ]; then sync; reboot -f; fi
+            exit 1
+        }
+        if [ -f /run/update-trial ]; then
+            supervisor=/opt/boot-update.cjs
+            if [ -f /mnt/opt/boot-update.cjs ]; then supervisor=/mnt/opt/boot-update.cjs; fi
+            (node "$supervisor" watch || { sync; reboot -f; }) &
+        fi
+        if [ -f /run/release/linuxrc ]; then exec /run/release/linuxrc updated-runtime; fi
         ;;
     "")
         echo "No data volume configured. Settings are temporary."
@@ -76,7 +88,12 @@ case "$volume" in
         mount -t ext4 -o nodev,nosuid,noexec,noatime "$volume" /data ;;
     *) echo "Invalid data volume"; exit 1 ;;
 esac
-if [ ! -f /run/bridge-persistent ]; then
+}
+if [ "${1:-}" != updated-runtime ]; then bootstrap "$@"; fi
+if [ -f /run/bridge-persistent ]; then
+    /usr/sbin/bridge-storage watch &
+    /usr/sbin/bridge-hardware network &
+else
     mkdir -p /data/app/z2m
     chown nobody /data/app /data/app/z2m
     chmod 700 /data/app
@@ -150,7 +167,6 @@ fi
 gateway() {
     su -s /bin/sh nobody -c 'umask 077
         export HOME=/data/app ZIGBEE2MQTT_DATA=/data/app/z2m
-        if [ -f /run/bridge-persistent ]; then exec node app-update.cjs; fi
         exec node manager.cjs'
 }
 if [ -b /dev/vda ] && grep -qw bridge.selftest=1 /proc/cmdline; then
