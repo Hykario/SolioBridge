@@ -1,10 +1,10 @@
 # SolioBridge documentation
 
-**[Install SolioBridge on Windows →](install.md)** · [Wiring diagram](hardware/uart-wiring.svg) · [Installer troubleshooting](restore.md) · [Release notes](release-1.0.1.md)
+**[Install SolioBridge →](install.md)** · [Wiring diagram](hardware/uart-wiring.svg) · [Installer troubleshooting](restore.md) · [Changelog](../CHANGELOG.md)
 
 ## Use your bridge
 
-Open [soliobridge.local](https://soliobridge.local/) on the same network. If the name doesn't work, find `soliobridge` on your router and open `https://<bridge-ip>/`. Before signing in, compare the certificate’s SHA-256 fingerprint with `release/access/fingerprint.txt` in your Windows backup folder. **Stop if they differ.**
+Open [soliobridge.local](https://soliobridge.local/) on the same network. If the name doesn't work, find `soliobridge` on your router and open `https://<bridge-ip>/`. Before signing in, compare the certificate’s SHA-256 fingerprint with `release/access/fingerprint.txt` in your private backup folder. **Stop if they differ.**
 
 | Task | Where to go |
 | --- | --- |

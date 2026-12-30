@@ -252,7 +252,7 @@ async function start({ key, cert, login, icon, owner = ownerRequest, interfaces 
         }
         if (setup && post && req.url !== "/radio") return deny(403);
         if (setup && !post) {
-          if (["/sensors.js", "/updates.js"].includes(req.url))
+          if (["/sensors.js", "/updates.js", "/ssh.js"].includes(req.url))
             return res.writeHead(200, {"Content-Type": "text/javascript"}).end();
           if (!["/", "/inter.woff2", "/status", "/language.js", "/network-ui.js"].includes(req.url)) return deny(403);
           if (req.url === "/status") req.url = "/setup-status";
@@ -275,6 +275,7 @@ async function start({ key, cert, login, icon, owner = ownerRequest, interfaces 
           return deny(403);
         if (post && port === 8080 && !["/submit","/submit-zip"].includes(req.url)) return deny(403);
         let payload = post ? await body(req, port === 8080 ? 4 * 1024 * 1024 :
+          req.url === "/updates" ? require("./app-update.cjs").MAX_BODY :
           req.url === "/restore" ? 2 * MAX_BODY : 8192) : null;
         if (post && port === 8081 && req.url === "/restore") {
           try { payload = backup.open(JSON.parse(payload)); }

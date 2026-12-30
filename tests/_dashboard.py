@@ -17,7 +17,7 @@ ANCHORS = {
     "updates": "#build",
     "activity": "#activity",
     "panel": '[data-view="panel"]',
-    "security": "#credentials",
+    "security": "#adminBtn",
     "bluetooth": "#btEnabled",
     "matter": '[data-view="matter"]',
 }

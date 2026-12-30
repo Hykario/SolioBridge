@@ -37,7 +37,8 @@ pub fn adapters() -> Vec<String> {
         .into_iter()
         .filter_map(|p| match p.port_type {
             SerialPortType::UsbPort(info) if (info.vid, info.pid) == (0x1a86, 0x7523) => {
-                Some(p.port_name)
+                (!cfg!(target_os = "macos") || p.port_name.starts_with("/dev/cu."))
+                    .then_some(p.port_name)
             }
             _ => None,
         })

@@ -28,7 +28,7 @@ impl fmt::Display for Notice {
 impl std::error::Error for Notice {}
 
 pub enum Mode {
-    Install,
+    Install(builder::package::Selection),
     Restore(PathBuf),
 }
 pub enum Success {
@@ -39,9 +39,6 @@ pub enum Action {
     Busy,
     Power,
     Backup(u8),
-    Tap(u64),
-    Ready(Sender<()>),
-    Retry(Sender<()>),
     Archive(Sender<PathBuf>),
 }
 pub struct Step {
@@ -119,7 +116,7 @@ pub fn public_error(e: &anyhow::Error, step: usize, restore: bool) -> String {
     }.into()
 }
 
-pub fn preflight(activity: &Reporter) -> Result<(PathBuf, PathBuf, Vec<u8>)> {
+pub fn preflight(activity: &Reporter) -> Result<(PathBuf, PathBuf)> {
     activity.doing("Checking encrypted transfer support and installer files");
     Board::check_transport()?;
     let root = bundle::workspace()?;
@@ -139,13 +136,7 @@ pub fn preflight(activity: &Reporter) -> Result<(PathBuf, PathBuf, Vec<u8>)> {
             .map_err(|_| Notice("Check write access to Documents and the installer workspace."))?;
     }
     activity.done("Documents and the build folder have space for the backup");
-    activity.doing("Verifying the base firmware checksum");
-    let public = disk::load_public(&root.join("firmware/root.squashfs"))?;
-    activity.done("Base firmware checksum matched");
-    activity.doing("Checking the built-in firmware tools and voice prompts");
-    builder::check(&public)?;
-    activity.done("Firmware files verified");
-    Ok((root, destination, public))
+    Ok((root, destination))
 }
 pub fn archive_path(path: &Path) -> Result<PathBuf> {
     let dir = if path.join("release/first.img").is_file() {
@@ -187,7 +178,7 @@ pub fn run(port: String, mode: Mode, control: Control, events: Sender<Event>) {
     };
     let restore = matches!(mode, Mode::Restore(_));
     let outcome = match mode {
-        Mode::Install => job.install(),
+        Mode::Install(package) => job.install(package),
         Mode::Restore(folder) => job.restore(&folder),
     };
     let _ = job.events.send(Event::End(
@@ -219,21 +210,15 @@ impl Job {
     fn busy(&mut self, index: usize, title: &str, message: &str) -> Result<()> {
         self.show(index, title, message, Action::Busy)
     }
-    fn prompt<T>(
-        &mut self,
-        index: usize,
-        title: &str,
-        message: &str,
-        action: fn(Sender<T>) -> Action,
-    ) -> Result<T> {
+    fn prompt(&mut self, index: usize, title: &str, message: &str) -> Result<PathBuf> {
         let (tx, rx) = mpsc::channel();
-        self.show(index, title, message, action(tx))?;
+        self.show(index, title, message, Action::Archive(tx))?;
         let limit = Instant::now() + Duration::from_secs(600);
         loop {
             self.control.check()?;
             ensure!(
                 Instant::now() < limit,
-                Notice("The 10-minute confirmation window expired. Nothing was written.")
+                Notice("The 10-minute backup selection window expired. Nothing was written.")
             );
             match rx.recv_timeout(Duration::from_millis(150)) {
                 Ok(answer) => {
@@ -257,29 +242,22 @@ impl Job {
         board.boot(recovery, &|| self.control.cancelled())?;
         Ok(board)
     }
-    fn approval(&mut self, p: web::Prompt) -> Result<()> {
-        match p {
-            web::Prompt::Ready=>self.prompt(4,"Ready to test the button?","Keep the browser closed. When you’re beside the bridge, start the 60-second timer below. Wait for the blue light before pressing the button.",Action::Ready),
-            web::Prompt::Expired=>self.prompt(4,"The tap window expired","The trial is still running in RAM. Start another 60-second window when you’re ready. Your backups and build will be reused.",Action::Retry),
-            web::Prompt::Tap(s)=>self.show(4,"Tap the bridge button once","When the light flashes blue, press and release the button in less than one second. Leave the browser closed.",Action::Tap(s)),
-            web::Prompt::Checking=>self.busy(4,"Button confirmed","Checking the dashboard, local MQTT broker and Zigbee2MQTT with a temporary password."),
-        }
-    }
-    fn install(&mut self) -> Result<Success> {
+    fn install(&mut self, package: builder::package::Selection) -> Result<Success> {
         self.busy(
             0,
             "Checking this PC",
-            "Verifying the included firmware and checking backup space.",
+            "Verifying the selected firmware package and checking backup space.",
         )?;
         let activity = Reporter::new(self.events.clone());
-        let (root, destination, public) = preflight(&activity)?;
+        let (root, destination) = preflight(&activity)?;
+        activity.doing("Checking the signature, firmware and component checksums");
+        let firmware = package.load().map_err(|_| Notice("The firmware package changed or could not be verified. Select a signed Bridge-MT .sbu file."))?;
+        let public = firmware.public;
+        activity.done("Signed firmware and public transfer image verified");
         self.control.check()?;
         let now =
             time::OffsetDateTime::now_local().unwrap_or_else(|_| time::OffsetDateTime::now_utc());
-        let folder = tempfile::Builder::new()
-            .prefix("staging-")
-            .tempdir_in(root.join("dev/local-backups"))?
-            .keep();
+        let folder = backups::private_dir(&root.join("dev/local-backups"), "staging-")?.keep();
         let (stock, release) = (folder.join("stock"), folder.join("release"));
         let _ = self.events.send(Event::Folder(folder.clone()));
         let mut board = self.connect(false)?;
@@ -324,7 +302,7 @@ impl Job {
             self.control.check()
         })?;
         activity.doing("Reading the stock firmware version and checking radio files");
-        let original = builder::prepare(&folder, &capture)?;
+        let original = builder::prepare(&folder, &capture, &firmware.pins)?;
         let version = original.version.clone();
         activity.done("Saved the stock firmware details and verified the radio files");
         self.busy(
@@ -346,7 +324,7 @@ impl Job {
             "Preparing the wireless drivers, voice prompts and a unique HTTPS certificate.",
         )?;
         activity.doing("Building and verifying the private firmware image on this PC");
-        builder::build(&folder, &public, &capture, ip, original)?;
+        builder::build(&folder, &public, &capture, ip, original, firmware.files)?;
         activity.done("Private firmware image built");
         activity.doing("Comparing the new release with both SONOFF backups");
         let job = disk::plan(&release)?;
@@ -378,8 +356,13 @@ impl Job {
         let access = release.join("access");
         let _ = self.events.send(Event::Folder(saved));
         activity.done("Backup saved in Documents under SolioBridge");
-        self.busy(4,"Starting the RAM trial","Testing the temporary system before writing to flash. Wait for the button prompt and keep the dashboard closed.")?;
-        let (trial_ip, build) = board.start_trial(ip, &public, Some(&job.custom))?;
+        self.busy(
+            4,
+            "Testing in RAM",
+            "The installer will check the dashboard, local MQTT broker and Zigbee2MQTT automatically. Keep the dashboard closed.",
+        )?;
+        let password = web::TrialPassword::generate()?;
+        let (trial_ip, build) = board.start_trial(ip, &public, Some((&job.custom, &password)))?;
         ensure!(
             trial_ip == ip,
             Notice(
@@ -395,7 +378,9 @@ impl Job {
             ensure!(board.shell(&format!("cat /sys/class/net/{dev}/address"), 10)? == *mac);
         }
         activity.done("Ethernet and Wi-Fi addresses matched");
-        web::verify_trial(ip, &access, &mut |prompt| self.approval(prompt), &activity)?;
+        self.control.check()?;
+        web::verify_trial(ip, &access, &password, &activity)?;
+        self.control.check()?;
         self.busy(
             5,
             "Preparing recovery",
@@ -440,7 +425,7 @@ impl Job {
     ) -> Result<(PathBuf, Vec<u8>, disk::Plan)> {
         let mut reason = "Changes beyond this backup’s firmware could not be verified as a larger SolioBridge update. Choose the folder from this bridge’s latest attempted write. Keep power connected.";
         loop {
-            let path = self.prompt(2, "Choose another backup", reason, Action::Archive)?;
+            let path = self.prompt(2, "Choose another backup", reason)?;
             self.busy(
                 2,
                 "Checking the new backup",
@@ -526,41 +511,6 @@ mod tests {
         assert!(!b.cancel() && !b.verified());
         b.readback();
         assert!(b.verified() && !b.cancel());
-    }
-    #[test]
-    fn expiry_needs_a_fresh_action_and_cancel_cannot_approve() {
-        let (events, rx) = mpsc::channel();
-        let control = Control::default();
-        let mut job = Job {
-            events,
-            port: String::new(),
-            control: control.clone(),
-            index: 4,
-        };
-        let worker = thread::spawn(move || -> Result<()> {
-            job.approval(web::Prompt::Ready)?;
-            job.approval(web::Prompt::Expired)?;
-            job.control.lock()
-        });
-        let Event::Progress(Step {
-            action: Action::Ready(start),
-            ..
-        }) = rx.recv().unwrap()
-        else {
-            panic!()
-        };
-        start.send(()).unwrap();
-        let Event::Progress(Step {
-            action: Action::Retry(_retry),
-            ..
-        }) = rx.recv().unwrap()
-        else {
-            panic!()
-        };
-        assert!(start.send(()).is_err());
-        assert!(!control.locked());
-        assert!(control.cancel());
-        assert!(worker.join().unwrap().is_err());
     }
     #[test]
     fn invalid_replacement_reprompts_and_cancellation_stays_read_only() {

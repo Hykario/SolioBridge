@@ -263,6 +263,9 @@
       .green { color:#00806e; background:#dff7f0; }
       .purple { color:#7941b6; background:#f1eafe; }
       .gold { color:#aa620e; background:#fff2dc; }
+      .dark .green { color:#64d9bf; background:#153837; }
+      .dark .purple { color:#c5a5ff; background:#32294c; }
+      .dark .gold { color:var(--warn); background:#3e3022; }
       .props { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; margin:5px 0 7px; border-radius:11px; background:var(--rail); padding:13px 15px; font-size:13px; font-weight:560; }
       .props span { display:block; overflow-wrap:anywhere; }
       .props small { display:block; font-size:12px; font-weight:430; margin-bottom:2px; }
@@ -277,7 +280,12 @@
       .return { margin:15px 0 -7px; }
       .return .icon { transform:rotate(180deg); width:15px; }
       .card .sub { line-height:1.55; }
-      #diagnostics, #updates button, #localNetwork .actions, #localNetwork dl { margin-top:18px; }
+      #diagnostics, #shutdown, #localNetwork .actions, #localNetwork dl { margin-top:18px; }
+      #updates .actions:empty, #updates [role="status"]:empty { display:none; }
+      #packageReview { width:min(440px,92vw); border:1px solid var(--border); border-radius:18px; padding:24px; background:var(--bg); color:var(--ink); }
+      #packageReview::backdrop { background:#091a3e80; }
+      #packageReview .actions { justify-content:flex-end; }
+      #packageName { overflow-wrap:anywhere; }
       #languageRow label { margin-top:0; }
       #backupPage details { margin-top:16px; }
       #backupPage summary { cursor:pointer; color:var(--accent); }
@@ -730,6 +738,88 @@
         white-space: normal; overflow-wrap: anywhere; min-width: 0;
       }
       html[lang=de] .actions { flex-wrap: wrap; }
+      #securityPage {
+          .card .row{flex-wrap:nowrap; gap:15px}
+          .box{display:flex;align-items:center;gap:15px;min-width:0}
+          .box>div{min-width:0}
+          .box .tile{width:42px;height:42px;border-radius:13px}
+          .tile .icon{width:21px;height:21px}
+          .box p,.intro{font-size:13px;margin-top:3px}
+          #ssh .radio-toggle{flex:none;gap:12px}
+          #ssh .radio-toggle input{border:0}
+          #ssh .radio-toggle input:checked{background:var(--accent)}
+          #ssh .radio-toggle input:before{display:block}
+          #sshStatus{color:var(--dim)}
+          #sshStatus.live{color:var(--ok)}
+          h3{margin:0;font-size:15px;font-weight:625;letter-spacing:-.02em}
+          #panelBody{border-top:1px solid var(--border);margin-top:20px;padding-top:21px}
+          #connect{margin-bottom:22px;border-bottom:1px solid var(--border);padding-bottom:19px}
+          #cmd{background:var(--rail);border:1px solid var(--border);border-radius:11px;margin:12px 0;padding:8px 10px 8px 16px}
+          #cmd code{font:14px/1.6 Consolas,monospace;overflow-wrap:anywhere;letter-spacing:0;border:none;padding:0;background:transparent;margin:0}
+          #cmd button,.edit{flex:none}
+          #cmd .icon{width:15px;height:15px}
+          #host{font-size:13px;color:var(--dim)}
+          #host summary{cursor:pointer;width:fit-content}
+          #host code,.mono{font:12px/1.5 Consolas,monospace;overflow-wrap:anywhere}
+          #host p{margin-top:7px}
+          .methods{border:1px solid var(--border);border-radius:13px;margin-top:15px}
+          .methods>.row{padding:15px 17px}
+          .methods>.row+.row,.keyrow{border-top:1px solid var(--border)}
+          .methods .box>.icon{color:var(--dim);margin-left:2px}
+          .methods b,.keyrow b{font-weight:600}
+          .methods .box{gap:13px}
+          .keyrow{padding:12px 17px 12px 50px;background:var(--rail)}
+          .keyrow small{display:block;font-size:12px;overflow-wrap:anywhere}
+          .keyrow>div{min-width:0}
+          .danger{color:#bd3449}
+          #draftbar{margin-top:20px}
+          #draftbar .actions{margin:0;flex:none}
+          .chip{display:inline-flex;align-items:center;gap:6px;color:var(--ok);font-size:12px;font-weight:550;margin-left:10px}
+          .chip:before{content:'';width:6px;height:6px;background:currentColor;border-radius:10px}
+          dialog{background:var(--bg);color:var(--ink);border:none;box-shadow:0 12px 55px #06183f24;border-radius:18px;padding:24px;width:min(460px,94vw);max-height:92dvh}
+          dialog::backdrop{background:#091a3e62}
+          dialog .actions {justify-content:flex-end;margin-top:23px}
+          dialog p{margin-top:9px;font-size:13px}
+          textarea {background:var(--bg);border:1px solid var(--border);color:var(--ink);margin-top:6px;font:13px/1.6 Consolas,monospace;resize:vertical;border-radius:7px;padding:12px;width:100%}
+          @media(max-width:650px){
+           .card .row{gap:9px}
+           .box{gap:10px}
+           .box .tile{width:34px;height:34px;border-radius:10px}
+           #ssh .radio-toggle{gap:7px}
+           .card .box p{font-size:12px}
+           .card h2{font-size:16px}
+           #sshStatus{font-size:12px}
+           .methods>.row{padding:13px 10px}
+           .methods .box>.icon{display:none}
+           .methods .row button,#cmd button{padding:7px 9px;font-size:12px;min-height:34px}
+           #cmd{padding:10px;gap:7px}
+           #cmd code{font-size:12px}
+           #cmd button span{display:none}
+           #cmd button{min-width:35px}
+           #draftbar{flex-direction:column;align-items:start}
+           #draftbar .actions{width:100%;justify-content:end}
+           .keyrow{padding:12px}
+           .chip{display:none}
+           .card>.row:first-child{align-items:flex-start}
+           .card>.row:first-child .box{align-items:flex-start}
+           #ssh>.row:first-child .box p{margin-right:-62px;margin-top:12px}
+           #ssh>.row:first-child h2{margin-top:5px}
+           #ssh>.row:first-child .box .tile{margin-top:0}
+           #admin .box{align-items:center}
+           #admin .box p{display:none}
+           #admin button{font-size:12px;padding:6px 9px}
+           #panelBody{padding-top:16px;margin-top:16px}
+           .edit{max-width:110px}
+           .methods .edit{flex-wrap:wrap;justify-content:flex-end;gap:3px}
+          }
+          #ssh[data-state=setup] #sshStatus {color:var(--warn)}
+          #ssh[data-state=setup] #sshToggle {background:#ae6615}
+          #ssh[data-state=setup] #sshToggle:before {transform:translateX(8px)}
+          #sshError:empty{display:none}
+          #keys b{overflow-wrap:anywhere}
+      }
+      .dark #securityPage .danger { color: #ffa5a8; }
+      .dark #ssh .radio-toggle input:checked { background:#375be4; }
     </style>
   </head>
   <body>
@@ -772,6 +862,10 @@
         <path id="i-moon" d="M20 15a9 9 0 0 1-11-11 9 9 0 1 0 11 11Z"/>
         <path id="i-out" d="M10 4H4v16h6M9 12h12m-5-5 5 5-5 5"/>
         <path id="i-ext" d="M6 18 18 6M6 6h12v12"/>
+          <symbol id="terminal" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="m6 9 3 3-3 3m6 0h5"/></symbol>
+          <symbol id="key" viewBox="0 0 24 24"><path d="M14 13a6 6 0 1 0-3-3L3 18v4h4v-3h3v-3z"/><circle cx="17" cy="7" r="1"/></symbol>
+          <symbol id="lock" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3m-5 5v2"/></symbol>
+          <symbol id="copyIcon" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1"/></symbol>
       </defs>
     </svg>
     <div id="scrim"></div>
@@ -786,8 +880,8 @@
           <div class="cap">Bridge</div>
           <button data-tab="general" data-terms="language date time clock timezone zone ntp local name host hostname mdns"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-sliders"/></svg>General</button>
           <button data-tab="network" data-terms="ethernet wifi wi-fi wpa2 wpa3 ssid password ipv4 ipv6 dhcp static dns mac"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-globe"/></svg>Network</button>
-          <button data-tab="panel" class="board-only" data-terms="led rgb speaker mute volume button reset panel beep voice"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-light"/></svg>Lights &amp; sound</button>
-          <button data-tab="security" class="board-only" data-terms="password administrator sign in"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-shield"/></svg>Security</button>
+          <button data-tab="panel" class="board-only" data-terms="led rgb speaker mute volume button reset panel beep voice ip address"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-light"/></svg>Lights &amp; sound</button>
+          <button data-tab="security" class="board-only" data-terms="password administrator sign in ssh dropbear shell terminal keys"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-shield"/></svg>Security</button>
         </section>
         <section>
           <div class="cap">Integrations</div>
@@ -800,7 +894,7 @@
           <div class="cap">System</div>
           <button data-tab="backup" data-terms="zigbee2mqtt z2m backup download export import files"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-restore"/></svg>Backup &amp; restore</button>
           <button data-tab="diagnostics" data-terms="logs activity events resource memory cpu temperature report storage"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-pulse"/></svg>Diagnostics</button>
-          <button data-tab="updates" data-terms="firmware build version releases github image slot board"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-up"/></svg>Updates</button>
+          <button data-tab="updates" data-terms="firmware build version releases github image slot board offline package sbu"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-up"/></svg>Updates</button>
         </section>
         <p id="noMatch" hidden>No matching settings</p>
       </nav>
@@ -945,7 +1039,7 @@
           <p id="panelMissing">Hardware unavailable</p>
           <section id="panel" hidden>
             <h2>Light, button &amp; speaker</h2>
-            <p class="sub">Tap the button for a beep if enabled. To toggle the status light, hold for 2 seconds and release before 5 seconds.</p>
+            <p class="sub">Tap once to hear the IP address. To toggle the status light, hold for 2 seconds and release before 5 seconds.</p>
             <dl>
               <dt>Status light</dt>
               <dd><i id="panelColor" class="panel-color"></i><span id="panelLed"></span></dd>
@@ -956,7 +1050,7 @@
             <p class="sub" role="alert" id="resetNotice" hidden></p>
             <div class="fields">
               <label><input id="light" type="checkbox" />Show status light</label>
-              <label><input id="feedback" type="checkbox" />Beep on button press</label>
+              <label><input id="feedback" type="checkbox" />Read IP address on tap</label>
               <label>Speaker volume
                 <select id="volume">
                   <option value="25">25%</option><option value="50">50%</option>
@@ -972,8 +1066,9 @@
             <details id="resetHelp">
               <summary>Factory reset with the physical button</summary>
               <div>
-                <p>Reset erases SolioBridge settings, Wi-Fi credentials, dashboard access, Zigbee2MQTT files and MQTT data.
+                <p>Reset erases SolioBridge settings, Wi-Fi credentials, SSH access, dashboard access, Zigbee2MQTT files and MQTT data.
                   It preserves firmware, original SONOFF files, the Zigbee coordinator and hardware addresses.</p>
+                <p class="sub">Reset also removes offline application updates.</p>
                 <p class="sub">Hold the button past the amber warning at 5 seconds. When the light flashes red at 10 seconds,
                   release and tap once within 15 seconds to confirm. Let the timer expire to cancel.</p>
                 <p class="sub">After reset, select Start setup in your browser. Tap the button when the light flashes blue, then choose your new password.</p>
@@ -981,19 +1076,54 @@
             </details>
           </section>
         </div>
-        <section data-view="security" class="card board-only" hidden>
-            <h2>Administrator password</h2>
-            <p class="sub">Use 15–128 characters. Changing your password signs everyone out of both web apps.</p>
-            <form id="credentials" method="post" action="/password">
-              <input type="hidden" name="username" value="SolioBridge" autocomplete="username">
-              <label>Current password<input type="password" name="current" autocomplete="current-password" maxlength="128" required></label>
-              <div class="fields">
-                <label>New password<input type="password" name="password" minlength="15" maxlength="128" autocomplete="new-password" required></label>
-                <label>Repeat password<input type="password" name="confirm" minlength="15" maxlength="128" autocomplete="new-password" required></label>
-              </div>
-              <div class="actions"><button class="primary">Change password</button></div>
-            </form>
-        </section>
+        <div data-view="security" id="securityPage" class="board-only" hidden>
+          <section class="card" id="admin">
+           <div class="row"><div class="box"><span class="tile"><svg class="icon"><use href="#i-shield"/></svg></span><div><h2>Administrator password</h2><p>Used for the dashboard and Zigbee2MQTT.</p></div></div><button id="adminBtn" aria-controls="adminEditor" aria-expanded="false">Change</button></div>
+          <div id="adminEditor" hidden>
+          <p class="sub">Use 15–128 characters. Changing your password signs everyone out of both web apps.</p>
+          <form id="credentials" method="post" action="/password">
+          <input type="hidden" name="username" value="SolioBridge" autocomplete="username">
+          <label>Current password<input type="password" name="current" autocomplete="current-password" maxlength="128" required></label>
+          <div class="fields">
+          <label>New password<input type="password" name="password" minlength="15" maxlength="128" autocomplete="new-password" required></label>
+          <label>Repeat password<input type="password" name="confirm" minlength="15" maxlength="128" autocomplete="new-password" required></label>
+          </div>
+          <div class="actions"><button class="primary">Change password</button></div>
+          </form></div>
+          </section>
+          <section class="card" id="ssh" hidden>
+           <div class="row"><div class="box"><span class="tile"><svg class="icon"><use href="#terminal"/></svg></span><div><h2>SSH access</h2><p id="sshSubtitle"></p></div></div>
+           <label class="radio-toggle"><span id="sshStatus"></span><input id="sshToggle" type="checkbox" role="switch" aria-label="SSH access"></label></div>
+           <div id="panelBody" hidden>
+            <div id="connect" hidden>
+             <h3>Connect from a terminal</h3>
+             <div id="cmd" class="row"><code id="command">ssh solio@soliobridge.local</code><button id="copy" aria-label="Copy command"><svg class="icon"><use href="#copyIcon"/></svg><span>Copy</span></button></div>
+             <details id="host"><summary>Verify the bridge fingerprint</summary><p>On your first connection, check that the Ed25519 fingerprint matches the one below.</p><code id="hostfp"></code></details>
+            </div>
+            <h3>Sign-in methods</h3>
+            <p class="intro" id="hint"></p>
+            <div class="methods">
+             <div class="row"><div class="box"><svg class="icon"><use href="#key"/></svg><div><b>Public keys</b><span id="hasKey" class="chip">Enabled</span><p id="keyDesc"></p></div></div><button class="edit" id="keyBtn">Add key</button></div>
+             <div id="keys"></div>
+             <div class="row"><div class="box"><svg class="icon"><use href="#lock"/></svg><div><b>SSH password</b><span id="hasPwd" class="chip">Enabled</span><p id="passDesc"></p></div></div><div class="line edit"><button id="passBtn">Set password</button><button id="rmPass" class="simple danger">Remove</button></div></div>
+            </div>
+            <div id="draftbar" class="row"><small id="draftInfo"></small><div class="actions"><button id="cancel">Done</button><button id="enable" class="primary">Enable SSH</button></div></div>
+           </div>
+          </section>
+          <dialog id="modal" aria-labelledby="modalHeading"><form id="modalForm" method="dialog" autocomplete="off">
+           <h2 id="modalHeading"></h2><p id="modalText"></p>
+           <div id="passwordBox" hidden>
+            <label>New SSH password<input id="sshPassword" minlength="15" type="password" maxlength="128" autocomplete="new-password" placeholder="15–128 characters"></label>
+            <label>Repeat password<input id="sshConfirm" type="password" maxlength="128" autocomplete="new-password"></label>
+           </div>
+           <div id="keyBox" hidden>
+            <label>Key name<input id="keyName" maxlength="48" placeholder="Work laptop"></label>
+            <label>Ed25519 public key<textarea id="keyData" maxlength="512" rows="3" placeholder="ssh-ed25519 AAAA…" spellcheck="false"></textarea></label>
+           </div>
+           <p id="sshError" class="danger" role="alert"></p>
+           <div class="actions"><button id="close" type="button">Cancel</button><button id="submit" class="primary">Save</button></div>
+          </form></dialog>
+        </div>
         <template id="ipv4Editor">
           <summary>IPv4 settings<span></span></summary>
           <div class="editor">
@@ -1203,7 +1333,7 @@
           <p class="sub board-only">
             The encrypted backup includes gateway settings and the saved MG24 network, devices and keys.
             Zigbee2MQTT pauses briefly. Restore on this bridge with its original HTTPS key.
-            Keep the file private. Wi-Fi, Bluetooth, administrator access and retained messages are excluded.
+            Keep the file private. Wi-Fi, Bluetooth, SSH, administrator access and retained messages are excluded.
           </p>
           <p class="sub lab-only">
             Backups include the MQTT password in plain text. Keep them private. Zigbee device data and network
@@ -1325,6 +1455,7 @@
             <dt class="board-only">Build</dt>
             <dt class="lab-only">Image ID</dt>
             <dd id="build"></dd>
+            <dt class="board-only">Dashboard &amp; gateway</dt><dd class="board-only" id="appRelease"></dd>
           </dl>
           <div class="lab-only">
           <p class="sub">Power off first. Run these commands from the repository root on the host.</p>
@@ -1342,6 +1473,7 @@
     </main>
     <output id="message" aria-live="polite"></output>
     <script src="/language.js"></script>
+    <script src="/ssh.js"></script>
     <script src="/updates.js"></script>
     <script src="/network-ui.js"></script>
     <script src="/sensors.js"></script>
@@ -1825,7 +1957,7 @@
         }
       };
       document.addEventListener("keydown", event => {
-        if (setupOnly) return;
+        if (setupOnly || $("modal").open) return;
         if (event.key === "Escape") {
           if ($("search").value) {
             $("search").value = "";
@@ -1853,7 +1985,10 @@
           if (previousTab !== tab) lastScan = 0;
           scanWhenVisible();
         } else $("wifiPassword").value = "";
-        if (tab !== "security") $("credentials").reset();
+        if (tab !== "security") {
+          if (!$("adminEditor").hidden) $("adminBtn").click();
+          window.sshUI?.leave();
+        }
         if (tab !== "bluetooth" && $("btKey")) $("btKey").value = "";
         for (const btn of tabs) {
           btn.classList.toggle("selected", btn === selected);
@@ -1908,7 +2043,7 @@
         const lines = entries
           .map((line) => {
             const [stamp, ...rest] = line.split("  ");
-            const service = ["MQTT", "Z2M"].includes(rest[0]) ? rest.shift() : "System";
+            const service = ["MQTT", "Z2M", "SSH"].includes(rest[0]) ? rest.shift() : "System";
             return [stamp, service, rest.join("  ")];
           })
           .filter((parts) => parts.join(" ").toLowerCase().includes(query))
@@ -2091,13 +2226,19 @@
             $("volume").disabled = !!reset || !p.speaker || p.muted;
             $("cycle").disabled = !!reset || !p.led || p.testing;
             $("light").disabled = !!reset || !p.led;
-            $("feedback").disabled = !!reset || !p.key || !p.speaker;
+            $("feedback").disabled = !!reset || !p.key || !p.voice;
             $("beep").disabled = !!reset || !p.speaker || p.muted;
           }
           put("diskLabel", s.persistent ? "Persistent data" : "App data in RAM");
           $("backup").disabled = $("restore").disabled = !s.persistent;
           // A RAM trial remains temporary until the next boot.
-          if (!s.persistent && $("checkUpdates")) $("checkUpdates").disabled = true;
+          if ($("checkUpdates")) {
+            put("appRelease", s.appRelease || s.release);
+            $("packageFailed").hidden = !s.appUpdateFailed;
+            $("packageHelp").hidden = !s.persistent;
+            $("chooseUpdate").hidden = !s.persistent;
+            if (!s.persistent) $("checkUpdates").disabled = true;
+          }
           const retention = s.persistent
             ? "Settings and Zigbee2MQTT files survive reboot on partition 8."
             : "Settings and Zigbee2MQTT files are in RAM. Rebooting clears them.";
@@ -2108,6 +2249,7 @@
           put("wiredAddress", s.address || "—");
           put("wiredDNS", s.radio?.ipv4?.eth0?.dns || s.dns || "—");
           renderRadios(s.radio);
+          window.sshUI?.render(s);
           return;
         }
         put("slot", s.slot);
@@ -2212,6 +2354,13 @@
         put("pause", paused ? "Resume" : "Pause");
         if (!paused && state) entries = state.logs;
         renderLogs();
+      };
+      $("adminBtn").onclick = () => {
+        const open = $("adminEditor").hidden;
+        $("adminEditor").hidden = !open;
+        $("adminBtn").setAttribute("aria-expanded", String(open));
+        put("adminBtn", open ? "Cancel" : "Change");
+        if (!open) $("credentials").reset();
       };
       $("credentials").onsubmit = (e) => {
         e.preventDefault();

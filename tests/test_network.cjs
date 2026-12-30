@@ -5,12 +5,12 @@ const { EventEmitter } = require("node:events");
 const { defaults, settings, nextName, clock, synchronized, discovery, linkDetails } = require("../linux/network.cjs");
 
 test("Names and NTP peers accept only bounded arguments, never command options", () => {
-  assert.deepEqual(settings(defaults), { hostname: "soliobridge", zone: "UTC", ntp: "" });
+  assert.deepEqual(settings(defaults), { hostname: "soliobridge", zone: "UTC", ntp: "time.cloudflare.com" });
   for (const hostname of ["", "router.local", "space space", "localhost", "-start", "end-", "abc\n", "123", "a".repeat(64), []])
     assert.throws(() => settings({ ...defaults, hostname }), /host name/);
   for (const ntp of ["0..pool", "-S", "1.2.3.400", "a:123", "a#", "server\n", ["example.org"]])
     assert.throws(() => settings({ ...defaults, ntp }), /NTP/);
-  for (const ntp of ["192.168.10.1", "localhost", "time.cloudflare.com", "0.example.org"])
+  for (const ntp of ["", "192.168.10.1", "localhost", "time.cloudflare.com", "0.example.org"])
     assert.equal(settings({ ...defaults, ntp }).ntp, ntp);
   assert.throws(() => settings({ ...defaults, zone:"Invalid/Name" }), /time zone/);
   assert.equal(nextName("a".repeat(63), 11), "a".repeat(60) + "-11");

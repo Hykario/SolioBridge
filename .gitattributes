@@ -3,6 +3,7 @@
 *.yml text eol=lf
 *.svg text eol=lf
 *.png binary
+*.wav binary
 *.woff2 binary
 *.squashfs binary
 /installer/assets/public.tar.gz binary
@@ -26,6 +27,7 @@
 *.sh text eol=lf
 /linux/board-init text eol=lf
 /linux/*.cjs text eol=lf
+/linux/*.pub text eol=lf
 /linux/*.html text eol=lf
 /linux/Inter-LICENSE.txt text eol=lf
 /linux/package-lock.json text eol=lf

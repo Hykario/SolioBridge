@@ -11,9 +11,6 @@ use std::{
     path::Path,
 };
 
-const ARCHIVE: &[u8] = include_bytes!("../../assets/public.tar.gz");
-const SUM: &str = include_str!("../../assets/SHA256SUMS");
-const RADIO: &str = include_str!("../../../linux/radio-pack.json");
 const WEB: &str = "etc/bridge-web";
 const BUILD: &str = "etc/bridge-hardware";
 const MAX_FILE: usize = 16 * 1024 * 1024;
@@ -22,15 +19,24 @@ const MAX_FILE: usize = 16 * 1024 * 1024;
 // stock filesystem to a host directory.
 pub(super) type Files = BTreeMap<String, (u16, Vec<u8>)>;
 
-fn embedded() -> Result<Files> {
-    ensure!(SUM.trim_end() == format!("{}  public.tar.gz", disk::digest(ARCHIVE)));
+pub(super) fn paths() -> Result<BTreeMap<String, String>> {
+    Ok(serde_json::from_str(include_str!("../../firmware.json"))?)
+}
+
+pub(super) fn components(archive: &[u8], mut inputs: BTreeMap<String, Vec<u8>>) -> Result<Files> {
     let mut files = Files::new();
-    let mut archive = tar::Archive::new(GzDecoder::new(ARCHIVE));
+    let mut archive = tar::Archive::new(GzDecoder::new(archive));
     for entry in archive.entries()? {
         let mut entry = entry?;
         let path = String::from_utf8(entry.path_bytes().into_owned())?;
         let mode = match path.as_str() {
-            "usr/sbin/hostapd" | "usr/bin/hostapd_cli" | "usr/sbin/dnsmasq" => 0o755,
+            "usr/sbin/hostapd"
+            | "usr/bin/hostapd_cli"
+            | "usr/sbin/dnsmasq"
+            | "usr/sbin/dropbear"
+            | "usr/bin/dropbearkey"
+            | "usr/lib/libutmps.so.0.1"
+            | "usr/lib/libskarnet.so.2.15" => 0o755,
             name => {
                 let prompt = name
                     .strip_prefix("usr/lib/bridge/voice/")
@@ -46,6 +52,19 @@ fn embedded() -> Result<Files> {
                             | "cancelled"
                             | "resetting"
                             | "failed"
+                            | "address"
+                            | "offline"
+                            | "dot"
+                            | "0"
+                            | "1"
+                            | "2"
+                            | "3"
+                            | "4"
+                            | "5"
+                            | "6"
+                            | "7"
+                            | "8"
+                            | "9"
                     )
                 ));
                 0o644
@@ -57,54 +76,22 @@ fn embedded() -> Result<Files> {
         entry.read_to_end(&mut bytes)?;
         ensure!(bytes.len() as u64 == entry.size() && files.insert(path, (mode, bytes)).is_none());
     }
-    ensure!(files.len() == 11);
-    macro_rules! install {
-        ($mode:literal, $($dest:literal => $src:literal),+ $(,)?) => {$(
-            let bytes = include_bytes!(concat!("../../../linux/", $src));
-            ensure!(files.insert($dest.to_owned(), ($mode, bytes.to_vec())).is_none());
-        )+};
+    ensure!(files.len() == 28); // Seven tools/libraries and 21 Heart clips.
+    for (name, dest) in paths()? {
+        let bytes = inputs.remove(&name).context("Missing component")?;
+        ensure!((1..=MAX_FILE).contains(&bytes.len()));
+        let mode = if name == "board-init" || name.ends_with(".sh") {
+            0o755
+        } else {
+            0o644
+        };
+        ensure!(files.insert(dest, (mode, bytes)).is_none());
     }
-    install!(0o755,
-        "linuxrc" => "board-init",
-        "usr/sbin/bridge-hardware" => "bridge-hardware.sh",
-        "usr/sbin/bridge-storage" => "bridge-storage.sh",
-        "usr/lib/bridge/dhcp" => "hardware-dhcp.sh",
-        "opt/bridge-panel.sh" => "bridge-panel.sh",
-        "opt/bridge-speaker.sh" => "bridge-speaker.sh",
-    );
-    install!(0o644,
-        "opt/panel.cjs" => "panel.cjs",
-        "opt/bridge-zigbee.cjs" => "bridge-zigbee.cjs",
-        "opt/bridge-bluetooth.cjs" => "bridge-bluetooth.cjs",
-        "opt/radio.cjs" => "radio.cjs",
-        "opt/ipv4.cjs" => "ipv4.cjs",
-        "opt/owner.cjs" => "owner.cjs",
-        "opt/enrollment.cjs" => "enrollment.cjs",
-        "opt/language.js" => "language.js",
-        "opt/network.cjs" => "network.cjs",
-        "opt/network-ui.js" => "network-ui.js",
-        "opt/sensors.cjs" => "sensors.cjs",
-        "opt/bthome.cjs" => "bthome.cjs",
-        "opt/sensors.js" => "sensors.js",
-        "opt/updates.cjs" => "updates.cjs",
-        "opt/updates.js" => "updates.js",
-        "opt/diagnostics.cjs" => "diagnostics.cjs",
-        "opt/build-id.cjs" => "build-id.cjs",
-        "opt/snapshot.cjs" => "snapshot.cjs",
-        "opt/lan-status.cjs" => "lan-status.cjs",
-        "opt/gateway-settings.cjs" => "gateway-settings.cjs",
-        "opt/manager.cjs" => "manager.cjs",
-        "opt/index.html" => "index.html",
-        "opt/soliobridge.png" => "../docs/assets/icon.png",
-        "opt/ethernet.cjs" => "ethernet.cjs",
-        "opt/login.html" => "login.html",
-    );
-    #[cfg(solio_matter)]
-    {
-        let bundle = include_bytes!(env!("SOLIO_MATTER_BUNDLE"));
+    if let Some(bundle) = inputs.remove("matter.mjs") {
         ensure!((1..=MAX_FILE).contains(&bundle.len()));
-        files.insert("opt/matter.mjs".into(), (0o644, bundle.to_vec()));
+        files.insert("opt/matter.mjs".into(), (0o644, bundle));
     }
+    ensure!(inputs.is_empty());
     Ok(files)
 }
 
@@ -168,8 +155,8 @@ fn read_radio(fs: &FilesystemReader<'_>, manifest: &Pins) -> Result<Files> {
     Ok(files)
 }
 
-pub(super) fn radio(fs: &FilesystemReader<'_>) -> Result<Files> {
-    let mut pins: serde_json::Value = serde_json::from_str(RADIO)?;
+pub(super) fn radio(fs: &FilesystemReader<'_>, radio_pins: &[u8]) -> Result<Files> {
+    let mut pins: serde_json::Value = serde_json::from_slice(radio_pins)?;
     let common: Pins = serde_json::from_value(pins["common"].take())?;
     let variants: Vec<Pins> = serde_json::from_value(pins["variants"].take())?;
     select_radio(fs, &common, variants)
@@ -223,17 +210,16 @@ pub(super) fn check(public: &[u8]) -> Result<()> {
     ensure!(!fs
         .files()
         .any(|n| n.fullpath.starts_with("/etc/bridge-web")));
-    embedded()?;
     Ok(())
 }
 
 pub(super) fn personalize(
     public: &[u8],
+    mut files: Files,
     radio: Files,
     access: &Path,
     identity: &str,
 ) -> Result<Vec<u8>> {
-    let mut files = embedded()?;
     files.extend(radio);
     for name in ["cert.pem", "key.pem", "eth0", "wlan0"] {
         let mode = if name == "key.pem" { 0o600 } else { 0o644 };
@@ -367,7 +353,7 @@ mod tests {
         assert!(extract("other", b"driver").is_err());
         assert!(extract("link", b"driver").is_err());
         assert!(extract("absent", b"driver").is_err());
-        assert!(radio(&fs).is_err());
+        assert!(radio(&fs, include_bytes!("../../../linux/radio-pack.json")).is_err());
         Ok(())
     }
 
@@ -383,13 +369,19 @@ mod tests {
         }
         let driver = "lib/modules/6.1.111-rt42/test.ko";
         let radio = Files::from([(driver.into(), (0o644, b"test-driver".to_vec()))]);
-        let private = personalize(public, radio, access, &disk::digest(b"test volume"))?;
+        let updated = super::super::package::fixture()?.files;
+        let private = personalize(
+            public,
+            updated.clone(),
+            radio,
+            access,
+            &disk::digest(b"test volume"),
+        )?;
         assert!(private.len().is_multiple_of(4096) && private.len() <= 262337 * 512);
         assert_eq!(private[12..16], 131072u32.to_le_bytes());
         assert_eq!(private[20..24], [4, 0, 17, 0]);
         let base = FilesystemReader::from_reader(Cursor::new(public))?;
         let fs = FilesystemReader::from_reader(Cursor::new(private.as_slice()))?;
-        let updated = embedded()?;
         let nodes: BTreeMap<_, _> = fs.files().map(|n| (&n.fullpath, n)).collect();
         for old in base.files() {
             let new = nodes[&old.fullpath];

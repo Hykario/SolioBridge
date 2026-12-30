@@ -1,5 +1,6 @@
 """Chromium with every request intercepted. No real network or device."""
 
+import hashlib
 import json
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -135,6 +136,7 @@ def navigation(page):
     search.fill("admin")
     search.press("Enter")
     active(page, "security")
+    page.click("#adminBtn")
     page.fill("#credentials [name=current]", "discard this draft")
     page.click("#back")
     active(page, "overview")
@@ -280,17 +282,18 @@ def verify():
                       ipv6=["2001:db8:0:1:1111:2222:3333:4444", "fe80::a"]),
     }
     settings = dict(name="soliobridge", hostname="soliobridge", links=links, zone="UTC",
-                    clock="2025-11-07 17:00:00 GMT", ntp="", mdns=True, synced=False)
+                    clock="2025-11-07 17:00:00 GMT", ntp="time.cloudflare.com", mdns=True, synced=False)
     networks = [dict(ssid="Lab", signal=-65, security=kind) for kind in ("WPA3", "WPA2")]
     wifi = dict(connected=True, available=True, enabled=True, security="WPA3", networks=networks,
                 ssid="Lab", saved="Lab", ip="192.0.2.11", scanning=False)
     ipv4 = {dev: dict(mode="dhcp", address=info["ipv4"][0], prefix=24, dns="", gateway="")
             for dev, info in links.items()}
+    ssh = dict(enabled=False, password=False, keys=[], revision="r0", listening=False)
     state = dict(
         config=dict(mode="standalone", local=True, port="/dev/ttyS8", topic="zigbee2mqtt",
                     server="mqtt://127.0.0.1:1883", network="dhcp", ha=True, user="",
                     address="10.0.2.15", dns="10.0.2.3"),
-        radio=dict(lan=True, wifi=wifi, ipv4=ipv4, network=settings,
+        radio=dict(lan=True, ssh=ssh, wifi=wifi, ipv4=ipv4, network=settings,
                    bluetooth=dict(devices=[], available=False, enabled=False)),
         uptime=350, board=True, phase="Running", storage=256, free=120, build="test", release="v1.2.0", persistent=True,
         cpu=2, total=512, available=260, temp=34, logs=["08:30:01  Starting"], manager=32, z2m=126, restarts=0,
@@ -315,7 +318,13 @@ def verify():
                "diagnostics": {"format": "soliobridge-diagnostics-1"}}
     expired = False
     update = dict(state="checked", releases=[])
-    update_requests = []
+    update_requests, package_requests = [], []
+    parts = [b'{"index.html":"test"}', b"base", b"archive", b"system"]
+    header = dict(format="soliobridge-sbu-1", tag="v1.2.3",
+                  sections=[[len(part), hashlib.sha256(part).hexdigest()] for part in parts])
+    signature = "A" * 86 + "=="
+    package = dict(**header, signature=signature, files=json.loads(parts[0]))
+    binary = json.dumps(header).encode() + b"\n" + signature.encode() + b"\n" + b"".join(parts)
 
     def intercept(route):
         url = urlsplit(route.request.url)
@@ -338,6 +347,14 @@ def verify():
         if path == "/soliobridge.png":
             return route.fulfill(path=ROOT.parent / "docs/assets/icon.png", content_type="image/png")
         if path == "/updates":
+            data = route.request.post_data_json
+            if data.get("action") in ("inspect-package", "install-package"):
+                package_requests.append(data["action"])
+                if data["package"] != package:
+                    return route.fulfill(status=400, json="Invalid application package.")
+                if data["action"] == "inspect-package":
+                    return route.fulfill(json=dict(current=state["release"], tag=package["tag"]))
+                return route.fulfill(json="Rebooting")
             assert route.request.method == "POST" and route.request.post_data_json == {"action": "check"}
             update_requests.append(path)
             return route.fulfill(status=429 if "retryAfter" in update else 200, json=update)
@@ -360,6 +377,21 @@ def verify():
             return route.fulfill(json="Panel preference saved.")
         if path == "/radio":
             data = route.request.post_data_json
+            if data["action"] == "ssh":
+                assert data["revision"] == ssh["revision"]
+                op = data["operation"]
+                if op == "password":
+                    assert data["password"] == "synthetic input only"
+                    ssh.update(password=True)
+                elif op == "add":
+                    ssh.update(keys=[dict(name=data["name"], fingerprint="SHA256:public")])
+                elif op == "enable":
+                    ssh.update(enabled=True, listening=True, fingerprint="SHA256:host")
+                elif op == "disable":
+                    ssh.update(enabled=False, listening=False)
+                else:
+                    raise AssertionError(op)
+                ssh.update(revision=ssh["revision"] + "x")
             if data["action"] == "network":
                 saved.append(data)
                 settings.update({key: data[key] for key in ["hostname", "zone", "ntp"]})
@@ -372,9 +404,9 @@ def verify():
                 sensors.append(data)
                 state["sensors"].update(selected=[matter], options=[])
             return route.fulfill(json="OK")
-        if path in ["/network-ui.js", "/language.js", "/sensors.js", "/updates.js", "/inter.woff2"]:
-            if (is_lab and path in ["/network-ui.js", "/sensors.js", "/updates.js"]) or (
-                is_setup and path in ["/sensors.js", "/updates.js"]
+        if path in ["/network-ui.js", "/language.js", "/sensors.js", "/updates.js", "/ssh.js", "/inter.woff2"]:
+            if (is_lab and path in ["/network-ui.js", "/sensors.js", "/updates.js", "/ssh.js"]) or (
+                is_setup and path in ["/sensors.js", "/updates.js", "/ssh.js"]
             ):
                 return route.fulfill(content_type="text/javascript", body="")
             file = ROOT / path[1:]
@@ -413,8 +445,11 @@ def verify():
         expect(page.locator("#reboot")).to_be_disabled()
         expect(page.locator("#rebootReason")).to_have_text("Restart is unavailable during a RAM trial.")
         expect(page.locator("#ramWarning")).to_be_visible()
+        visit(page, "security")
+        expect(page.locator("#ssh")).to_be_hidden()
         visit(page, "updates")
         expect(page.locator("#checkUpdates")).to_be_disabled()
+        expect(page.locator("#chooseUpdate")).to_be_hidden()
         expect(page.locator("#ramWarning")).to_contain_text(
             "Saved Zigbee2MQTT data is unavailable. Leave onboarding untouched. Restart is disabled."
         )
@@ -431,6 +466,33 @@ def verify():
         page.close()
         state.update(persistent=True, phase="Running")
         state["config"]["mode"] = "standalone"
+        page = fixture()
+        page.goto("https://soliobridge.local/#security")
+        expect(page.locator("#sshToggle")).not_to_be_checked()
+        page.click("#sshToggle")
+        expect(page.locator("#enable")).to_be_disabled()
+        page.click("#passBtn")
+        page.fill("#sshPassword", "synthetic input only")
+        page.click("#submit")
+        expect(page.locator("#sshError")).to_contain_text("match")
+        page.fill("#sshConfirm", "synthetic input only")
+        page.click("#submit")
+        expect(page.locator("#hasPwd")).to_be_visible()
+        expect(page.locator("#sshPassword")).to_have_value("")
+        page.click("#keyBtn")
+        page.fill("#keyName", "<b>Laptop</b>")
+        page.fill("#keyData", "synthetic key")
+        page.click("#submit")
+        expect(page.locator("#keys b")).to_have_text("<b>Laptop</b>")
+        page.click("#enable")
+        expect(page.locator("#command")).to_have_text("ssh solio@soliobridge.local")
+        expect(page.locator("#sshStatus")).to_have_text("On")
+        page.set_viewport_size(dict(width=320, height=720))
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.click("#sshToggle")
+        page.click("#submit")
+        expect(page.locator("#panelBody")).to_be_hidden()
+        page.close()
         page = fixture()
         restart(page)
         page.close()
@@ -474,6 +536,8 @@ def verify():
         visit(page, "general")
         expect(page.locator("#wifiPassword")).to_have_value("")
         expect(page.locator("#localAddress")).to_have_text("soliobridge.local")
+        expect(page.locator("#localNtp")).to_have_value("time.cloudflare.com")
+        expect(page.locator("#ntpStatus")).to_have_text("Waiting for synchronization")
         page.fill("#localHostname", "Kitchen")
         page.fill("#localNtp", "192.0.2.1")
         page.select_option("#localZone", "Europe/Berlin")
@@ -511,6 +575,11 @@ def verify():
         wifi["networks"] = [dict(ssid="Network", security="Open", signal=-65)]
         wifi["ssid"] = "Network"
         visit(page, "panel")
+        speech = page.get_by_label("Read IP address on tap")
+        expect(speech).to_be_checked()
+        speech.uncheck()
+        expect(page.locator("#message")).to_have_text("Panel preference saved.")
+        assert state["panel"]["feedback"] is False
         page.select_option("#volume", "25")
         expect(page.locator("#message")).to_have_text("Panel preference saved.")
         page.check("#muted")
@@ -528,8 +597,30 @@ def verify():
         assert restored == [exports["backup"]]
         visit(page, "updates")
         expect(page.locator("#build")).to_have_text("SolioBridge v1.2.0 · test")
+        chooser = page.locator("#chooseUpdate")
+        expect(chooser).to_have_text("Choose update package")
+        page.set_viewport_size(dict(width=1280, height=800))
+        assert chooser.bounding_box()["y"] == page.locator("#checkUpdates").bounding_box()["y"]
+
+        def choose_package(data):
+            with page.expect_file_chooser() as picker:
+                chooser.click()
+            picker.value.set_files(dict(name="offline.sbu", mimeType="application/octet-stream", buffer=data))
+
+        choose_package(b"not a package")
+        expect(page.locator("#packageStatus")).to_contain_text("signed .sbu")
+        assert not package_requests
+        choose_package(binary[:-1] + b"X")
+        expect(page.locator("#packageStatus")).to_contain_text("signed .sbu")
+        choose_package(binary.replace(b"A" * 86, b"B" * 86))
+        expect(page.locator("#packageStatus")).to_contain_text("Package rejected")
+        choose_package(binary)
+        expect(page.locator("#packageVersions")).to_have_text("v1.2.0 → v1.2.3")
+        page.click("#cancelPackage")
+        expect(page.locator("#packageReview")).to_be_hidden()
+        assert not update_requests and package_requests == ["inspect-package"] * 2
         page.click("#checkUpdates")
-        status = page.locator('#checkUpdates + [role="status"]')
+        status = page.locator("#releaseStatus")
         expect(status).to_contain_text("No newer compatible stable releases found.")
         update.update(state="rejected")
         page.click("#checkUpdates")
@@ -547,10 +638,17 @@ def verify():
         expect(page.locator("html")).to_have_attribute("lang", "de")
         visit(page, "updates")
         expect(page.locator("#checkUpdates")).to_have_text("GitHub-Releases prüfen")
+        expect(chooser).to_have_text("Update-Paket auswählen")
         page.click("#checkUpdates")
         expect(status).to_contain_text("GitHub-Anfragelimit erreicht.")
         expect(status).to_contain_text("Uhr (Ortszeit)")
         expect(page.locator("#checkUpdates")).to_be_disabled()
+        choose_package(binary)
+        expect(page.locator("#packageTitle")).to_have_text("Offline-Update installieren?")
+        page.click("#installPackage")
+        expect(page.locator("#packageStatus")).to_contain_text("Bridge startet neu")
+        assert package_requests == ["inspect-package"] * 3 + ["install-package"]
+        assert len(update_requests) == 4
         expect(status).to_have_text("Du kannst wieder nach Updates suchen.")
         visit(page, "diagnostics")
         expect(page.locator("#diagnostics")).to_have_text("Diagnose herunterladen")
@@ -558,6 +656,8 @@ def verify():
         expect(page.locator("#temp .line")).to_have_text("Chiptemperatur")
         expect(page.locator("#temp b")).to_have_text("34 °C")
         visit(page, "security")
+        expect(page.locator("#ssh h2")).to_have_text("SSH-Zugang")
+        page.click("#adminBtn")
         expect(page.locator("#credentials button")).to_have_text("Passwort ändern")
         sidebar(page)
         page.fill("#search", "Lautstärke")
@@ -565,6 +665,7 @@ def verify():
         active(page, "panel")
         expect(page.locator("#muted")).to_be_checked()
         expect(page.locator("#volume")).to_have_value("25")
+        expect(page.get_by_label("IP-Adresse bei kurzem Tastendruck vorlesen")).not_to_be_checked()
         page.locator("#resetHelp summary").click()
         expect(page.locator("#resetHelp")).to_contain_text("15 Sekunden")
         layout(page, BOARD_TABS + LAB_TABS, (320, 390, 1280))

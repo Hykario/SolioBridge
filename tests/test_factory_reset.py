@@ -12,7 +12,8 @@ from _bootstrap import LINUX
 
 
 SOURCE = LINUX / "bridge-storage.sh"
-PROFILES = ("wireless.json", "wireless.json.tmp", "ipv4.json", "ipv4.json.tmp")
+PROFILES = ("wireless.json", "wireless.json.tmp", "ipv4.json", "ipv4.json.tmp",
+            "ssh.json", "ssh.json.tmp", "ssh.host", "ssh.host.tmp")
 
 # No tools on PATH. Only permit the expected operations inside this fixture.
 # Simulate root/nobody ownership, mountinfo, and a power cut before the final
@@ -42,7 +43,8 @@ rm() {
     for arg in "$@"; do
         case "$arg" in
             -rf|-f|"$space/app"|"$space/reset-pending"|"$space/wireless.json"|\
-            "$space/wireless.json.tmp"|"$space/ipv4.json"|"$space/ipv4.json.tmp") ;;
+            "$space/wireless.json.tmp"|"$space/ipv4.json"|"$space/ipv4.json.tmp"|\
+            "$space/ssh.json"|"$space/ssh.json.tmp"|"$space/ssh.host"|"$space/ssh.host.tmp") ;;
             *) exit 94 ;;
         esac
     done

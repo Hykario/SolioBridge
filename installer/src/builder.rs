@@ -1,7 +1,8 @@
 //! Build the private release in-process. No host tools, downloads, mounts or
-//! extraction of Linux filenames onto the Windows filesystem.
+//! extraction of Linux filenames onto the host filesystem.
 mod access;
 mod image;
+pub mod package;
 pub(crate) use image::check_installed;
 #[cfg(test)]
 mod tests;
@@ -14,12 +15,6 @@ use std::{
     net::Ipv4Addr,
     path::Path,
 };
-
-pub fn check(public: &[u8]) -> Result<()> {
-    image::check(public).map_err(|_| {
-        Notice("Could not verify the included firmware. Check the installer checksum.").into()
-    })
-}
 
 fn save_image(dir: &Path, image: &[u8]) -> Result<()> {
     fs::create_dir(dir)?;
@@ -35,7 +30,7 @@ pub struct Stock {
     radio: image::Files,
 }
 
-pub fn prepare(folder: &Path, capture: &disk::Plan) -> Result<Stock> {
+pub fn prepare(folder: &Path, capture: &disk::Plan, pins: &[u8]) -> Result<Stock> {
     let stock = folder.join("stock");
     let release = folder.join("release");
     ensure!(folder.is_absolute() && folder.symlink_metadata()?.is_dir());
@@ -59,7 +54,7 @@ pub fn prepare(folder: &Path, capture: &disk::Plan) -> Result<Stock> {
     for dir in [&stock, &release] {
         bundle::create(&dir.join("stock-version.txt"), info.as_bytes())?;
     }
-    let radio = image::radio(&fs).map_err(|_| {
+    let radio = image::radio(&fs, pins).map_err(|_| {
         Notice("Unrecognized SONOFF radio drivers or firmware. Keep the backups. Installation stopped before writing.")
     })?;
     Ok(Stock { version, radio })
@@ -71,6 +66,7 @@ pub fn build(
     capture: &disk::Plan,
     ip: Ipv4Addr,
     original: Stock,
+    files: image::Files,
 ) -> Result<()> {
     ensure!(ip.is_private() && disk::digest(public) == disk::PUBLIC && capture.custom == public);
     let stock = folder.join("stock");
@@ -78,7 +74,7 @@ pub fn build(
     let access = release.join("access");
     access::provision(&stock, &access, ip, &capture.stock)?;
     save_image(&release.join("transport"), public)?;
-    let private = image::personalize(public, original.radio, &access, &capture.identity)?;
+    let private = image::personalize(public, files, original.radio, &access, &capture.identity)?;
     let dir = release.join("release");
     save_image(&dir, &private)?;
     bundle::create(

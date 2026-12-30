@@ -7,6 +7,7 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 const { verify, download, check, handle, target, policy } = require("../linux/updates.cjs");
 const sign = require("../ci/sign-update.cjs");
+const app = require("../linux/app-update.cjs");
 
 const keys = crypto.generateKeyPairSync("ed25519");
 const trust = { version: "v1.9.9", publicKey: keys.publicKey.export({ type: "spki", format: "pem" }) };
@@ -21,9 +22,8 @@ const record = {
   ],
 };
 
-test("the firmware pins an Ed25519 key and the same release as the installer", async () => {
-  const cargo = fs.readFileSync(path.join(__dirname, "../installer/Cargo.toml"), "utf8");
-  assert.equal(policy.version, "v" + cargo.match(/^version = "([^"]+)"/m)[1]);
+test("firmware pins a stable release and an Ed25519 key shared with the desktop installer", async () => {
+  assert.equal(policy.publicKey, fs.readFileSync(path.join(__dirname, "../linux/update-key.pub"), "utf8"));
   assert.ok(Object.isFrozen(policy));
   assert.equal(crypto.createPublicKey(policy.publicKey).asymmetricKeyType, "ed25519");
   const current = [{ ...record, tag_name: policy.version }];
@@ -55,6 +55,82 @@ test("stable release discovery uses only the fixed GitHub API and compatible, ne
 test("an arbitrary client cannot select a URL, key, or install operation", async () => {
   for (const action of ["install", "write", "verify", "fetch"])
     assert.equal(await handle({ action }, (code) => code), 400);
+});
+
+test("offline application updates verify, stage, try once and recover without GitHub", t => {
+  t.mock.method(global, "fetch", () => assert.fail("unexpected network request"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "solio-app-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, "test.sbu");
+  const make = tag => {
+    const data = sign.packageBytes(tag, keys.privateKey, { ...trust, version: tag });
+    const end = data.indexOf(10), header = JSON.parse(data.subarray(0, end));
+    const signature = data.toString("ascii", end + 1, end + 89);
+    let offset = end + 90;
+    const sections = header.sections.map(([length, hash]) => {
+      const section = data.subarray(offset, offset += length);
+      assert.equal(app.digest(section), hash);
+      return section;
+    });
+    assert.equal(offset, data.length);
+    assert.deepEqual(sections[1], fs.readFileSync(path.join(__dirname, "../firmware/root.squashfs")));
+    assert.deepEqual(sections[2], fs.readFileSync(path.join(__dirname, "../installer/assets/public.tar.gz")));
+    return { ...header, signature, files: JSON.parse(sections[0]) };
+  };
+  const first = make("v1.10.0"), second = make("v1.11.0");
+  assert.ok(json(first).length < app.MAX_PACKAGE);
+  assert.deepEqual(Object.keys(first.files), app.names);
+  assert.throws(() => app.verify(first, policy.version));
+  assert.throws(() => app.verify({ ...first, appApi: 2 }, trust.version, trust));
+  assert.throws(() => app.verify(first, first.tag, trust));
+  assert.throws(() => sign.signPackage(first.tag, file, crypto.generateKeyPairSync("ed25519").privateKey, trust));
+  // Windows cannot open a directory for fsync. Keep file flush and readback.
+  const storage = app.store(dir, trust, process.platform === "win32" ? () => {} : undefined);
+  let restarts = 0;
+  const submit = (pkg, current = trust.version, action = "install-package") =>
+    storage.handle({ action, package: pkg }, current, (code, body) => [code, body],
+      () => { restarts++; return [200]; });
+  assert.deepEqual(submit(first, trust.version, "inspect-package"), [200, {current: trust.version, tag: first.tag}]);
+  for (const change of [{tag: "v1.12.0"}, {board: "wrong"}, {kernel: "old"}, {sdk: 123},
+    {files: {...first.files, "manager.cjs": "changed"}}, {files: {...first.files, "../extra": "bad"}},
+    {signature: "bad"}, {key: trust.publicKey}])
+    assert.equal(submit({...first, ...change})[0], 400);
+  assert.equal(submit(first, first.tag)[0], 400);
+  assert.equal(submit(first, second.tag)[0], 400);
+  assert.equal(restarts, 0);
+  assert.deepEqual(fs.readdirSync(dir), []);
+  assert.equal(submit(first)[0], 200);
+  assert.equal(restarts, 1);
+  const trial = storage.boot();
+  assert.equal(trial.pkg.tag, first.tag);
+  trial.ready();
+  assert.equal(storage.boot().pkg.tag, first.tag);
+  assert.equal(submit(second, first.tag)[0], 200);
+  assert.equal(storage.boot().pkg.tag, second.tag);
+  // Simulate exit before the new manager starts listening.
+  const fallback = storage.boot();
+  assert.equal(fallback.failed, true);
+  assert.equal(fallback.pkg.tag, first.tag);
+  assert.equal(submit(second, first.tag)[0], 200);
+  fs.writeFileSync(path.join(dir, "app.sbu.pending"), "truncated");
+  assert.equal(storage.boot().pkg.tag, first.tag);
+  fs.writeFileSync(path.join(dir, "app.sbu"), "truncated");
+  assert.deepEqual(storage.boot(), { pkg: undefined, failed: true });
+});
+
+test("the gateway loads only signed application paths from memory", {
+  skip: !require("node:module").registerHooks && "Requires the bridge's Node.js 24 runtime",
+}, () => {
+  const hook = app.load({"manager.cjs": "module.exports = require('./diagnostics.cjs')",
+    "diagnostics.cjs": "module.exports = 'updated'", "updates.cjs": "throw Error('wrong loader')"});
+  try {
+    assert.equal(require("../linux/manager.cjs"), "updated");
+    assert.equal(require("../linux/updates.cjs").policy.version, policy.version);
+  } finally {
+    hook.deregister();
+    delete require.cache[require.resolve("../linux/manager.cjs")];
+    delete require.cache[require.resolve("../linux/diagnostics.cjs")];
+  }
 });
 
 test("GitHub limits pause checks across sessions until the server's reset time", async (t) => {

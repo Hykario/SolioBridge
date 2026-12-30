@@ -52,7 +52,13 @@ fn launch(path: &Path) -> Result<()> {
 
 #[cfg(not(windows))]
 fn launch(path: &Path) -> Result<()> {
-    std::process::Command::new("xdg-open").arg(path).spawn()?;
+    std::process::Command::new(if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    })
+    .arg(path)
+    .spawn()?;
     Ok(())
 }
 

@@ -2,17 +2,6 @@ use image::imageops::FilterType;
 use std::{env, fs, io::Cursor, path::PathBuf};
 
 fn main() {
-    println!("cargo:rustc-check-cfg=cfg(solio_matter)");
-    println!("cargo:rerun-if-env-changed=SOLIO_MATTER_BUNDLE");
-    if let Some(path) = env::var_os("SOLIO_MATTER_BUNDLE") {
-        let path = PathBuf::from(path);
-        assert!(
-            path.is_absolute() && path.is_file(),
-            "Specify an absolute path to the Matter bundle"
-        );
-        println!("cargo:rerun-if-changed={}", path.display());
-        println!("cargo:rustc-cfg=solio_matter");
-    }
     println!("cargo:rerun-if-changed=../docs/assets/soliobridge.png");
     println!("cargo:rerun-if-changed=build.rs");
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {

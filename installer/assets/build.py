@@ -1,7 +1,7 @@
 """Rebuild or verify the installer's public files as an ordinary Linux user.
 
 Run python3 -B installer/assets/build.py [--check] on Ubuntu 24.04 x86-64.
-Requires dpkg-deb and the pinned Alpine and Ubuntu packages in dev/work/linux/
+Requires the pinned Alpine packages in dev/work/linux/
 or Internet access. The temporary root never receives a board image or keys.
 """
 
@@ -35,7 +35,7 @@ def build():
         prompts = Path("usr/lib/bridge/voice")
         prompts.parent.mkdir(parents=True)
         voice.render_prompts(prompts)
-        files = {path: 0o755 for group in radio.TOOLS.values() for path in group}
+        files = {radio.SONAMES.get(path, path): 0o755 for group in radio.TOOLS.values() for path in group}
         files.update({f"{prompts}/{name}.wav": 0o644 for name in voice.PROMPTS})
         buf = io.BytesIO()
         with tarfile.open(fileobj=buf, mode="w", format=tarfile.USTAR_FORMAT) as tar:

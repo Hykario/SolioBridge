@@ -42,13 +42,13 @@ if [[ -n $private ]]; then
     install -m 755 "$here/bridge-hardware.sh" usr/sbin/bridge-hardware
     install -m 755 "$here/bridge-storage.sh" usr/sbin/bridge-storage
     install -m 755 "$here/hardware-dhcp.sh" usr/lib/bridge/dhcp
-    install -m 755 "$here/"bridge-{panel,speaker}.sh opt/
+    install -m 755 "$here/"bridge-{panel,speaker}.sh "$here/ssh-session.sh" opt/
     install -m 644 "$here/"{panel,bridge-zigbee}.cjs opt/
     python3 -B "$here/panel-voice.py"
     python3 -B "$here/radio-pack.py" "$private/first.img"
-    install -m 644 "$here/"{bridge-bluetooth,radio,ipv4,owner,enrollment}.cjs opt/
-    install -m 644 "$here/"{network,sensors,bthome,updates,diagnostics,build-id,snapshot}.cjs opt/
-    install -m 644 "$here/"{network-ui,sensors,updates,language}.js opt/
+    install -m 644 "$here/"{bridge-bluetooth,radio,ssh,ipv4,owner,enrollment}.cjs opt/
+    install -m 644 "$here/update-key.pub" "$here/"{network,sensors,bthome,updates,app-update,diagnostics,build-id,snapshot}.cjs opt/
+    install -m 644 "$here/"{network-ui,sensors,updates,language,ssh}.js opt/
     matter=()
     if [[ -n ${SOLIO_MATTER_BUNDLE:-} ]]; then
         test -s "$SOLIO_MATTER_BUNDLE"
@@ -91,10 +91,10 @@ if [[ $profile = stock-root ]]; then
         [[ $(cat etc/bridge-web/eth0) != "$(cat etc/bridge-web/wlan0)" ]]
         install -m 644 "$here/"{index.html,ethernet.cjs,login.html} opt/
         build=$(cat etc/bridge-hardware "$here/board-root.sh" linuxrc usr/sbin/bridge-{hardware,storage} \
-            opt/bridge-{panel,speaker}.sh opt/{panel,bridge-zigbee}.cjs \
-            opt/{bridge-bluetooth,radio,ipv4,owner,enrollment}.cjs "$here/"radio-pack.{json,py} \
-            opt/{network,sensors,bthome,updates,diagnostics,build-id,snapshot}.cjs \
-            opt/{network-ui,sensors,updates,language}.js "${matter[@]}" \
+            opt/bridge-{panel,speaker}.sh opt/ssh-session.sh opt/{panel,bridge-zigbee}.cjs \
+            opt/{bridge-bluetooth,radio,ssh,ipv4,owner,enrollment}.cjs "$here/"radio-pack.{json,py} \
+            opt/update-key.pub opt/{network,sensors,bthome,updates,app-update,diagnostics,build-id,snapshot}.cjs \
+            opt/{network-ui,sensors,updates,language,ssh}.js "${matter[@]}" \
             "$here/panel-voice.py" usr/lib/bridge/voice/*.wav \
             usr/lib/bridge/dhcp opt/{manager.cjs,gateway-settings.cjs,lan-status.cjs,index.html,soliobridge.png,ethernet.cjs,login.html} \
             etc/bridge-web/{cert.pem,eth0,wlan0,p8.sha256} | sha256sum)

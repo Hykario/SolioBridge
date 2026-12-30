@@ -159,6 +159,7 @@ test("Supervisor publishes only the saved network name and never credentials", a
       "node:net": { createServer: () => ({ listen() {} }) },
       "node:os": {networkInterfaces:() => ({})},
       "node:child_process": { execFile: assert.fail, spawn: assert.fail },
+      "./ssh.cjs": {service:() => ({status:() => ({enabled:false})})},
       "./bridge-bluetooth.cjs": require("../linux/bridge-bluetooth.cjs"),
       "./network.cjs": require("../linux/network.cjs"),
       "node:perf_hooks": require("node:perf_hooks"),

@@ -46,6 +46,28 @@ The test passed with an independent recovery disk and again with `--installed` b
 
 The test excludes physical boot authentication, Ethernet transfer, private data and replacement of p7 itself. The current disk checks require **original p7 bytes**. Before any replacement, demonstrate an independent boot and complete recovery using a spare bridge’s own archive. A physical replacement also needs an independent way to restore p7 while it is unmounted and to read the factory addresses. Repeat the upgrade and full stock recovery with the replacement in place. There is no p7 writer.
 
+## Offline application updates
+
+On an installed Bridge-MT V1.1 with the package loader, open the HTTPS dashboard on your LAN. The bridge and browser need no Internet connection. Older installations without the picker need a one-time [personalized firmware upgrade](../docs/usb-flash.md#updating-p6-with-a-personalized-ethernet-build) to add the loader.
+
+1. Save a [dashboard backup](README.md#backup-and-restore). Keep the signed `.sbu` file separately.
+2. Select **Updates → Choose update package** and open the file. Check the current and proposed **Dashboard & gateway** versions. Cancel to leave the system unchanged.
+3. Select **Install & restart**. Leave power connected. Sign back in and check the version before restarting again. The first successful dashboard status response commits the update. If the gateway restarts before that, it returns to the previous verified application or the built-in version.
+
+Use the same signed `.sbu` as the desktop installer. The browser checks the four section hashes locally and sends only the signed header and application files (up to 1 MiB) to the bridge. The [loader](app-update.cjs) requires a newer stable version with the matching board, SDK, kernel and application API. It verifies the signature and target before saving, reads back the staged file on p8 and verifies it again on startup. Only the unprivileged gateway loads the approved files. A physical factory reset removes the application package. Dashboard backups exclude it.
+
+The **Build** row identifies the base firmware. Changing Linux, hardware drivers, Zigbee2MQTT itself or the recovery tools requires a [full system upgrade](../docs/usb-flash.md#updating-p6-with-a-personalized-ethernet-build). Source archives, approval JSON, disk images and SONOFF packages cannot be installed through the picker.
+
+### Preparing a package
+
+The [release packager](../ci/prepare_release.py) creates one signed package from the reviewed source archive. For a local build on an offline signing workstation, review the [application file list](app-update.cjs), [system files](../installer/firmware.json) and pinned base. Set the [policy](updates.cjs) version to the new firmware tag. For example, with the policy set to `v1.1.0`, run
+
+```sh
+node ci/sign-update.cjs package v1.1.0 SolioBridge-v1.1.0.sbu /offline/soliobridge.pem
+```
+
+The signer also accepts `-` for a PEM on standard input. It never replaces an existing output. Keep the private key outside the checkout and distribute only the signed package to the bridge owner.
+
 ## Signed GitHub updates
 
 **Updates → Check GitHub Releases** queries the public [SolioBridge releases](https://github.com/Hykario/SolioBridge/releases) on demand. No credentials, device identity or private archive are sent. The [checker](updates.cjs) examines the first 30 releases and at most five newer packages. It filters out drafts and prereleases, verifies the signed board, SDK, kernel, version, byte count and SHA-256, then offers to save the selected signed manifest after confirmation. It uses the [GitHub releases API](https://docs.github.com/en/rest/releases/releases) and [release asset downloads](https://docs.github.com/en/rest/releases/assets).
@@ -54,13 +76,13 @@ The test excludes physical boot authentication, Ethernet transfer, private data 
 
 GitHub [limits anonymous API requests](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api) by public IP address. Other devices on the same connection can use up the quota. Version 1.0.0 reports this as a clock or connection error. If the bridge time and network are correct, wait for the quota to reset before checking again. The updated dashboard shows the retry time in your browser’s local time zone. The bridge pauses checks across all sessions until then. Select **Check GitHub Releases** again when the button becomes available.
 
-Maintainers should keep the matching private key offline and retain an encrypted recovery copy. Advance the policy tag and installer version together. Follow the [source distribution requirements](../licensing/README.md#preparing-a-release), then run the [packager](../ci/prepare_release.py) from a clean, reviewed checkout. For a protected key store, pass `-` and supply the PEM on standard input.
+Maintainers should keep the matching private key offline and retain an encrypted recovery copy. Advance the firmware policy tag for each package. The installer has its own version. Follow the [source distribution requirements](../licensing/README.md#preparing-a-release), then run the [packager](../ci/prepare_release.py) from a clean, reviewed checkout. For a protected key store, pass `-` and supply the PEM on standard input.
 
 ```sh
-python -B ci/prepare_release.py v1.0.1 /offline/soliobridge.pem
+python -B ci/prepare_release.py v1.1.0 /offline/soliobridge.pem
 ```
 
-Review the five output files under `dev/work/linux/release/v1.0.1/` and attach them together to the matching GitHub tag. The [signer](../ci/sign-update.cjs) signs the board-specific manifest including the source archive’s size and SHA-256. The installer and third-party source bundle have separate entries in `SHA256SUMS`. Never sign or publish a personalized image.
+Review the seven output files under `dev/work/linux/release/v1.1.0/` and attach them together to the matching GitHub tag. The [signer](../ci/sign-update.cjs) signs the board-specific manifest including the source archive’s size and SHA-256. The signed `.sbu`, desktop installers and third-party source bundle have separate entries in `SHA256SUMS`. Never sign or publish a personalized image.
 
 On the trusted PC, use the tool from the **currently installed release** to revalidate the saved manifest and download the exact signed archive to a new file.
 

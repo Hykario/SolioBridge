@@ -174,6 +174,12 @@ async function supervise() {
   fs.mkdirSync(work, {recursive:true, mode:0o700});
   const persistent = fs.existsSync("/run/bridge-persistent");
   const directory = persistent ? "/run/private/p8/bridgemax" : work;
+  // A damaged optional SSH configuration must not interrupt networking.
+  let ssh;
+  if (persistent) {
+    try { ssh = require("./ssh.cjs").service({directory, replace, read}); }
+    catch { console.error("SSH unavailable. Check persistent settings."); }
+  }
   const config = directory + "/wireless.json";
   const ipv4Path = directory + "/ipv4.json";
   let prefs = {wifi:true, bluetooth:false, network:null};
@@ -187,7 +193,8 @@ async function supervise() {
   }
   let local = network.defaults, duplicate = 1;
   if (prefs.local) {
-    try { local = network.settings(prefs.local); } catch { /* Invalid settings disable NTP. */ }
+    try { local = network.settings(prefs.local); }
+    catch { local = {...network.defaults, ntp:""}; }
   }
   const name = () => network.nextName(local.hostname, duplicate);
   function setHostname() {
@@ -317,7 +324,7 @@ async function supervise() {
     wifi.ip = wifi.connected ? ip("wlan0") || "" : wifi.setup ? "192.168.4.1" : "";
     const info = {...local, name:name(), links:network.linkDetails(os.networkInterfaces(), read),
       synced:!!alive(ntpd) && network.synchronized(read(ntpStatus), instance, os.uptime())};
-    const text = JSON.stringify({wifi, bluetooth, lan:carrier(), ipv4:addresses.status(), network:info});
+    const text = JSON.stringify({wifi, bluetooth, ssh:ssh?.status(), lan:carrier(), ipv4:addresses.status(), network:info});
     if (text !== last) { replace(statePath, text, true); last = text; }
   }
   function save(changes) {
@@ -500,6 +507,14 @@ async function supervise() {
         publish();
       }
       return ok("Name checked.");
+    }
+    if (action === "ssh") {
+      if (!ssh) return [503,"SSH unavailable."];
+      try {
+        const result = ssh.change(data);
+        publish();
+        return result;
+      } catch { return [503,"Cannot apply SSH settings."]; }
     }
     if (action === "network") {
       let next;

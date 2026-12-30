@@ -95,6 +95,7 @@ async function bridge({saved, persistent = true, conflict = false, wifi = true, 
     "node:perf_hooks":{performance:{now:() => now}}, "./network.cjs":require("../linux/network.cjs"),
     "node:net":{createServer:(accept) => { connect = accept; return {listen() {}}; }},
     "node:child_process":{execFile, spawn}, "node:timers/promises":{setTimeout:async () => {}},
+    "./ssh.cjs": {service:() => ({status:() => ({enabled:false})})},
     "./bridge-bluetooth.cjs":require("../linux/bridge-bluetooth.cjs"),
     "./ipv4.cjs":{...ipv4, settings:(opts) => ipv4.settings({...opts, now:() => now})},
   };
@@ -194,6 +195,28 @@ test("An uncertain Wi-Fi sample cannot extend a static address trial", async () 
   assert.equal(b.status().pending, null);
   assert.equal(b.files.has("/run/lease-wlan0"), false);
   assert.equal(b.dhcp("wlan0").length, 1);
+});
+
+test("NTP starts automatically on the first Ethernet or Wi-Fi lease and respects a saved opt-out", async () => {
+  for (const dev of ["eth0", "wlan0"]) {
+    const b = await bridge();
+    assert.equal(b.network().ntp, "time.cloudflare.com");
+    const isNtp = p => p.file === "/usr/sbin/ntpd";
+    assert.equal(b.children.some(isNtp), false);
+    b.lease(dev, "10.0.0.5");
+    await b.tick();
+    await b.tick();
+    const clients = b.children.filter(isNtp);
+    assert.equal(clients.length, 1);
+    assert.deepEqual([...clients[0].args].slice(-2), ["-p", "time.cloudflare.com"]);
+    assert.equal(await b.request({action:"network", hostname:"soliobridge", zone:"UTC", ntp:""}), 200);
+    assert.equal(clients[0].exitCode, 0);
+    const boot = await bridge({local:JSON.parse(b.files.get(b.prefs)).local});
+    boot.lease(dev, "10.0.0.5");
+    await boot.tick();
+    assert.equal(boot.network().ntp, "");
+    assert.equal(boot.children.some(isNtp), false);
+  }
 });
 
 test("Saved network identity and NTP survive reboot, wait offline and recover on link-up", async () => {

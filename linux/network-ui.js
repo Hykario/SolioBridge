@@ -139,7 +139,7 @@ window.deNetwork = {
       '<p id="nameConflict" class="sub" hidden>This name is in use. The bridge added a number to its local address.</p>' +
       '<div class="fields"><label>Host name<input id="localHostname" maxlength="63" autocapitalize="off" spellcheck="false"></label>' +
       '<label>Time zone<select id="localZone"></select></label>' +
-      '<label>NTP server (optional)<input id="localNtp" maxlength="253" placeholder="time.cloudflare.com" autocapitalize="off" spellcheck="false"></label></div>' +
+      '<label>NTP server (optional)<input id="localNtp" maxlength="253" autocapitalize="off" spellcheck="false"></label></div>' +
       '<p class="sub">Leave the server blank to disable NTP. The time zone applies to new service events.</p>' +
       '<p class="sub">A rename keeps the same certificate. Verify its fingerprint before signing in again.</p>' +
       '<div class="actions"><button type="button" class="primary" id="saveNetwork">Save name and time</button></div>' +

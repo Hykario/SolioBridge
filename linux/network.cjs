@@ -4,7 +4,7 @@
 const fs = require("node:fs");
 const { isIPv4 } = require("node:net");
 const { performance } = require("node:perf_hooks");
-const defaults = Object.freeze({ hostname: "soliobridge", zone: "UTC", ntp: "" });
+const defaults = Object.freeze({ hostname: "soliobridge", zone: "UTC", ntp: "time.cloudflare.com" });
 const label = (name) => typeof name === "string" &&
   /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(name);
 

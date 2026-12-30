@@ -81,6 +81,18 @@ if [ ! -f /run/bridge-persistent ]; then
     chown nobody /data/app /data/app/z2m
     chmod 700 /data/app
 fi
+# Only the installer's chroot gets a precomputed password hash. Provision it
+# before the gateway starts so neither HTTPS listener can offer enrollment.
+if [ "${1:-}" = installer-trial ]; then
+    test "$$" != 1
+    test -n "${2:-}"
+    test -z "$volume"
+    grep -q '^tmpfs /data tmpfs rw,' /proc/mounts
+    test ! -e /run/bridge-persistent
+    test ! -e /data/app/admin.json
+    (umask 077; set -C; printf '%s\n' "$2" > /data/app/admin.json)
+    chown nobody /data/app/admin.json
+fi
 cd /opt
 if [ -f /etc/bridge-web/key.pem ]; then
     if [ ! -b /dev/vda ]; then
@@ -95,6 +107,8 @@ if [ -f /etc/bridge-web/key.pem ]; then
         (
             while :; do
                 /usr/bin/node /opt/radio.cjs || true
+                # Drop any inetd sessions orphaned by a supervisor failure.
+                if [ -f /run/bridge-persistent ]; then killall -KILL dropbear 2>/dev/null || true; fi
                 # Never leave an unsupervised setup network broadcasting.
                 rm -f /run/lease-setup0
                 if [ -e /sys/class/net/setup0 ]; then
@@ -134,7 +148,10 @@ if [ -f /etc/bridge-hardware ]; then
     /usr/sbin/bridge-hardware start || echo "Optional peripherals unavailable"
 fi
 gateway() {
-    su -s /bin/sh nobody -c 'umask 077; HOME=/data/app ZIGBEE2MQTT_DATA=/data/app/z2m exec node manager.cjs'
+    su -s /bin/sh nobody -c 'umask 077
+        export HOME=/data/app ZIGBEE2MQTT_DATA=/data/app/z2m
+        if [ -f /run/bridge-persistent ]; then exec node app-update.cjs; fi
+        exec node manager.cjs'
 }
 if [ -b /dev/vda ] && grep -qw bridge.selftest=1 /proc/cmdline; then
     post() {

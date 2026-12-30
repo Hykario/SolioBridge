@@ -448,14 +448,19 @@ impl Board {
         &mut self,
         ip: Ipv4Addr,
         public: &[u8],
-        private: Option<&[u8]>,
+        private: Option<(&[u8], &crate::web::TrialPassword)>,
     ) -> Result<(Ipv4Addr, String)> {
-        let build = match private {
-            Some(data) => self.mount_private(ip, public, data)?,
-            None => self.upload_public(ip, public)?,
+        let (build, args) = match private {
+            Some((data, password)) => (
+                self.mount_private(ip, public, data)?,
+                format!(" installer-trial '{}'", password.record()?),
+            ),
+            None => (self.upload_public(ip, public)?, String::new()),
         };
         self.activity.doing("Starting the temporary system in RAM");
-        self.run("umask 022; chroot /tmp/trial /linuxrc </dev/null >/tmp/trial.log 2>&1 &")?;
+        self.run(&format!(
+            "umask 022; chroot /tmp/trial /linuxrc{args} </dev/null >/tmp/trial.log 2>&1 &"
+        ))?;
         let address = if private.is_some() {
             self.activity
                 .waiting("Waiting for the trial to report its wired address");

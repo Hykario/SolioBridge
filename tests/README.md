@@ -5,21 +5,25 @@ Run the following from the repository root. The offline suite uses synthetic dis
 ```sh
 python -B linux/bridge_trial.py --verify-public firmware/root.squashfs
 cargo test --locked --release --manifest-path installer/Cargo.toml
-python -B -m unittest discover -s tests
+python -B tests/run_offline.py
 python -B -m unittest discover -s ci -p 'test_*.py'
-node --test tests/bridge-bluetooth.test.cjs tests/test_sensors.cjs tests/test_panel.cjs
-node --test tests/test_ipv4.cjs tests/test_network.cjs tests/test_radio.cjs
+node --test tests/bridge-bluetooth.test.cjs tests/test_sensors.cjs tests/test_panel.cjs tests/test_quiet.cjs
+node --test tests/test_ipv4.cjs tests/test_network.cjs tests/test_radio.cjs tests/test_ssh.cjs
 node --test tests/test_system.cjs tests/test_updates.cjs tests/test_native_settings.cjs ci/test_sign_update.cjs
 ```
+
+For a shorter report, add `--test-reporter=./tests/quiet.cjs` after `node --test`. It hides individual passes and keeps failures, skips, diagnostics and totals. Omit the flag for the full listing.
+
+The [offline runner](run_offline.py) uses unittest discovery and runs the isolated clone, flash and p8 simulations in up to four worker processes. Use `--bridge` for the GitLab subset. To diagnose a failure serially, run `python -B -m unittest discover -s tests -v`.
 
 Check the skip count on each platform. Shell tests need a POSIX shell and GNU utilities. For the Linux-only reset and synthetic p8 checks, use an unprivileged Linux or WSL account with e2fsprogs. Run `python3 -B tests/test_factory_reset.py` and `python3 -B tests/test_p8_cleanup.py`. Python discovery runs only the synthetic evidence tests in `test_network_hardware.py`.
 
 | Area | Offline coverage |
 | --- | --- |
 | Network | Simulated static boot, address conflicts, DHCP recovery, stalled Wi-Fi control replies, WPA2/WPA3 profiles, mDNS name collisions, NTP status and daylight-saving transitions |
-| Bluetooth and panel | Synthetic plain and encrypted BTHome advertisements, wrong keys and duplicate counters, MQTT mapping, speaker volume, mute and visual setup and reset cues |
+| Bluetooth and panel | Synthetic plain and encrypted BTHome advertisements, wrong keys and duplicate counters, MQTT mapping, Heart audio format and peak limits, short-tap IP speech, network selection, speaker volume, mute and visual setup and reset cues |
 | System | Import of the installer’s encrypted JSON through the dashboard backup service, rejection of altered or mismatched networks, interrupted restore, diagnostic redaction, password changes and session revocation |
-| Updates | Mocked GitHub releases, signature and compatibility checks, package integrity and overwrite protection |
+| Updates | Mocked GitHub releases, offline application signing and verification, version checks, package readback, startup fallback and overwrite protection |
 
 ## Browser and protocol tests
 
@@ -32,15 +36,21 @@ node tests/test_enrollment.cjs
 node --test tests/test_zigbee.cjs
 ```
 
-The Chromium dashboard fixture intercepts all requests. It exercises mobile and desktop navigation, English and German controls, Wi-Fi scan changes, local time settings, BTHome and Matter selection, and session expiry. It checks restart availability in RAM and persistent mode, retries after a busy response and the distinction between an MQTT save and an explicit request to reopen Zigbee2MQTT setup. The loopback tests use temporary certificates to check login, access by local name, setup restrictions and the Zigbee2MQTT WebSocket.
+The Chromium dashboard fixture intercepts all requests. It exercises mobile and desktop navigation, English and German controls, Wi-Fi scan changes, local time settings, BTHome and Matter selection, and session expiry. It verifies that Overview icons and their backgrounds change with the theme. It checks restart availability in RAM and persistent mode, retries after a busy response and the distinction between an MQTT save and an explicit request to reopen Zigbee2MQTT setup. The loopback tests use temporary certificates to check login, access by local name, setup restrictions and the Zigbee2MQTT WebSocket.
+
+### SSH in ARM64 QEMU
+
+After building the [ARM64 gateway lab](../linux/README.md#zigbee2mqtt-gateway) with `python linux/lab.py --z2m`, shut down the lab and install Paramiko 4 or 5 in your Python environment. Run `python -B tests/ssh_vm.py`. The test adds the bundled Dropbear executables and libraries to a temporary copy of the lab RAM filesystem, forwards a loopback-only port and uses ephemeral credentials. It checks password and key access, the host fingerprint, root rejection, network isolation and disconnect on disable. It does not access a physical bridge.
 
 ## Desktop installer checks
 
 The offline suite checks the [license and source manifests](../licensing/README.md) against the public firmware and dependency locks. It tests stale inputs, reproducible source packaging and checksum failures using temporary files. For the full download and archive check, run `python -B licensing/sources.py`.
 
-On Windows, run `SolioBridge-Installer.exe --check` to verify the embedded firmware, Wi-Fi tools and voice prompts, encrypted transfer support, write access and free space. To check a private recovery archive, run `SolioBridge-Installer.exe --verify-archive FOLDER`. Both checks work offline without WSL, leave the serial port closed and return exit code zero on success.
+Run the desktop executable with `--check` to verify encrypted transfer support, write access and free space. Use `--verify-package FILE.sbu` to authenticate the package and verify all four sections. To check a private recovery archive, use `--verify-archive FOLDER`. All checks work offline without WSL, leave the serial port closed and return exit code zero on success.
 
-For an optional local rebuild, set `SOLIO_TEST_RUN` to a trusted installer folder containing `stock/` and run the following from the repository root.
+For a cross-language test, set `SOLIO_TEST_PACKAGE` to an unused absolute directory in a private temporary location. Run `node ci/test-package.cjs`, then `cargo test --release --locked --manifest-path installer/Cargo.toml node_signed_package -- --ignored`. It checks a full public package with a disposable signing key. Production installers must reject that fixture.
+
+For an optional local rebuild, set `SOLIO_TEST_RUN` to a trusted installer folder containing `stock/` and `SOLIO_TEST_SBU` to a signed firmware file. Run the following from the repository root.
 
 ```sh
 cargo test --locked --release --manifest-path installer/Cargo.toml offline_personalized_build -- --ignored

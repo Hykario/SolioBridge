@@ -2,7 +2,9 @@ mod activity_panel;
 mod shell;
 use crate::{
     activity::{Activity, Kind, Update},
-    backups, board, bundle,
+    backups, board,
+    builder::package::{self, Selection},
+    bundle,
     job::{self, Action, Control, Event, Mode, Step, Success},
 };
 use activity_panel::*;
@@ -170,6 +172,8 @@ struct App {
     ports: Vec<String>,
     port: String,
     archive: Option<PathBuf>,
+    package: Option<Selection>,
+    checking: Option<Receiver<Result<Option<Selection>, String>>>,
     folder: Option<PathBuf>,
     control: Control,
     events: Option<Receiver<Event>>,
@@ -236,6 +240,8 @@ impl App {
             ports: vec![],
             port: String::new(),
             archive: None,
+            package: None,
+            checking: None,
             folder: None,
             control: Control::default(),
             events: None,
@@ -245,9 +251,23 @@ impl App {
             activity: Activity::default(),
         };
         if detect {
+            app.check_package(None);
             app.detect();
         }
         app
+    }
+    fn check_package(&mut self, selected: Option<PathBuf>) {
+        self.consent = false;
+        self.package = None;
+        let (tx, rx) = mpsc::channel();
+        self.checking = Some(rx);
+        thread::spawn(move || {
+            let result = match selected {
+                Some(path) => Selection::select(path).map(Some).map_err(|_| "Could not verify this package. Choose an intact, signed SolioBridge .sbu file for Bridge-MT V1.1.".to_owned()),
+                None => Ok(package::adjacent()),
+            };
+            let _ = tx.send(result);
+        });
     }
     fn detect(&mut self) {
         if self.restore && self.archive.is_none() {
@@ -268,7 +288,7 @@ impl App {
             && if self.restore {
                 self.archive.is_some()
             } else {
-                self.consent
+                self.consent && self.package.is_some() && self.checking.is_none()
             }
     }
     fn start(&mut self) {
@@ -278,7 +298,7 @@ impl App {
         let mode = if self.restore {
             Mode::Restore(self.archive.clone().unwrap())
         } else {
-            Mode::Install
+            Mode::Install(self.package.clone().unwrap())
         };
         let (tx, rx) = mpsc::channel();
         self.control = Control::default();
@@ -297,6 +317,27 @@ impl App {
         thread::spawn(move || job::run(port, mode, control, tx));
     }
     fn poll(&mut self, ctx: &Context) {
+        if let Some(checking) = &self.checking {
+            match checking.try_recv() {
+                Err(mpsc::TryRecvError::Empty) => {
+                    ctx.request_repaint_after(Duration::from_millis(100))
+                }
+                result => {
+                    self.package = match result {
+                        Ok(Ok(selection)) => selection,
+                        Ok(Err(message)) => {
+                            open_error(&message);
+                            None
+                        }
+                        Err(_) => {
+                            open_error("Package verification stopped unexpectedly.");
+                            None
+                        }
+                    };
+                    self.checking = None;
+                }
+            }
+        }
         if let Some(scan) = &self.scan {
             if let Some(ports) = match scan.try_recv() {
                 Ok(v) => Some(v),
@@ -330,10 +371,7 @@ impl App {
                 }
                 Ok(Event::Folder(path)) => self.folder = Some(shell::native_path(path)),
                 Ok(Event::Progress(step)) => {
-                    if matches!(
-                        step.action,
-                        Action::Ready(_) | Action::Retry(_) | Action::Archive(_) | Action::Power
-                    ) {
+                    if matches!(step.action, Action::Archive(_) | Action::Power) {
                         ask_attention(ctx);
                     }
                     if self.step.as_ref().is_none_or(|s| s.title != step.title) {
@@ -464,7 +502,7 @@ impl App {
         // Leave room for a second line in the versioned backup path.
         let gap = match (compact, self.restore) {
             (true, true) => 4.,
-            (true, false) => 8.,
+            (true, false) => 5.,
             (false, true) => 10.,
             (false, false) => 14.,
         };
@@ -542,7 +580,7 @@ impl App {
                 ));
             });
         ui.add_space(gap);
-        ui.columns(if self.restore { 2 } else { 1 }, |cols| {
+        ui.columns(2, |cols| {
             choose_port(&mut cols[0], &self.ports, &mut self.port);
             if self.restore {
                 cols[1].label(
@@ -562,6 +600,34 @@ impl App {
                     if let Some(folder) = choose_archive() {
                         self.archive = Some(folder);
                     }
+                }
+            } else {
+                let col = &mut cols[1];
+                col.label(
+                    text("Signed firmware (.sbu)", 14., TEXT)
+                        .family(FontFamily::Name("Semibold".into())),
+                );
+                let label = if self.checking.is_some() {
+                    "Verifying package…".to_owned()
+                } else if let Some(package) = &self.package {
+                    format!("{} · Change package", package.tag)
+                } else {
+                    "Choose package…".to_owned()
+                };
+                let response = col
+                    .add_enabled_ui(self.checking.is_none(), |ui| button(ui, &label, SOFT))
+                    .inner;
+                if response.clicked() {
+                    if let Some(path) = rfd::FileDialog::new()
+                        .set_title("Select signed SolioBridge firmware")
+                        .add_filter("SolioBridge firmware", &["sbu"])
+                        .pick_file()
+                    {
+                        self.check_package(Some(path));
+                    }
+                }
+                if let Some(package) = &self.package {
+                    response.on_hover_text(package.path.display().to_string());
                 }
             }
         });
@@ -597,7 +663,7 @@ impl App {
             ui.label(text("Starting recovery replaces SolioBridge and current settings after all checks pass.",15.,TEXT));
         } else {
             ui.label(text("Private backups go to Documents › SolioBridge. If Documents syncs to the cloud, your backups will sync too.", 14., TEXT));
-            ui.checkbox(&mut self.consent,text("Replace the SONOFF system on partition 6 after both backups and all tests pass.",15.,INK));
+            ui.add_enabled(self.package.is_some(), Checkbox::new(&mut self.consent,text("Replace the SONOFF system on partition 6 after both backups and all tests pass.",15.,INK)));
         }
         ui.add_space(gap);
         let enabled = self.enabled();
@@ -645,7 +711,7 @@ impl App {
             ui.add_space(12.);
         }
         let mut submitted = false;
-        let choice = match &step.action {
+        match &step.action {
             Action::Archive(tx) => {
                 if let Some(path) = &self.archive {
                     ui.add(Label::new(text(path.display().to_string(), 14., TEXT)).wrap());
@@ -662,21 +728,6 @@ impl App {
                         self.archive = Some(path);
                     }
                 }
-                None
-            }
-            Action::Ready(tx) => Some((tx, "Ready to tap", BLUE)),
-            Action::Retry(tx) => Some((tx, "Try another 60 seconds", BLUE)),
-            Action::Tap(t) => {
-                ui.label(
-                    text(format!("{t} s"), 52., BLUE).family(FontFamily::Name("Semibold".into())),
-                );
-                progress_track(ui, *t as f32 / 60.);
-                ui.label(text(
-                    "A short tap approves this temporary test only.",
-                    15.,
-                    TEXT,
-                ));
-                None
             }
             Action::Backup(n) => {
                 ui.add_space(14.);
@@ -690,30 +741,14 @@ impl App {
                 ) {
                     live_detail(ui, &self.activity, self.since);
                 }
-                None
             }
-            Action::Power | Action::Busy => {
-                live_detail(ui, &self.activity, self.since);
-                None
-            }
-        };
-        if let Some((tx, label, color)) = choice {
-            submitted = ui
-                .add_enabled_ui(!self.control.cancelled(), |ui| button(ui, label, color))
-                .inner
-                .clicked()
-                && tx.send(()).is_ok();
+            Action::Power | Action::Busy => live_detail(ui, &self.activity, self.since),
         }
-        if choice.is_some() || matches!(step.action, Action::Archive(_)) {
+        if matches!(step.action, Action::Archive(_)) {
             ui.add_space(8.);
-            let timeout = if matches!(step.action, Action::Archive(_)) {
-                "Choose a folder within"
-            } else {
-                "Confirmation expires in"
-            };
             ui.label(text(
                 format!(
-                    "{timeout} {}:{:02}",
+                    "Choose a folder within {}:{:02}",
                     600_u64.saturating_sub(elapsed) / 60,
                     600_u64.saturating_sub(elapsed) % 60
                 ),
@@ -759,7 +794,7 @@ impl App {
         let uncertain = result.is_err() && self.control.locked() && !self.control.verified();
         match result {
             Ok(Success::Installed(ip, hash)) => {
-                section(ui,"SolioBridge is installed","Disk readback and startup checks passed. Match the certificate fingerprint, then create your permanent password in the dashboard. Approve with a separate button tap.");
+                section(ui,"SolioBridge is installed","Disk readback and startup checks passed. Match the certificate fingerprint, then start setup in the dashboard. Tap the bridge button to approve your browser and create your password.");
                 ui.add_space(14.);
                 ui.label(
                     text("Certificate SHA-256", 14., TEXT)
@@ -896,7 +931,7 @@ impl eframe::App for App {
         Window::new("Requirements").open(&mut self.help).collapsible(false).resizable(false).default_width(430.).show(ctx,|ui|{
             note(ui,"Use a SONOFF Bridge-MT with its original firmware. Connect a 3.3 V CH340 and wired Ethernet with DHCP. Use stable USB-C power.");
             ui.add_space(9.);
-            note(ui,"The installer builds the firmware on this PC. Installation and recovery work over your local network without Internet access.");
+            note(ui,"Place one signed .sbu beside the installer or choose it manually. Recovery needs only your private backup. Both work offline.");
             ui.add_space(9.);
             note(ui,"Allow 3 GiB of free space for installation. If Documents and your local app data are on different drives, allow 3 GiB on each.");
             ui.add_space(9.);
@@ -984,21 +1019,21 @@ mod tests {
         assert!(matches!(app.step.as_ref().unwrap().action, Action::Busy));
         assert_eq!(app.step.as_ref().unwrap().title, "Bridge detected");
         report.done("Read-only system boot verified");
-        report.waiting("Waiting for a tap on the bridge");
         tx.send(Event::Progress(Step {
             index: 4,
-            title: "Tap the bridge button once".into(),
-            message: "Tap once".into(),
-            action: Action::Tap(60),
+            title: "Testing in RAM".into(),
+            message: "Automatic checks".into(),
+            action: Action::Busy,
         }))
         .unwrap();
+        report.doing("Signing in to the RAM trial");
         app.poll(&ctx);
-        assert!(matches!(app.step.as_ref().unwrap().action, Action::Tap(60)));
+        assert!(matches!(app.step.as_ref().unwrap().action, Action::Busy));
         tx.send(Event::End(Err("Connection lost".into()))).unwrap();
         app.poll(&ctx);
         assert_eq!(
             app.activity.current.unwrap().label,
-            "Waiting for a tap on the bridge"
+            "Signing in to the RAM trial"
         );
         assert_eq!(app.activity.completed.len(), 1);
         assert_eq!(app.activity.end, Some(app.activity.time()));
@@ -1041,6 +1076,7 @@ mod tests {
         let ctx = Context::default();
         let mut app = App::new(&ctx, false);
         app.consent = true;
+        app.package = Some(Selection::example());
         let scan = |app: &mut App, ports: &[&str]| {
             let (tx, rx) = mpsc::channel();
             app.scan = Some(rx);
@@ -1070,10 +1106,13 @@ mod tests {
         app.ports.push(app.port.clone());
         assert!(!app.enabled());
         app.consent = true;
+        assert!(!app.enabled());
+        app.package = Some(Selection::example());
         assert!(app.enabled());
         for restore in [false, true] {
             app.restore = restore;
             if restore {
+                app.package = None;
                 assert!(!app.enabled());
                 app.archive = Some(PathBuf::from(
                     r"C:\Users\Example\Documents\SolioBridge\backups_2026-12-28_20-21-19_SONOFF-V1.2.0",
@@ -1111,17 +1150,11 @@ mod tests {
     }
 
     #[test]
-    fn approval_screens_render_without_a_device() {
+    fn archive_and_automatic_trial_render_without_a_device() {
         let ctx = Context::default();
         let mut app = App::new(&ctx, false);
-        let (tx, rx) = mpsc::channel();
         let (archive_tx, archive_rx) = mpsc::channel();
-        for action in [
-            Action::Archive(archive_tx),
-            Action::Ready(tx.clone()),
-            Action::Tap(60),
-            Action::Retry(tx.clone()),
-        ] {
+        for action in [Action::Archive(archive_tx), Action::Busy] {
             app.step = Some(Step {
                 index: 4,
                 title: "Test".into(),
@@ -1131,7 +1164,6 @@ mod tests {
             let _ = ctx.run(RawInput::default(), |ctx| {
                 CentralPanel::default().show(ctx, |ui| app.running(ui));
             });
-            assert!(rx.try_recv().is_err());
             assert!(archive_rx.try_recv().is_err());
         }
     }
