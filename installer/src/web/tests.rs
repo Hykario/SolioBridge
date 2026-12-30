@@ -26,8 +26,31 @@ fn service_wait_matches_the_missing_readiness_check() {
 
 struct Script(RefCell<VecDeque<(u16, &'static str, Reply)>>);
 
-fn token(name: &str) -> String {
-    format!("{name}{}", "a".repeat(64))
+fn session() -> String {
+    format!("{SESSION}{}", "a".repeat(64))
+}
+
+fn password() -> TrialPassword {
+    TrialPassword {
+        password: [0xab; 32],
+        salt: [0xcd; 16],
+    }
+}
+
+#[test]
+fn trial_record_matches_node_scrypt_and_excludes_plaintext() {
+    // Fixture checked by the actual owner.cjs login in tests/test_system.cjs.
+    let record: Value = serde_json::from_str(&password().record().unwrap()).unwrap();
+    assert_eq!(
+        record,
+        json!({
+            "version": 1, "salt": "cd".repeat(16),
+            "hash": "9c03b8463fb59865576eb217c76b863bfa9c8255b880142f931cd5cbfaf83338"
+        })
+    );
+    let a = TrialPassword::generate().unwrap();
+    let b = TrialPassword::generate().unwrap();
+    assert!(a.password != b.password && a.salt != b.salt);
 }
 
 impl Script {
@@ -37,8 +60,7 @@ impl Script {
 
     fn reply(&self, port: u16, path: &'static str, status: u16, body: &str) {
         let cookies = match path {
-            "/bridge-begin" => vec![token(OWNER)],
-            "/bridge-enroll" => vec![format!("{OWNER}; Max-Age=0"), token(SESSION)],
+            "/bridge-login" if status == 303 => vec![session()],
             _ => Vec::new(),
         };
         let reply = Reply {
@@ -59,25 +81,19 @@ impl Script {
         self.reply(80, "/", 308, "");
         self.reply(443, "/status", 401, "");
         self.reply(8080, "/data", 401, "");
+        let page = if mode == "temporary" {
+            r#"<form action="/bridge-login">"#
+        } else {
+            r#"<form action="/bridge-begin">"#
+        };
         for port in [443, 8080] {
-            self.reply(port, "/", 200, r#"<form action="/bridge-begin">"#);
+            self.reply(port, "/", 200, page);
         }
     }
 
-    fn begin(&self) {
+    fn login(&self) {
         self.storage("temporary");
-        self.reply(443, "/bridge-begin", 303, "");
-    }
-
-    fn approval(&self) {
-        self.reply(
-            443,
-            "/",
-            200,
-            r#"<form action="/bridge-enroll"><form action="/bridge-cancel">"#,
-        );
-        self.storage("temporary");
-        self.reply(443, "/bridge-enroll", 303, "");
+        self.reply(443, "/bridge-login", 303, "");
         self.reply(443, "/", 200, r#"<button data-tab="network">"#);
     }
 
@@ -98,30 +114,21 @@ impl Client for Script {
             .expect("Unexpected HTTP request");
         assert_eq!((req.port, req.path), (port, path));
         match path {
-            "/bridge-begin" => {
+            "/bridge-login" => {
                 assert!(req.cookie.is_empty());
-                assert_eq!(req.post, Some(("application/x-www-form-urlencoded", "")));
-            }
-            "/bridge-enroll" => {
-                assert_eq!(req.cookie, token(OWNER));
                 let (kind, body) = req.post.expect("Expected POST");
                 assert_eq!(kind, "application/x-www-form-urlencoded");
-                let (pw, confirm) = body.split_once("&confirm=").unwrap();
-                assert!(confirm.len() >= 15 && pw.strip_prefix("password=") == Some(confirm));
-            }
-            "/bridge-cancel" => {
-                assert_eq!(req.cookie, token(OWNER));
-                assert!(req.post.is_some());
+                assert_eq!(body, format!("password={}", "ab".repeat(32)));
             }
             "/test" => {
-                assert_eq!(req.cookie, token(SESSION));
+                assert_eq!(req.cookie, session());
                 let (kind, body) = req.post.expect("Expected POST");
                 assert_eq!(kind, "application/json");
                 assert_eq!(serde_json::from_str::<Value>(body).unwrap()["password"], "");
             }
             "/bridge-logout" => {
                 assert!(req.post.is_none());
-                assert_eq!(req.cookie, token(SESSION));
+                assert_eq!(req.cookie, session());
             }
             _ => assert!(req.post.is_none()),
         }
@@ -130,19 +137,10 @@ impl Client for Script {
 }
 
 #[test]
-fn expired_ticket_gets_a_new_user_confirmed_window_in_the_same_trial() {
+fn automatic_trial_signs_in_once_checks_apps_and_revokes_session() {
     let c = Script::new();
     c.boot("temporary");
-    c.begin();
-    c.reply(
-        443,
-        "/",
-        200,
-        r#"<h1>Setup expired</h1><form action="/bridge-begin">"#,
-    );
-    c.begin();
-    c.reply(443, "/", 200, r#"<form action="/bridge-cancel">"#);
-    c.approval();
+    c.login();
     c.reply(
         443,
         "/status",
@@ -168,78 +166,38 @@ fn expired_ticket_gets_a_new_user_confirmed_window_in_the_same_trial() {
     c.reply(443, "/bridge-logout", 303, "");
     c.reply(443, "/status", 401, "");
     c.reply(8080, "/data", 401, "");
-    let mut prompts = Vec::new();
-    trial(
-        &c,
-        &mut |p| {
-            prompts.push(p);
-            Ok(())
-        },
-        &Reporter::default(),
-    )
-    .unwrap();
+    trial(&c, &password(), &Reporter::default()).unwrap();
     c.done();
-    assert!(matches!(
-        prompts.as_slice(),
-        [
-            Prompt::Ready,
-            Prompt::Tap(60),
-            Prompt::Expired,
-            Prompt::Tap(60),
-            Prompt::Tap(0..=59),
-            Prompt::Checking
-        ]
-    ));
 }
 
 #[test]
-fn occupied_or_changed_claim_does_not_retry_or_enroll() {
-    for (page, busy) in [
-        ("Another browser is setting up this bridge", true),
-        (r#"<form action="/bridge-begin">"#, false),
-        ("private content", false),
-    ] {
+fn trial_rejects_enrollment_and_install_rejects_temporary_login() {
+    for mode in ["temporary", "p8"] {
         let c = Script::new();
-        c.boot("temporary");
-        c.begin();
-        c.reply(443, "/", 200, page);
-        let err = trial(&c, &mut |_| Ok(()), &Reporter::default()).unwrap_err();
-        assert_eq!(err.downcast_ref::<Error>() == Some(&BUSY), busy);
-        assert!(!err.to_string().contains("private content"));
+        c.boot(mode);
+        let mut replies = c.0.borrow_mut();
+        replies.back_mut().unwrap().2.body = if mode == "temporary" {
+            r#"<form action="/bridge-begin">"#
+        } else {
+            r#"<form action="/bridge-login">"#
+        }
+        .into();
+        drop(replies);
+        assert!(startup(&c, mode, &Reporter::default()).is_err());
         c.done();
     }
-}
-
-#[test]
-fn cancellation_only_releases_our_own_pending_ticket() {
-    let c = Script::new();
-    c.boot("temporary");
-    c.begin();
-    c.reply(443, "/bridge-cancel", 303, "");
-    let err = trial(
-        &c,
-        &mut |p| {
-            anyhow::ensure!(p == Prompt::Ready, "cancelled");
-            Ok(())
-        },
-        &Reporter::default(),
-    )
-    .unwrap_err();
-    assert_eq!(err.to_string(), "cancelled");
-    c.done();
 }
 
 #[test]
 fn failed_gateway_check_logs_out_without_exposing_response() {
     let c = Script::new();
     c.boot("temporary");
-    c.begin();
-    c.approval();
+    c.login();
     c.reply(443, "/status", 200, "private");
     c.reply(443, "/bridge-logout", 303, "");
     let (tx, rx) = mpsc::channel();
-    let err = trial(&c, &mut |_| Ok(()), &Reporter::new(tx)).unwrap_err();
-    assert_eq!(err.downcast_ref::<Error>(), Some(&INVALID));
+    let err = trial(&c, &password(), &Reporter::new(tx)).unwrap_err();
+    assert_eq!(err, INVALID);
     let completed: Vec<_> = rx
         .try_iter()
         .filter_map(|event| match event {
@@ -249,41 +207,33 @@ fn failed_gateway_check_logs_out_without_exposing_response() {
         .collect();
     assert_eq!(
         completed,
-        [
-            "RAM storage and both HTTPS sign-in checks passed",
-            "Bridge confirmed the button tap"
-        ]
+        ["RAM storage and both HTTPS sign-in checks passed"]
     );
     c.done();
 }
 
 #[test]
-fn never_claim_persistent_storage_even_after_waiting() {
+fn never_send_a_password_to_persistent_storage() {
     let c = Script::new();
     c.boot("p8");
     startup(&c, "p8", &Reporter::default()).unwrap();
     c.storage("p8");
-    let err = trial(
-        &c,
-        &mut |_| panic!("Unexpected approval prompt"),
-        &Reporter::default(),
-    )
-    .unwrap_err();
-    assert_eq!(err.downcast_ref::<Error>(), Some(&STORAGE));
+    assert_eq!(trial(&c, &password(), &Reporter::default()), Err(STORAGE));
     c.boot("temporary");
     c.storage("p8");
-    let err = trial(&c, &mut |_| Ok(()), &Reporter::default()).unwrap_err();
-    assert_eq!(err.downcast_ref::<Error>(), Some(&STORAGE));
+    assert_eq!(trial(&c, &password(), &Reporter::default()), Err(STORAGE));
     c.done();
 }
 
 #[test]
-fn no_mutation_retry_after_a_failed_post() {
+fn no_retry_after_a_failed_login() {
     let c = Script::new();
     c.boot("temporary");
     c.storage("temporary");
-    c.reply(443, "/bridge-begin", 503, "");
-    let err = trial(&c, &mut |_| Ok(()), &Reporter::default()).unwrap_err();
-    assert_eq!(err.downcast_ref::<Error>(), Some(&UNAVAILABLE));
+    c.reply(443, "/bridge-login", 503, "");
+    assert_eq!(
+        trial(&c, &password(), &Reporter::default()),
+        Err(UNAVAILABLE)
+    );
     c.done();
 }

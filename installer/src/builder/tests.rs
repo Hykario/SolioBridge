@@ -11,17 +11,17 @@ fn offline_personalized_build() -> Result<()> {
         PathBuf::from(env::var_os("SOLIO_TEST_RUN").expect("Set SOLIO_TEST_RUN")).join("stock");
     let source = disk::plan(&src)?;
     let activity = crate::activity::Reporter::default();
-    let (root, _, public) = job::preflight(&activity)?;
-    let scratch = tempfile::Builder::new()
-        .prefix("test-")
-        .tempdir_in(root.join("dev/local-backups"))?;
+    let (root, _) = job::preflight(&activity)?;
+    let path = PathBuf::from(env::var_os("SOLIO_TEST_SBU").expect("Set SOLIO_TEST_SBU"));
+    let package = package::Selection::select(path)?.load()?;
+    let scratch = crate::backups::private_dir(&root.join("dev/local-backups"), "test-")?;
     let stock = scratch.path().join("stock");
     let release = scratch.path().join("release");
     fs::create_dir(&stock)?;
     for item in ["first.img", "second.img", "SHA256SUMS", "factory-macs.json"] {
         fs::copy(src.join(item), stock.join(item))?;
     }
-    let original = prepare(scratch.path(), &source)?;
+    let original = prepare(scratch.path(), &source, &package.pins)?;
     let version = original.version.clone();
     if let Ok(expected) = env::var("SOLIO_TEST_VERSION") {
         ensure!(version == expected);
@@ -31,10 +31,11 @@ fn offline_personalized_build() -> Result<()> {
     );
     build(
         scratch.path(),
-        &public,
+        &package.public,
         &source,
         Ipv4Addr::new(192, 168, 10, 20),
         original,
+        package.files,
     )?;
     bundle::save_tools(&release)?;
     let destination = tempfile::tempdir()?;

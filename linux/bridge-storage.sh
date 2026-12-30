@@ -15,7 +15,8 @@ finish_reset() {
     test ! -L "$space/app"
     rm -rf /run/private/p8/bridgemax/app
     rm -f "$space/wireless.json" "$space/wireless.json.tmp" \
-          "$space/ipv4.json" "$space/ipv4.json.tmp"
+          "$space/ipv4.json" "$space/ipv4.json.tmp" \
+          "$space/ssh.json" "$space/ssh.json.tmp" "$space/ssh.host" "$space/ssh.host.tmp"
     mkdir -m 700 "$space/app"
     chown nobody "$space/app"
     sync

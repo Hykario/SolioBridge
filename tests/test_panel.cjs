@@ -1,6 +1,6 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { controller, keyEvents, indicator } = require("../linux/panel.cjs");
+const { controller, keyEvents, indicator, panelAddress, addressAudio } = require("../linux/panel.cjs");
 
 test("Corrupt settings keep physical reset available without starting enrollment or services", async () => {
   const { readFileSync } = require("node:fs");
@@ -122,25 +122,97 @@ function fixture(options = {}, hardware = {}) {
     time: () => time, lost: () => key(0, time, 0, 3) };
 }
 
-test("A tap only beeps when enabled. RGB cycling requires a dashboard test", async () => {
+test("A tap speaks the IP only when enabled. RGB cycling requires a dashboard test", async () => {
   const p = fixture();
   p.key(1); // initial release
   p.advance(600);
   p.press(100);
   assert.equal(p.status().color, "green");
   assert.equal(p.status().testing, false);
-  assert.deepEqual(p.sounds, ["play"]);
+  assert.deepEqual(p.sounds, ["address"]);
   await settle();
   assert.equal(await p.action("feedback", false), 200);
   p.advance(2000);
   p.press(140);
-  assert.deepEqual(p.sounds, ["play"]);
+  assert.deepEqual(p.sounds, ["address"]);
   assert.equal(await p.action("cycle"), 200);
   for (const [ms, color] of [[0, "red"], [1320, "green"], [1320, "blue"], [1320, "green"]]) {
     p.advance(ms);
     assert.equal(p.status().color, color);
   }
   assert.equal(p.status().testing, false);
+});
+
+test("The announcement follows live Ethernet, Wi-Fi and setup leases in order", () => {
+  const interfaces = {}, files = {};
+  const read = path => {
+    if (!Object.hasOwn(files, path)) throw Error("missing");
+    return files[path];
+  };
+  for (const [dev, address] of [["eth0", "10.0.0.5"], ["wlan0", "10.0.0.7"], ["setup0", "192.168.4.1"]]) {
+    interfaces[dev] = [{family: "IPv6", address: "::1"}, {family: "IPv4", address}];
+    files["/run/lease-" + dev] = address + "\n";
+    files["/sys/class/net/" + dev + "/carrier"] = "1\n";
+  }
+  assert.equal(panelAddress(interfaces, read), "10.0.0.5");
+  files["/sys/class/net/eth0/carrier"] = "0";
+  assert.equal(panelAddress(interfaces, read), "10.0.0.7");
+  files["/run/lease-wlan0"] = "10.0.0.8";
+  assert.equal(panelAddress(interfaces, read), "192.168.4.1");
+  delete files["/run/lease-setup0"];
+  assert.equal(panelAddress(interfaces, read), undefined);
+  interfaces.wlan0[1].address = "10.0.0.8";
+  assert.equal(panelAddress(interfaces, read), "10.0.0.8");
+});
+
+test("IP speech streams only PCM in digit order with pauses around each dot", () => {
+  const names = [];
+  function read(path) {
+    names.push(path.match(/^\/usr\/lib\/bridge\/voice\/(\w+)\.wav$/)[1]);
+    return Buffer.concat([Buffer.alloc(44, 255), Buffer.alloc(4, names.length)]);
+  }
+  const pcm = addressAudio("192.0.2.105", read);
+  assert.deepEqual(names, ["address", "1", "9", "2", "dot", "0", "dot", "2", "dot", "1", "0", "5"]);
+  assert.equal(pcm.length, names.length * 4 + 6 * 19200);
+  assert.deepEqual(pcm.filter(Boolean), Buffer.concat(names.map((_, i) => Buffer.alloc(4, i+1))));
+  for (const value of [undefined, "::1", "999.1.1.1", "../test"]) {
+    names.length = 0;
+    addressAudio(value, read);
+    assert.deepEqual(names, ["offline"]);
+  }
+});
+
+test("Only a short tap speaks. Mute or pending approval interrupts a reading", async () => {
+  for (const interrupt of ["mute", "pending"]) {
+    let mode = "", playing;
+    const calls = [];
+    const p = fixture({enrollment: () => mode}, {
+      settings: {volume: 50},
+      playSound(name, signal, volume) {
+        calls.push([name, volume]);
+        if (name === "address") {
+          playing = signal;
+          return new Promise(resolve => signal.addEventListener("abort", resolve));
+        }
+      },
+    });
+    p.advance(600);
+    p.press(1000);
+    p.advance(200);
+    assert.deepEqual(calls, []);
+    p.press(120);
+    p.advance(200);
+    p.press(120);
+    assert.deepEqual(calls, [["address", 50]]);
+    if (interrupt === "mute") await p.action("muted", true);
+    else mode = "pending";
+    p.advance(400);
+    await settle();
+    assert.equal(playing.aborted, true);
+    p.press(100);
+    await settle();
+    assert.deepEqual(calls.map(c => c[0]), interrupt === "mute" ? ["address"] : ["address", "pending"]);
+  }
 });
 
 test("A hold toggles the light only between two and five seconds", () => {

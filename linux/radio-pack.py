@@ -16,7 +16,19 @@ from bridge_clone import OFFSET, SIZE, check_kernel, check_layout, save_version,
 HERE = Path(__file__).resolve().parent
 CACHE = HERE.parent / "dev/work/linux"
 ALPINE = "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/"
+# Only these ARM64 add-ons use Alpine 3.24. Keep the patched Dropbear
+# release and its two accounting libraries together on the 3.23 root.
+SSH = {
+    "dropbear": ("usr/sbin/dropbear", "usr/bin/dropbearkey"),
+    "utmps": ("usr/lib/libutmps.so.0.1.3.3",),
+    "skalibs": ("usr/lib/libskarnet.so.2.15.0.0",),
+}
+SONAMES = {
+    "usr/lib/libutmps.so.0.1.3.3": "usr/lib/libutmps.so.0.1",
+    "usr/lib/libskarnet.so.2.15.0.0": "usr/lib/libskarnet.so.2.15",
+}
 TOOLS = {
+    **SSH,
     "hostapd": ("usr/sbin/hostapd", "usr/bin/hostapd_cli"),
     "dnsmasq": ("usr/sbin/dnsmasq",),
 }
@@ -38,7 +50,8 @@ def cached(name, digest):
     if path.exists():
         payload = path.read_bytes()
     else:
-        with urllib.request.urlopen(ALPINE + name, timeout=30) as response:
+        repo = ALPINE.replace("v3.23", "v3.24") if name.split("-", 1)[0] in SSH else ALPINE
+        with urllib.request.urlopen(repo + name, timeout=30) as response:
             payload = response.read()
     if hashlib.sha256(payload).hexdigest() != digest:
         raise ValueError(f"Alpine package checksum failed: {name}")
@@ -56,7 +69,7 @@ def package(name, digest):
             entry = tar.getmember(binary)
             if not entry.isfile():
                 raise ValueError(f"Expected a regular file: {binary}")
-            install(binary, tar.extractfile(entry).read(), 0o755)
+            install(SONAMES.get(binary, binary), tar.extractfile(entry).read(), 0o755)
 
 
 def read_stock(root, manifest):

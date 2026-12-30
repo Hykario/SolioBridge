@@ -1,6 +1,8 @@
 // The privileged init scripts grant only the three LED channels, one input
 // device and ALSA playback. No client-supplied path or mixer argument.
 const fs = require("node:fs");
+const { isIPv4 } = require("node:net");
+const { networkInterfaces } = require("node:os");
 const { execFile } = require("node:child_process");
 const { promisify } = require("node:util");
 const play = promisify(execFile);
@@ -51,7 +53,48 @@ function preferences(saved) {
     volume: volumes.includes(saved?.volume) ? saved.volume : 100,
   };
 }
-const prompts = ["new", "pending", "claimed", "holding", "release", "cancelled", "resetting", "failed"];
+const prompts = ["new", "pending", "claimed", "holding", "release", "cancelled", "resetting", "failed",
+  "address", "offline", "dot", ..."0123456789"];
+const recording = name => "/usr/lib/bridge/voice/" + name + ".wav";
+
+// Use a live dashboard address. A stale DHCP lease can survive a cable pull.
+function panelAddress(interfaces, read) {
+  for (const dev of ["eth0", "wlan0", "setup0"]) {
+    try {
+      const address = read("/run/lease-" + dev).trim();
+      if (isIPv4(address) && address !== "0.0.0.0" &&
+          interfaces[dev]?.some(i => i.family === "IPv4" && !i.internal && i.address === address) &&
+          read("/sys/class/net/" + dev + "/carrier").trim() === "1") return address;
+    } catch { /* No current lease or link. Try the next dashboard interface. */ }
+  }
+}
+
+// panel-voice.py emits canonical 44-byte WAV headers followed by stereo PCM16.
+// One continuous stream avoids reopening the DAC between digits.
+function addressAudio(address, read) {
+  const pcm = word => read(recording(word)).subarray(44);
+  if (!isIPv4(address)) return pcm("offline");
+  const pause = Buffer.alloc(48000 * 4 * 0.1);
+  const parts = [pcm("address")];
+  for (const digit of address) {
+    if (digit === ".") parts.push(pause, pcm("dot"), pause);
+    else parts.push(pcm(digit));
+  }
+  return Buffer.concat(parts);
+}
+
+async function playSound(name, signal, volume) {
+  const input = name === "address" && addressAudio(
+    panelAddress(networkInterfaces(), path => fs.readFileSync(path, "utf8")), fs.readFileSync);
+  const job = play("/opt/bridge-speaker.sh", [name, String(volume)],
+    { timeout: input ? 15000 : 7000, signal });
+  if (input) {
+    // Muting or a higher priority prompt may close the pipe during playback.
+    job.child.stdin.on("error", () => job.child.kill());
+    job.child.stdin.end(input);
+  }
+  await job;
+}
 
 // Keep timers and physical input in one state machine. HTTP requests never
 // enter the input path. Only a fresh press after a release can confirm reset.
@@ -90,11 +133,14 @@ function controller({ gateway, log, write, factoryReset, enrollment, claim }, ha
       log("Panel  LED unavailable");
     }
   }
-  function sound(name = "play") {
-    if (!speaker || settings.muted || (name === "play" && (active || now() - lastTone < 1500))) return false;
+  function sound(name) {
+    if (!speaker || settings.muted ||
+        (name === "play" && (active || now() - lastTone < 1500)) ||
+        (name === "address" && (!voice || (active && active.name !== "new")))) return false;
     lastTone = now();
     // Supersede stale instructions instead of queuing them behind a test.
     const old = active, job = new AbortController();
+    job.name = name;
     old?.abort();
     active = job;
     job.done = (async () => {
@@ -226,14 +272,16 @@ function controller({ gateway, log, write, factoryReset, enrollment, claim }, ha
       return;
     }
     log("Panel  Button pressed");
-    if (claim && duration < 1000 && (!enrollment || (press.pending && enrollment() === "pending"))) {
-      if (claim(press.at)) {
+    if (duration >= 1000) return;
+    const pending = enrollment?.() === "pending";
+    if (press.pending || mode === "pending" || pending) {
+      if (press.pending && pending && claim?.(press.at)) {
         mode = "";
         notify("claimed", "green");
-        return;
       }
+      return;
     }
-    if (settings.feedback) void sound();
+    if (settings.feedback) void sound("address");
   }
   const event = keyEvents(end, {
     begin,
@@ -254,7 +302,7 @@ function controller({ gateway, log, write, factoryReset, enrollment, claim }, ha
         return led ? send(200, "Testing red, green and blue.") : send(409, "LED test unavailable.");
       }
       if (data?.action === "beep" && speaker)
-        return await sound() ? send(200, "Test tone played.") : send(409, "Check the speaker or try again shortly.");
+        return await sound("play") ? send(200, "Test tone played.") : send(409, "Check the speaker or try again shortly.");
       if (data?.action === "volume" && volumes.includes(data.volume)) {
         save({ volume: data.volume });
         return send(200, "Panel preference saved.");
@@ -286,7 +334,7 @@ function start(options) {
   } catch { log("Panel  Button unavailable"); }
   const panel = controller(options, {
     key: fd !== undefined, settings, speaker,
-    voice: speaker && prompts.every((p) => fs.existsSync("/usr/lib/bridge/voice/" + p + ".wav")),
+    voice: speaker && prompts.every(p => fs.existsSync(recording(p))),
     led: fs.existsSync("/run/bridge-panel-led"),
     now: () => performance.now(),
     setColor(rgb) {
@@ -294,8 +342,7 @@ function start(options) {
         fs.writeFileSync("/sys/class/pwm/pwmchip" + chip + "/pwm0/duty_cycle", String(rgb[i]));
       });
     },
-    playSound: (name, signal, volume) => play("/opt/bridge-speaker.sh",
-      [name, String(volume)], { timeout: 7000, signal }),
+    playSound,
   });
   const buf = Buffer.alloc(24);
   setInterval(() => {
@@ -318,4 +365,4 @@ function start(options) {
   }, 75);
   return { status: panel.status, handle: panel.handle };
 }
-module.exports = { start, controller, indicator, keyEvents, preferences };
+module.exports = { start, controller, indicator, keyEvents, preferences, panelAddress, addressAudio };

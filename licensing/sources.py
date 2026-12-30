@@ -6,6 +6,7 @@ import csv
 from dataclasses import dataclass
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -308,26 +309,57 @@ def prepare(dist, files, release):
     print(f"{checksum}  {BUNDLE}")
 
 
+def verified_files(inputs, cache, offline):
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        list(pool.map(lambda item: obtain(item, cache, offline), inputs))
+    check_recipes(cache)
+    check_javascript(cache)
+    check_custom_frontend(cache)
+    require(notices.generate(cache) == (ROOT / "licensing/alpine/NOTICES.txt").read_bytes(),
+            "Regenerate and review the Alpine notices")
+    return [(n, ROOT / n) for n in PUBLIC] + [(s.name, cache / s.name) for s in inputs]
+
+
+def build_windows(dist, inputs, cache, offline):
+    # Keep incomplete builds separate from the last successful distribution.
+    dist.mkdir(exist_ok=True, parents=True)
+    env = os.environ.copy()
+    if offline:
+        env["CARGO_NET_OFFLINE"] = "true"
+    with tempfile.TemporaryDirectory(dir=dist) as scratch:
+        folder = Path(scratch)
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            files = pool.submit(verified_files, inputs, cache, offline)
+            subprocess.run(["pwsh", "-NoProfile", "-File", "installer/package.ps1",
+                            "-Distribution", scratch], cwd=ROOT, env=env, check=True)
+            prepare(folder, files.result(), True)
+        for name in (EXE, BUNDLE, "SHA256SUMS"):
+            (folder / name).replace(dist / name)
+    print(f"Verified installer and sources in {dist}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dist", type=Path, help="also check the EXE and extend its SHA256SUMS here")
+    parser.add_argument("--build-windows", action="store_true",
+                        help="build and test the installer alongside source verification (requires --dist and pwsh)")
+    parser.add_argument("--cache", type=Path, default=CACHE, help="directory for verified upstream downloads")
     parser.add_argument("--offline", action="store_true", help="use only previously verified downloads")
     parser.add_argument("--check", action="store_true", help="check the public manifests without downloads")
     args = parser.parse_args()
+    if args.build_windows and (not args.dist or args.check):
+        parser.error("--build-windows requires --dist and cannot be used with --check")
     inputs = plan()
     if args.check:
         require(not args.dist, "Cannot package in check mode")
         print(f"Checked manifests for {len(inputs)} third-party source inputs")
         return
-    with ThreadPoolExecutor(max_workers=5) as pool:
-        list(pool.map(lambda item: obtain(item, CACHE, args.offline), inputs))
-    check_recipes(CACHE)
-    check_javascript(CACHE)
-    check_custom_frontend(CACHE)
-    require(notices.generate(CACHE) == (ROOT / "licensing/alpine/NOTICES.txt").read_bytes(),
-            "Regenerate and review the Alpine notices")
-    files = [(n, ROOT / n) for n in PUBLIC] + [(s.name, CACHE / s.name) for s in inputs]
-    prepare(args.dist.resolve() if args.dist else CACHE, files, args.dist is not None)
+    cache = args.cache.resolve()
+    if args.build_windows:
+        build_windows(args.dist.resolve(), inputs, cache, args.offline)
+    else:
+        files = verified_files(inputs, cache, args.offline)
+        prepare(args.dist.resolve() if args.dist else CACHE, files, args.dist is not None)
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-"""Prepare the five public GitHub release assets on an offline signing host."""
+"""Prepare desktop installers, signed firmware and sources on the offline signing host."""
 
 import argparse
 from contextlib import contextmanager, ExitStack
@@ -11,10 +11,10 @@ import shutil
 import subprocess
 import tarfile
 import tempfile
-import tomllib
 
 
 EXE = "SolioBridge-Installer.exe"
+LINUX = "SolioBridge-Installer-linux-x64.tar.gz"
 SOURCES = "SolioBridge-Third-Party-Sources.tar"
 SUMS = "SHA256SUMS"
 ROOT = Path(__file__).resolve().parents[1]
@@ -22,10 +22,10 @@ DIST = ROOT / "dev/work/linux/distribution"
 ARCHIVE = "SolioBridge-BridgeMT-V1.1.tar.gz"
 MANIFEST = "SolioBridge-BridgeMT-V1.1.json"
 # Both checkouts contain these public inputs. Never export the full GitLab tree.
-PUBLIC = (".gitignore", ".gitattributes", "README.md", "LICENSE", "firmware", "linux", "docs",
+PUBLIC = (".gitignore", ".gitattributes", "README.md", "CHANGELOG.md", "LICENSE", "firmware", "linux", "docs",
           "installer", "licensing", "tests", "ci/.gitattributes", "ci/build-windows.sh",
           "ci/prepare_release.py", "ci/sign-update.cjs", "ci/test_prepare_release.py",
-          "ci/test_sign_update.cjs")
+          "ci/test_sign_update.cjs", "ci/test-package.cjs")
 
 
 class ReleaseError(RuntimeError):
@@ -33,11 +33,11 @@ class ReleaseError(RuntimeError):
 
 
 @contextmanager
-def artifacts(folder):
+def artifacts(folder, extra=()):
     # Upload from the same handles used for verification, even on a retry.
     with ExitStack() as stack:
         files = {}
-        for name in (EXE, SOURCES, SUMS):
+        for name in (EXE, SOURCES, *extra, SUMS):
             path = folder / name
             if not path.is_file() or path.resolve() != path:
                 raise ReleaseError("Missing or redirected release artifact.")
@@ -53,7 +53,7 @@ def artifacts(folder):
             raise ReleaseError("Invalid third-party source archive.") from None
 
         digests = {}
-        for name in (EXE, SOURCES):
+        for name in (EXE, SOURCES, *extra):
             stream = files[name]
             stream.seek(0)
             digests[name] = hashlib.file_digest(stream, "sha256").hexdigest()
@@ -101,18 +101,18 @@ def archive_update(folder, tree, tag, files):
         def contents(name):
             return update.extractfile("SolioBridge/" + name).read()
 
-        version = tomllib.loads(contents("installer/Cargo.toml").decode())["package"]["version"]
-        if tag != "v" + version:
-            raise ReleaseError("The release tag must match the installer version.")
         updater = contents("linux/updates.cjs")
+        if f'version: "{tag}",'.encode() not in updater:
+            raise ReleaseError("The release tag must match the firmware update policy.")
+        pin = contents("linux/update-key.pub")
         installer = files[EXE].read()
-        if not updater or updater != (ROOT / "linux/updates.cjs").read_bytes() or updater not in installer:
-            raise ReleaseError("Rebuild the installer with the reviewed update policy.")
-        if b"opt/matter.mjs" in installer:
-            raise ReleaseError("Rebuild the release installer without SOLIO_MATTER_BUNDLE.")
         frontend = "licensing/base/FRONTEND-NOTICES.txt"
-        if contents(frontend) not in installer:
-            raise ReleaseError("Rebuild the installer with the reviewed frontend notices.")
+        def verify_installer(binary):
+            if not pin or pin not in binary or updater in binary or contents(frontend) not in binary:
+                raise ReleaseError("Rebuild the desktop installers with the reviewed pin and notices.")
+        verify_installer(installer)
+        with tarfile.open(folder / LINUX, "r:gz") as linux:
+            verify_installer(linux.extractfile("SolioBridge-Installer").read())
         for name in ("licensing/NOTICE.txt", frontend, "installer/Cargo.lock", "linux/package-lock.json",
                      "licensing/alpine/sources.tsv", "licensing/zigbee.tsv"):
             if sources.extractfile(name).read() != contents(name):
@@ -124,10 +124,17 @@ def archive_update(folder, tree, tag, files):
 
 
 def sign_update(tag, folder, key):
-    subprocess.run(["node", "ci/sign-update.cjs", tag, str(folder), key], cwd=ROOT, check=True)
+    # Use the exact reviewed LF bytes, including scripts, regardless of checkout settings.
+    with tempfile.TemporaryDirectory(dir=folder.parent) as tmp:
+        with tarfile.open(folder / ARCHIVE, "r:gz") as update:
+            update.extractall(tmp, filter="data")
+        subprocess.run(["node", "ci/sign-update.cjs", tag, str(folder), key],
+                       cwd=Path(tmp) / "SolioBridge", check=True)
 
 
 def prepare(tag, key, *, index=False):
+    if os.environ.get("SOLIO_MATTER_BUNDLE"):
+        raise ReleaseError("Unset SOLIO_MATTER_BUNDLE for a standard release.")
     tree = reviewed_tree(tag, index)
     if key != "-":
         path = Path(key).resolve(strict=True)
@@ -141,17 +148,24 @@ def prepare(tag, key, *, index=False):
     with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
         folder = Path(tmp) / tag
         folder.mkdir()
-        for name in (EXE, SOURCES, SUMS):
+        for name in (EXE, SOURCES, SUMS, LINUX):
             src = DIST / name
             if not src.is_file() or src.resolve() != src:
                 raise ReleaseError("Missing or redirected release artifact.")
             shutil.copyfile(src, folder / name)
-        # Verify the exact bytes that will ship, including the original two-line checksum file.
+        sidecar = DIST / (LINUX + ".sha256")
+        if not sidecar.is_file() or sidecar.resolve() != sidecar:
+            raise ReleaseError("Missing or redirected Linux checksum.")
+        with (folder / LINUX).open("rb") as stream:
+            linux_digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        if sidecar.read_bytes() != f"{linux_digest}  {LINUX}\n".encode():
+            raise ReleaseError("Invalid Linux installer checksum.")
         with artifacts(folder) as (files, digests):
             archive_update(folder, tree, tag, files)
         sign_update(tag, folder, key)
         del digests[SUMS]
-        for name in (ARCHIVE, MANIFEST):
+        digests[LINUX] = linux_digest
+        for name in (ARCHIVE, MANIFEST, f"SolioBridge-{tag}.sbu"):
             with (folder / name).open("rb") as stream:
                 digests[name] = hashlib.file_digest(stream, "sha256").hexdigest()
         signed = json.loads((folder / MANIFEST).read_bytes())

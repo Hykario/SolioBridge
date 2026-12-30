@@ -20,7 +20,9 @@ During a scan the bridge keeps an existing Wi-Fi address through up to two conse
 
 ## Clock
 
-UTC is the initial zone. Under **General → Local name and clock**, select a time zone and enter the name or IPv4 address of a trusted NTP server. Leave it empty to disable NTP, the default. Saving starts the BusyBox NTP client when a managed interface has an address. Only the client runs. It uses standard NTP over UDP port 123 without authentication. A host name needs working DNS.
+The bridge starts in UTC and automatically syncs with [`time.cloudflare.com`](https://developers.cloudflare.com/time-services/ntp/) once Ethernet or Wi-Fi has an address. The BusyBox NTP client needs working DNS for host names and outbound UDP port 123. It uses unauthenticated NTP and does not serve time to other devices.
+
+Under **General → Local name and clock**, choose a time zone or enter another NTP server name or IPv4 address. To disable synchronization, clear the server field and select **Save name and time**. Saved settings, including a blank server, survive reboots and upgrades.
 
 **Synchronized** requires a live client and a recent stratum 1–15 report from that instance. Until then the wall clock can be wrong, especially after an offline boot. The displayed clock shows the current UTC offset. New activity times follow the configured zone and its daylight-saving rules. Previously recorded log lines retain their original times.
 

@@ -1,6 +1,6 @@
 # Bridge-MT V1.1 firmware
 
-[Install on Windows](../docs/install.md) · [Restore SONOFF](../docs/restore.md#restore-sonoff) · [Build the installer](#run-or-package-the-installer) · [Manual setup](#manual-installation-and-upgrades)
+[Install SolioBridge](../docs/install.md) · [Restore SONOFF](../docs/restore.md#restore-sonoff) · [Build the installer](#run-or-package-the-installer) · [Manual setup](#manual-installation-and-upgrades)
 
 The [base image](root.squashfs) is the exact read-only ARM64 Alpine root that booted on a physical **SONOFF Bridge-MT V1.1, V1.1.0, SDK 197**. It uses SONOFF's signed Linux 6.1.111-rt42 kernel and drivers. Installation replaces the beginning of partition 6. The installed Ethernet system stores application data under its own directory on the existing ext4 partition 8. The bootloader, kernel, recovery filesystem and coordinator firmware remain in place.
 
@@ -8,36 +8,38 @@ The tested [build](SHA256SUMS) is `bridge-mt-c405809beee0` (42,291,200 bytes). I
 
 **Never submit these files to the SONOFF web updater, copy them to the USB update device or write them over the whole disk.** The installed Ethernet image contains a per-device TLS private key. Never share that image or a stock backup.
 
-## How the Windows installer works
+## How the desktop installer works
 
-The offline Windows x64 package includes the base image, [Wi-Fi tools and voice prompts](../docs/components.md#desktop-installer-assets). It needs neither WSL nor Python. **Licenses** opens the bundled [third-party notices](../licensing/README.md).
+Windows and Linux use the same signed `.sbu` package. It contains the base image, [Wi-Fi tools and voice prompts](../docs/components.md#desktop-installer-assets). The installer authenticates the package and verifies each section before opening the serial port. **Licenses** opens the bundled [third-party notices](../licensing/README.md).
 
 1. The installer checks the bootloader, reads the disk twice and verifies both copies, the [partition map](../docs/usb-flash.md#live-storage-inspection) and kernel checksums.
 2. It builds a private image with this bridge’s factory addresses, stock radio drivers and a unique HTTPS identity. It saves the complete recovery folder in Documents before testing. The folder name and `stock-version.txt` record the original SONOFF version from `CUBE_VERSION` in the captured p6 `/etc/profile`. A cached update on p8 has no effect on this label.
-3. A temporary boot in RAM checks the physical button, both HTTPS services and MQTT with a temporary password. The installer rehearses rollback and rechecks the live disk before writing.
+3. The installer generates a fresh password and sends its salted hash over UART to the RAM trial. The trial stores the hash only in tmpfs. The installer signs in over pinned HTTPS, checks both web apps and MQTT, and signs out automatically. Restarting clears the trial login. The installer rehearses rollback and rechecks the live disk before writing.
 4. After writing the p6 prefix, it verifies all 480 MiB and checks authenticated startup, persistent storage, MQTT and both HTTPS services. See the [physical test results](../docs/usb-flash.md#firmware-readiness-check).
 
 ## Run or package the installer
 
-For an optional local Matter build, follow the [bundle and test procedure](../linux/sensors.md#build-and-verification) and set `SOLIO_MATTER_BUNDLE` before compiling the installer or running `prepare.sh`. Keep the dependency sources and notices with any distributed build.
+For an optional local Matter build, follow the [bundle and test procedure](../linux/sensors.md#build-and-verification) and set `SOLIO_MATTER_BUNDLE` before signing a local package or running `prepare.sh`. Keep the dependency sources and notices with any distributed build.
 
-Use stable Rust for `x86_64-pc-windows-gnu` with MinGW-w64 GCC, `windres` and `objdump` on PATH. Set `OPENSSL_DIR` to a matching static OpenSSL installation with PSK support. Without this variable, the build uses the locked OpenSSL source and needs Perl and Make.
+On **Linux x64**, install Rust via rustup, a C toolchain, Make and Perl. Run `bash installer/package-unix.sh` from the repository root. It creates a Linux tarball and its checksum under `dev/work/linux/distribution/`.
+
+On **Windows**, use stable Rust for `x86_64-pc-windows-gnu` with MinGW-w64 GCC, `windres` and `objdump` on PATH. Set `OPENSSL_DIR` to a matching static OpenSSL installation with PSK support. Without this variable, the build uses the locked OpenSSL source and needs Perl and Make.
 
 From the repository root in PowerShell, run `.\installer\package.ps1`. The [packager](../installer/package.ps1) runs the Rust tests and checks the executable, icon resources and runtime dependencies. For distribution, use the locked vendored OpenSSL build with `OPENSSL_DIR` unset. Follow the [release procedure](../licensing/README.md#preparing-a-release) to include the matching sources and checksums.
 
-Run the EXE with `--check` to verify the embedded firmware, bundled Wi-Fi tools and voice prompts, encrypted transfer support, write access and free space. Use `--verify-archive FOLDER` to verify a local private release. Both checks run offline, leave the serial port closed and return exit code zero on success. See the [offline tests](../tests/README.md) and [physical test record](../docs/usb-flash.md#firmware-readiness-check).
+Run the executable with `--check` to verify encrypted transfer support, write access and free space. Use `--verify-package FILE.sbu` to authenticate the selected firmware. Use `--verify-archive FOLDER` to verify a local private release. All three checks run offline, leave the serial port closed and return exit code zero on success. See the [offline tests](../tests/README.md) and [physical test record](../docs/usb-flash.md#firmware-readiness-check).
 
 ## Manual installation and upgrades
 
 ### Requirements
 
-These tools are for the command-line procedure. Windows desktop installer users can skip this section.
+These tools are for the command-line procedure. Desktop installer users can skip this section.
 
 - Check the [boot, radio and storage requirements](../docs/usb-flash.md#firmware-readiness-check). Use stable USB-C power, a trusted wired network with DHCP and the [3.3 V CH340 UART connection](../docs/usb-flash.md#confirmed-u-boot-console-access). Keep the FLASH pads open.
 - On the UART host, use Python 3.13 or newer with OpenSSL PSK support. The browser check also needs Node.js, Python Playwright and Chromium. Run the following in a Python virtual environment from the repository root.
 - Build the private release as an ordinary user on Linux or WSL with Bash, Python 3.12+, OpenSSL and squashfs-tools with XZ. The packaging test used squashfs-tools 4.6.1. Allow about 1 GiB per backup archive plus 298 MiB per live p8 snapshot, temporary build space and an optional 480 MiB comparison image. The bundled base needs no SDK, npm install or QEMU.
-- The private build downloads two [pinned packages](../linux/radio-pack.json) from [Alpine 3.23 main for ARM64](https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/). For an offline build, put `hostapd-2.11-r4.apk` and `dnsmasq-2.91-r1.apk` in `dev/work/linux/` first. The builder checks SHA-256 on both cached and downloaded files.
-- The [speech builder](../linux/panel-voice.py) uses the SLT English voice from CMU Flite 2.2. Use x86-64 Linux or WSL with glibc 2.38 or newer and `dpkg-deb`. For an offline build run `python3 linux/panel-voice.py --cache-only` while online to cache the three digest-checked Ubuntu packages under `dev/work/linux/`. Only eight fixed audio clips go into the image.
+- The private build checks the [pinned Alpine packages](../linux/radio-pack.json) for Wi-Fi and SSH. For offline use, cache the five APKs in `dev/work/linux/`.
+- The [speech builder](../linux/panel-voice.py) uses the bundled [Heart recordings](../docs/components.md#voice-recordings) offline. Only the audio files go into the image.
 
 ```sh
 python -m pip install pyserial playwright

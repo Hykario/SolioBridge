@@ -26,8 +26,6 @@ const TOOLS: &[Entry] = resources![
     "linux/p8-write.sh",
 ];
 const FILES: &[Entry] = resources![
-    "firmware/root.squashfs",
-    "firmware/SHA256SUMS",
     "firmware/README.md",
     "linux/README.md",
     "docs/usb-flash.md",
@@ -106,6 +104,9 @@ const NOTICES: &[Entry] = &[
 pub fn base() -> Result<PathBuf> {
     let dir = if cfg!(windows) {
         PathBuf::from(env::var("LOCALAPPDATA")?)
+    } else if cfg!(target_os = "macos") {
+        PathBuf::from(env::var_os("HOME").ok_or_else(|| anyhow::anyhow!("Missing home folder"))?)
+            .join("Library/Application Support")
     } else {
         env::var_os("XDG_DATA_HOME")
             .map(PathBuf::from)

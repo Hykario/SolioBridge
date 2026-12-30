@@ -1,9 +1,62 @@
-// Offline release workstation only. Sign a reviewed, key-free source archive.
+// Offline release workstation only. Sign reviewed, key-free application or system updates.
 "use strict";
 const fs = require("node:fs");
 const crypto = require("node:crypto");
 const path = require("node:path");
+const { Script } = require("node:vm");
+const { wrap } = require("node:module");
 const { policy, target, verify } = require("../linux/updates.cjs");
+const app = require("../linux/app-update.cjs");
+
+function checkKey(key, trust) {
+  if (key.type !== "private" || key.asymmetricKeyType !== "ed25519" ||
+      !crypto.createPublicKey(key).equals(crypto.createPublicKey(trust.publicKey)))
+    throw Error("The release key does not match the pinned Ed25519 public key");
+}
+
+const read = file => {
+  if (!fs.lstatSync(file).isFile()) throw Error("Invalid package input");
+  return fs.readFileSync(file);
+};
+function checked(file) {
+  const bytes = read(file);
+  const sum = read(path.join(path.dirname(file), "SHA256SUMS")).toString().trimEnd();
+  if (sum !== app.digest(bytes) + "  " + path.basename(file)) throw Error("Package input checksum mismatch");
+  return bytes;
+}
+
+function packageBytes(tag, key, trust = policy, root = path.resolve(__dirname, "..")) {
+  checkKey(key, trust);
+  if (tag !== trust.version) throw Error("Wrong firmware version");
+  const source = name => read(path.join(root, "linux", name));
+  const files = Object.fromEntries(app.names.map(name => {
+    const text = source(name).toString("utf8");
+    if (name.endsWith(".cjs")) new Script(wrap(text), { filename: name });
+    if (name.endsWith(".js")) new Script(text, { filename: name });
+    return [name, text];
+  }));
+  const paths = JSON.parse(read(path.join(root, "installer/firmware.json")));
+  const systemNames = [...Object.keys(paths).filter(name => !app.names.includes(name)), "radio-pack.json"];
+  const system = Object.fromEntries(systemNames.map(name => [name,
+    (name === "soliobridge.png" ? read(path.join(root, "docs/assets/icon.png")) : source(name)).toString("base64")]));
+  if (process.env.SOLIO_MATTER_BUNDLE)
+    system["matter.mjs"] = read(process.env.SOLIO_MATTER_BUNDLE).toString("base64");
+  const sections = [
+    Buffer.from(JSON.stringify(files)), checked(path.join(root, "firmware/root.squashfs")),
+    checked(path.join(root, "installer/assets/public.tar.gz")), Buffer.from(JSON.stringify(system)),
+  ];
+  const header = { ...app.platform, tag, sections: sections.map(bytes => [bytes.length, app.digest(bytes)]) };
+  const manifest = JSON.stringify(header);
+  const signature = crypto.sign(null, Buffer.from(manifest), key).toString("base64");
+  app.verify({ ...header, signature, files }, "v0.0.0", trust);
+  return Buffer.concat([Buffer.from(manifest + "\n" + signature + "\n"), ...sections]);
+}
+
+function signPackage(tag, output, key, trust = policy, root) {
+  const bytes = packageBytes(tag, key, trust, root);
+  fs.writeFileSync(output, bytes, { flag: "wx", flush: true });
+  if (!read(output).equals(bytes)) throw Error("Package readback failed");
+}
 
 function sign(tag, bytes, key, publicKey = crypto.createPublicKey(key).export({ type: "spki", format: "pem" })) {
   const sha256 = crypto.createHash("sha256").update(bytes).digest("hex");
@@ -15,9 +68,7 @@ function sign(tag, bytes, key, publicKey = crypto.createPublicKey(key).export({ 
 
 function signRelease(tag, folder, key, trust = policy) {
   if (!trust?.publicKey || tag !== trust.version) throw Error("Wrong release tag or missing pin");
-  if (key.type !== "private" || key.asymmetricKeyType !== "ed25519" ||
-      !crypto.createPublicKey(key).equals(crypto.createPublicKey(trust.publicKey)))
-    throw Error("The release key does not match the pinned Ed25519 public key");
+  checkKey(key, trust);
   const file = path.join(folder, target.archive);
   const info = fs.lstatSync(file);
   if (!info.isFile() || !info.size || info.size > 128 * 1024 * 1024) throw Error("Invalid archive");
@@ -27,16 +78,22 @@ function signRelease(tag, folder, key, trust = policy) {
 }
 
 if (require.main === module) {
-  const [, , tag, folder, key] = process.argv;
-  if (!tag || !folder || !key || process.argv.length !== 5) {
+  const local = process.argv[2] === "package";
+  const [tag, folder, key, ...extra] = process.argv.slice(local ? 3 : 2);
+  if (!tag || !folder || !key || extra.length) {
     console.error("Usage: node ci/sign-update.cjs vMAJOR.MINOR.PATCH FOLDER PRIVATE_KEY.pem|-");
+    console.error("       node ci/sign-update.cjs package vMAJOR.MINOR.PATCH NEW.sbu PRIVATE_KEY.pem|-");
     process.exitCode = 2;
   } else {
     try {
       const pem = fs.readFileSync(key === "-" ? 0 : key);
       let privateKey;
       try { privateKey = crypto.createPrivateKey(pem); } finally { pem.fill(0); }
-      signRelease(tag, folder, privateKey);
+      if (local) signPackage(tag, folder, privateKey);
+      else {
+        signRelease(tag, folder, privateKey);
+        signPackage(tag, path.join(folder, "SolioBridge-" + tag + ".sbu"), privateKey);
+      }
     } catch {
       console.error("Signing failed. Check the pinned version and Ed25519 key, archive and output path.");
       process.exitCode = 1;
@@ -45,3 +102,5 @@ if (require.main === module) {
 }
 module.exports = sign;
 module.exports.signRelease = signRelease;
+module.exports.signPackage = signPackage;
+module.exports.packageBytes = packageBytes;

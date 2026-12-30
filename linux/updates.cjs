@@ -1,5 +1,5 @@
-// The dashboard can approve an update for a trusted host. It cannot replace its
-// mounted p6 or send this unit's private archive to a distribution service.
+// Full system releases require a trusted host. Local application updates
+// share the pinned key, with a separate signed format and no p6 writer.
 "use strict";
 const crypto = require("node:crypto");
 const fs = require("node:fs");
@@ -11,11 +11,8 @@ const target = { format: 1, board: "Bridge-MT V1.1", sdk: 197, kernel: "6.1.111-
 // Set these together in a reviewed build. No trust on first use and no key
 // supplied by GitHub, the dashboard, the update file or writable storage.
 const policy = Object.freeze({
-  version: "v1.0.1",
-  publicKey: `-----BEGIN PUBLIC KEY-----
-MCowBQYDK2VwAyEAWkbeVGhcCGW8setm68pUFXQUh1Lmk5nqKdiv2H8Tl+g=
------END PUBLIC KEY-----
-`,
+  version: "v1.1.0",
+  publicKey: fs.readFileSync(require("node:path").join(__dirname, "update-key.pub"), "ascii"),
 });
 const stable = (tag) => typeof tag === "string" && /^v(?:0|[1-9]\d{0,7})(?:\.(?:0|[1-9]\d{0,7})){2}$/.test(tag);
 const digest = (data) => crypto.createHash("sha256").update(data).digest("hex");
@@ -176,4 +173,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { handle, check, verify, download, target, policy };
+module.exports = { handle, check, verify, download, target, policy, stable, compare };

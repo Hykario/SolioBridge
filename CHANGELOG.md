@@ -1,0 +1,66 @@
+# Changelog
+
+## [v1.1.0](https://github.com/Hykario/SolioBridge/releases/tag/v1.1.0)
+
+### Features
+
+- Install SolioBridge from a Linux x64 PC.
+- Apply signed [dashboard and gateway updates](https://github.com/Hykario/SolioBridge/blob/v1.1.0/linux/recovery.md#offline-application-updates) offline from your browser.
+- Enable [SSH access](https://github.com/Hykario/SolioBridge/blob/v1.1.0/linux/README.md#ssh-access) with a separate password or an Ed25519 key. SSH is off by default.
+- Turn on [Read IP address on tap](https://github.com/Hykario/SolioBridge/blob/v1.1.0/linux/README.md#light-button-and-speaker) to hear the bridge’s IPv4 address.
+
+### Changes
+
+- All desktop installers use the same signed `.sbu` firmware package.
+- The installer now tests the dashboard, Zigbee2MQTT and MQTT in RAM without a button press.
+- New installations sync the clock with `time.cloudflare.com` by default. Upgrades keep your saved settings.
+- Setup and reset prompts use a new English voice.
+
+### Downloads
+
+- **Upgrading from v1.0.x?** Follow the [full firmware upgrade guide](https://github.com/Hykario/SolioBridge/blob/v1.1.0/linux/recovery.md#signed-github-updates) once to enable offline updates.
+- **New installation?** Download the [signed firmware package](https://github.com/Hykario/SolioBridge/releases/download/v1.1.0/SolioBridge-v1.1.0.sbu) and one installer for [Windows x64](https://github.com/Hykario/SolioBridge/releases/download/v1.1.0/SolioBridge-Installer.exe) or [Linux x64](https://github.com/Hykario/SolioBridge/releases/download/v1.1.0/SolioBridge-Installer-linux-x64.tar.gz).
+- [Checksums](https://github.com/Hykario/SolioBridge/releases/download/v1.1.0/SHA256SUMS) · [Install](https://github.com/Hykario/SolioBridge/blob/v1.1.0/docs/install.md) · [Restore SONOFF](https://github.com/Hykario/SolioBridge/blob/v1.1.0/docs/restore.md#restore-sonoff)
+- [License](https://github.com/Hykario/SolioBridge/blob/v1.1.0/LICENSE) · [Source guide](https://github.com/Hykario/SolioBridge/blob/v1.1.0/licensing/README.md) · [Third-party sources](https://github.com/Hykario/SolioBridge/releases/download/v1.1.0/SolioBridge-Third-Party-Sources.tar)
+
+## [v1.0.1](https://github.com/Hykario/SolioBridge/releases/tag/v1.0.1)
+
+### Features
+
+- SONOFF restore saves an encrypted [JSON backup](https://github.com/Hykario/SolioBridge/blob/v1.0.1/docs/restore.md#soliobridge-backup-files) when SolioBridge data is present.
+- New backups show the original SONOFF firmware version when detected.
+
+### Changes
+
+- **Start SONOFF restore** is now the only confirmation.
+- The installer recognizes SONOFF V1.2.0 and V1.3.0 radio files. Both were tested offline only.
+
+### Bug fixes
+
+- Older backups from the same bridge can pass verification after a larger SolioBridge update.
+- The dashboard shows when to retry after GitHub limits update checks.
+
+### Downloads
+
+- [Windows installer](https://github.com/Hykario/SolioBridge/releases/download/v1.0.1/SolioBridge-Installer.exe) · [Checksums](https://github.com/Hykario/SolioBridge/releases/download/v1.0.1/SHA256SUMS) · [Install](https://github.com/Hykario/SolioBridge/blob/v1.0.1/docs/install.md) · [Restore SONOFF](https://github.com/Hykario/SolioBridge/blob/v1.0.1/docs/restore.md#restore-sonoff)
+- [Upgrade guide](https://github.com/Hykario/SolioBridge/blob/v1.0.1/linux/recovery.md#signed-github-updates) · Never flash the signed archive directly.
+- [License](https://github.com/Hykario/SolioBridge/blob/v1.0.1/LICENSE) · [Source guide](https://github.com/Hykario/SolioBridge/blob/v1.0.1/licensing/README.md) · [Third-party sources](https://github.com/Hykario/SolioBridge/releases/download/v1.0.1/SolioBridge-Third-Party-Sources.tar)
+
+## [v1.0.0](https://github.com/Hykario/SolioBridge/releases/tag/v1.0.0)
+
+First stable release for the **SONOFF Bridge Max Turbo** ([Bridge-MT V1.1](https://github.com/Hykario/SolioBridge/blob/b6858da48df350c89b8dee2b67a5b1f15357a42b/docs/README.md#shield-side), stock firmware 1.1.0, SDK 197).
+
+### Features
+
+- Zigbee2MQTT 2.14.4 and a local Mosquitto MQTT broker
+- Ethernet and WPA2/WPA3 Wi-Fi with DHCP or static IPv4
+- BTHome Bluetooth sensors
+- Encrypted Zigbee backup and restore on the same bridge
+- Local HTTPS dashboard in English and German
+- Checks for signed updates on GitHub
+
+### Installation
+
+For a first install, download `SolioBridge-Installer.exe` for Windows x64 and verify it against `SHA256SUMS`. You’ll need Ethernet and a 3.3 V USB-to-UART adapter. Keep both backups for recovery.
+
+[Installation](https://github.com/Hykario/SolioBridge/blob/b6858da48df350c89b8dee2b67a5b1f15357a42b/firmware/README.md#desktop-installer) · [Upgrade](https://github.com/Hykario/SolioBridge/blob/b6858da48df350c89b8dee2b67a5b1f15357a42b/docs/usb-flash.md#updating-p6-with-a-personalized-ethernet-build) · [Restore SONOFF](https://github.com/Hykario/SolioBridge/blob/b6858da48df350c89b8dee2b67a5b1f15357a42b/firmware/README.md#restore-sonoff) · [GPL-3.0-only](https://github.com/Hykario/SolioBridge/blob/b6858da48df350c89b8dee2b67a5b1f15357a42b/LICENSE) · [Third-party sources](https://github.com/Hykario/SolioBridge/blob/b6858da48df350c89b8dee2b67a5b1f15357a42b/licensing/README.md)

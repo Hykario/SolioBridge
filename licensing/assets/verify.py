@@ -15,8 +15,23 @@ ASSETS = ROOT / "installer/assets"
 SOURCE = HERE / "dnsmasq-2.91-r1-source.tar"
 SOURCE_SHA256 = "192eeb21c76f0d30cda9463400abc5e3ec8667d57245e1796bd8e316a6471c96"
 # Pin the tar contents, independent of zlib compression details.
-PAYLOAD_SHA256 = "cae8588d97a3fc43dea02cf6c3f7f074aa7c55cb9462e888a6c021d77847a078"
+PAYLOAD_SHA256 = "69195b4e91d790edfeefa98530f45817b53b476a128efdf6f9a5fc50d56a959b"
 PACKAGES = {
+    "dropbear-2026.95-r0.apk": (
+        "aa0e476dce7284572dbd1b313e7b9d93e02ec8ee6fcb987fe9876e4b621a9988",
+        "4f90635f6be4baea945c1549f6f9bee72c46b770",
+        ("usr/sbin/dropbear", "usr/bin/dropbearkey"),
+    ),
+    "utmps-libs-0.1.3.3-r0.apk": (
+        "d6487b6f260728969191314f6706d4cc62527370e757ec3ac6f7fee8ed38cf88",
+        "900a4ecef77ae677eab8243b99f2c40cbf8ea35b",
+        ("usr/lib/libutmps.so.0.1.3.3",),
+    ),
+    "skalibs-libs-2.15.0.0-r0.apk": (
+        "7ea58fb512067402b519079fcce8a48381eb2b9c690341c4a017aa15f719c198",
+        "f148233038fa9b35932a7996df29f110b32c2160",
+        ("usr/lib/libskarnet.so.2.15.0.0",),
+    ),
     "dnsmasq-2.91-r1.apk": (
         "ee0643977bc4db3ca618d3bca6ec31d1cecd28b3fc911f5cc9f2f434c299d83a",
         "dd670a296c3f2dd13c9ea43590ede4845aa7dad6",
@@ -70,7 +85,8 @@ def verify_payload(apks):
                 check(f"commit = {commit}" in metadata and "arch = aarch64" in metadata,
                       f"Unexpected build origin for {name}")
                 for executable in executables:
-                    check(archive.extractfile(executable).read() == assets.extractfile(executable).read(),
+                    installed = executable.rsplit(".", 2)[0] if executable.startswith("usr/lib/") else executable
+                    check(archive.extractfile(executable).read() == assets.extractfile(installed).read(),
                           f"Binary mismatch for {executable}")
 
 

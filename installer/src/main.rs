@@ -15,11 +15,19 @@ fn main() -> std::process::ExitCode {
         [] => match ui::launch() {
             Ok(()) => true,
             Err(_) => {
-                rfd::MessageDialog::new().set_title("SolioBridge Installer").set_description("Cannot open the installer. Check your Windows graphics driver and display.").show();
+                rfd::MessageDialog::new()
+                    .set_title("SolioBridge Installer")
+                    .set_description(
+                        "Cannot open the installer. Check your graphics driver and display.",
+                    )
+                    .show();
                 false
             }
         },
         [arg] if arg == "--check" => job::preflight(&activity::Reporter::default()).is_ok(),
+        [arg, path] if arg == "--verify-package" => {
+            builder::package::Selection::select(path.into()).is_ok()
+        }
         [arg, path] if arg == "--verify-archive" => {
             job::recovery(std::path::Path::new(path), &activity::Reporter::default()).is_ok()
         }

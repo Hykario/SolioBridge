@@ -1,6 +1,6 @@
 Private SolioBridge recovery files for one physical Bridge-MT only.
 Keep this complete run, including stock and release, on separate private storage.
-Use Restore SONOFF with a complete backup from this bridge. The Windows installer
+Use Restore SONOFF with a complete backup from this bridge. The desktop installer
 can verify a larger installed SolioBridge update and restore its entire range.
 After interruption or for command line recovery, use the latest attempted folder.
 The installer needs the CH340, wired Ethernet, working p7 and stable USB-C power.

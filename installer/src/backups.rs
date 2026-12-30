@@ -9,6 +9,17 @@ use std::{
 };
 use time::OffsetDateTime;
 
+/// Stock captures and generated keys must stay private even with a permissive umask.
+pub fn private_dir(parent: &Path, prefix: &str) -> Result<tempfile::TempDir> {
+    let mut builder = tempfile::Builder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        builder.permissions(fs::Permissions::from_mode(0o700));
+    }
+    Ok(builder.prefix(prefix).tempdir_in(parent)?)
+}
+
 #[cfg(windows)]
 fn documents() -> Result<PathBuf> {
     use std::{ffi::OsString, os::windows::ffi::OsStringExt, ptr};
@@ -146,7 +157,7 @@ pub fn publish(
     match fs::rename(staging, &dest) {
         Ok(()) => (),
         Err(e) if e.kind() == ErrorKind::CrossesDevices => {
-            let scratch = tempfile::Builder::new().prefix(".copy-").tempdir_in(root)?;
+            let scratch = private_dir(root, ".copy-")?;
             copy_verified(staging, scratch.path())?;
             ensure!(!dest.try_exists()?);
             fs::rename(scratch.path(), &dest)?;
@@ -160,6 +171,18 @@ pub fn publish(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn staging_and_cross_volume_copies_are_private() -> Result<()> {
+        use std::os::unix::fs::PermissionsExt;
+        let parent = tempfile::tempdir()?;
+        for prefix in ["staging-", ".copy-"] {
+            let dir = private_dir(parent.path(), prefix)?;
+            assert_eq!(dir.path().metadata()?.permissions().mode() & 0o777, 0o700);
+        }
+        Ok(())
+    }
 
     fn example(path: &Path) -> Result<()> {
         let archive = path.join("release");

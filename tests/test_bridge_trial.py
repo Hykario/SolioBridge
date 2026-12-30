@@ -3,8 +3,11 @@
 import hashlib
 import json
 from pathlib import Path
+import shlex
+import shutil
 import socket
 import struct
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -82,6 +85,41 @@ class UART:
 
 
 class Boot(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("sh"), "Requires a POSIX shell")
+    def test_installer_password_only_in_fresh_ram_chroot(self):
+        # Exercise the provisioning block with simulated mounts and no privileges.
+        init = (_bootstrap.LINUX / "board-init").read_text()
+        start = init.index('if [ "${1:-}" = installer-trial ]')
+        block = init[start:init.index("cd /opt", start)]
+        block = block.replace("/data/app/", "./").replace("/run/", "./")
+        block = block.replace("/proc/mounts", "mounts").replace("$$", "$pid")
+        record = '{"version":1,"salt":"test","hash":"test"}'
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            admin = root / "admin.json"
+
+            def boot(*args, pid=42, volume="", fs="tmpfs"):
+                (root / "mounts").write_text(f"{fs} /data {fs} rw,relatime 0 0\n")
+                script = (
+                    f"set -eu\npid={pid}\nvolume={volume}\n"
+                    'chown() { test "$1" = nobody; }\n'
+                    f"set -- {shlex.join(args)}\n" + block
+                )
+                return subprocess.run(["sh"], input=script.encode(), cwd=root).returncode
+
+            self.assertEqual(boot(), 0)
+            self.assertNotEqual(boot("installer-trial"), 0)
+            for options in ({"pid": 1}, {"volume": "bridge-p8"}, {"fs": "ext4"}):
+                self.assertNotEqual(boot("installer-trial", record, **options), 0)
+            marker = root / "bridge-persistent"
+            marker.touch()
+            self.assertNotEqual(boot("installer-trial", record), 0)
+            marker.unlink()
+            self.assertFalse(admin.exists())
+            self.assertEqual(boot("installer-trial", record), 0)
+            self.assertNotEqual(boot("installer-trial", "replacement"), 0)
+            self.assertEqual(admin.read_text(), record + "\n")
+
     def test_interrupted_initial_frame_requires_fresh_read_only_proof(self):
         board = trial.Console(None)
         with patch.object(board, "shell", side_effect=[TimeoutError(), "CHECKED"]) as run:

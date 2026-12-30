@@ -31,7 +31,7 @@ printf -v encoded '%s\x1f' "${flags[@]}"
 export CARGO_ENCODED_RUSTFLAGS="${encoded%$'\x1f'}"
 
 args=(--release --locked --target "$target" --manifest-path installer/Cargo.toml --features vendored-openssl)
-cargo build "${args[@]}"
+cargo build "${args[@]}" --bins --tests
 
 # Test the same target, including the TLS handshake, with a fresh Wine profile.
 export WINEDEBUG=-all WINEARCH=win64 WINEDLLOVERRIDES='mscoree,mshtml='

@@ -55,7 +55,19 @@ On a fresh installation, after a factory reset or on a bridge without a saved ad
 
 The password works for both web apps. Use the same IP address or local name on both ports to share a session for up to 12 hours. Signing out or rebooting ends the session. A RAM trial loses its password and settings on reboot.
 
-Under **Security → Administrator password**, enter the current password and the new password twice. Changing it signs everyone out of both web apps. Choose **English** or **Deutsch** at sign-in or under **General**. The language is saved in this browser for this host. Voice prompts remain in English. Zigbee2MQTT has its own language setting.
+Under **Security → Administrator password**, select **Change**. Enter the current password and the new password twice. Changing it signs everyone out of both web apps. Choose **English** or **Deutsch** at sign-in or under **General**. The language is saved in this browser for this host. Voice prompts remain in English. Zigbee2MQTT has its own language setting.
+
+#### SSH access
+
+SSH is off by default. On an installed bridge, open **Security → SSH access** over HTTPS from your local network. Turn on the switch to configure access. Port 22 stays closed until you select **Enable SSH**. The RAM trial and setup Wi-Fi do not offer SSH.
+
+- **Set password** saves a separate 15–128 character password for the `solio` account. Changing the dashboard password does not change it.
+- **Add key** accepts one OpenSSH Ed25519 public key from a `.pub` file and a name. Keep the private key on your computer. Up to 12 keys can be authorized. With both methods configured, either one works.
+- Select **Enable SSH** and copy the command, for example `ssh solio@soliobridge.local`. Compare the first connection’s Ed25519 fingerprint with **Verify the bridge fingerprint** before accepting it. Use the dashboard’s current IP if the local name does not resolve.
+
+The unprivileged shell runs in a separate network namespace. It can inspect system files and processes but cannot connect to network services, including the bridge’s internal listeners. Root login and port forwarding are blocked. The home directory is read-only to the account. Use the session’s temporary `/tmp` for scratch files. The bridge accepts up to four sessions and six connection attempts per minute, with a 15-minute idle timeout.
+
+Changing sign-in methods or switching off SSH ends active sessions. Removing the last method also turns SSH off. The switch, password hash, public keys and unique SSH host key persist on p8 across reboots. They stay outside dashboard backups. A factory reset removes all four. Verify the new host fingerprint after setting up again.
 
 #### Finding settings
 
@@ -83,13 +95,15 @@ The [web service](ethernet.cjs) binds each address separately and drops privileg
 2. On the same bridge with the original HTTPS key, select **Restore file**. Choose the saved JSON and confirm replacement of the gateway and Zigbee2MQTT data. Leave power connected. A changed administrator password does not invalidate the file.
 3. Check **Running**, **Mosquitto Online** and the paired device list. With joining closed, press a previously paired button and verify a new action on its MQTT topic. Stop if the coordinator or network differs.
 
-The [backup service](snapshot.cjs) includes the gateway configuration, including MQTT credentials, and the saved internal Ember network’s `configuration.yaml`, `coordinator_backup.json`, `database.db` and optional `state.json`. Before a network exists, setup can save gateway settings alone. The maximum plaintext size is 4 MiB and the upload limit is 8 MiB. Keep a separate native backup for external device files, custom extensions or separate secrets. Administrator access, panel and network settings, Bluetooth keys, Matter data, broker messages and the MG24 chip itself are outside this export.
+The [backup service](snapshot.cjs) includes the gateway configuration, including MQTT credentials, and the saved internal Ember network’s `configuration.yaml`, `coordinator_backup.json`, `database.db` and optional `state.json`. Before a network exists, setup can save gateway settings alone. The maximum plaintext size is 4 MiB and the upload limit is 8 MiB. Keep a separate native backup for external device files, custom extensions or separate secrets. Administrator and SSH access, panel and network settings, Bluetooth keys, Matter data, broker messages and the MG24 chip itself are outside this export.
 
 Restore checks the coordinator identity recorded on p8. A running network must also match the freshly saved network parameters. A missing identity after reset can prevent restore. The service stages the new files, saves the previous data to private `/data/app/before-restore.json` and records a durable intent before switching files. An interrupted commit resumes before services start on reboot. Treat p8 images as sensitive. They include unencrypted application data.
 
 **Diagnostics → Resources** shows **Chip temperature** in °C. If the [SSD2355 sensor](../docs/software.md#hardware-budget) misses a reading, the card displays **Unavailable** and retries on the next refresh. The downloaded report includes the current reading as `chipTemperatureC` or `null` when unavailable. This measures the processor inside the bridge. Use a separate sensor for room temperature.
 
-**Diagnostics → Download diagnostics** gives software identifiers, service state and up to 120 categorized events. It excludes raw log lines, credentials, names and network addresses. For signed release checks and the PC installation step see [firmware updates](recovery.md#signed-github-updates).
+**Diagnostics → Download diagnostics** gives software identifiers, service state and up to 120 categorized events. It excludes raw log lines, credentials, names and network addresses.
+
+Under **Updates**, use [Choose update package](recovery.md#offline-application-updates) for a signed local dashboard and gateway update or [Check GitHub Releases](recovery.md#signed-github-updates) for full system releases.
 
 #### Browser tests
 
@@ -129,11 +143,11 @@ Without confirmation the previous profile returns automatically. A DHCP server m
 
 ### Light, button and speaker
 
-Under **Lights & sound**, use **Test LED colors** to cycle red, green and blue, or **Play test tone** to check the speaker. Green normally means running, amber indicates startup or setup, and red calls for checking the gateway and broker. A tap sounds a beep if enabled. Hold for **two seconds** and release **before five seconds** to toggle the status light. Select one of four volume levels or **Mute all sounds and prompts**. The highest level uses the previously tested mixer setting of 463. Preferences persist on p8. Muting silences setup and reset speech too. Follow the visual cues below.
+Under **Lights & sound**, use **Test LED colors** to cycle red, green and blue, or **Play test tone** to check the speaker. Green normally means running, amber indicates startup or setup, and red calls for checking the gateway and broker. With **Read IP address on tap** enabled, tap once for less than a second to hear the current IPv4 address digit by digit. Ethernet takes priority over Wi-Fi, then setup Wi-Fi. If no address is ready, the bridge says so. A pending browser approval or factory reset confirmation takes priority over the address. Hold for **two seconds** and release **before five seconds** to toggle the status light. Select one of four volume levels or **Mute all sounds and prompts**. The highest level uses the previously tested mixer setting of 463. Preferences persist on p8. Muting silences setup and reset speech too. Follow the visual cues below.
 
 ### Physical factory reset
 
-**Back up first.** Save the [encrypted dashboard backup](#backup-and-restore) and a native Zigbee2MQTT backup. Reset erases the bridge password, gateway and panel preferences, Wi-Fi credentials, Bluetooth keys, Matter state, network and clock settings, Zigbee2MQTT files and local MQTT data. It preserves the installed firmware, certificate, hardware addresses, original SONOFF files and the state of the Zigbee coordinator chip. Restoring SONOFF requires the [separate rollback procedure](#write-or-restore-p6).
+**Back up first.** Save the [encrypted dashboard backup](#backup-and-restore) and a native Zigbee2MQTT backup. Reset removes offline application updates and erases the bridge password, SSH settings and host key, gateway and panel preferences, Wi-Fi credentials, Bluetooth keys, Matter state, network and clock settings, Zigbee2MQTT files and local MQTT data. It preserves the installed firmware, certificate, hardware addresses, original SONOFF files and the state of the Zigbee coordinator chip. Restoring SONOFF requires the [separate rollback procedure](#write-or-restore-p6).
 
 On a persistent installation, use the physical button even if you have forgotten the password. The dashboard only displays instructions. If the saved administrator or gateway configuration is malformed, the manager keeps the button available and blocks login and enrollment. Restore a verified backup or use the procedure below.
 

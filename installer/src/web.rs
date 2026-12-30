@@ -1,5 +1,5 @@
-//! Installer checks for the two password-protected web apps. Permanent
-//! enrollment is left to the owner. Only a verified RAM boot can be claimed.
+//! Installer checks for the two password-protected web apps. Only the temporary
+//! boot has an installer password. Permanent enrollment is left to the owner.
 mod http;
 #[cfg(test)]
 mod tests;
@@ -7,7 +7,7 @@ mod tests;
 use crate::activity::Reporter;
 use anyhow::Result;
 use http::{Bridge, Client, Request};
-use openssl::{rand::rand_bytes, sha::sha256};
+use openssl::{pkcs5::scrypt, rand::rand_bytes, sha::sha256};
 use serde_json::Value;
 use std::{
     fmt,
@@ -35,20 +35,45 @@ const UNAVAILABLE: Error =
     Error("The bridge service is unavailable. Check Ethernet and the bridge lease.");
 const INVALID: Error =
     Error("The bridge returned an invalid response. Check the firmware version.");
-const BUSY: Error = Error(
-    "Another browser has started setup. Leave the button alone and close setup in that browser.",
-);
 const STORAGE: Error =
     Error("Unexpected bridge storage mode. Check the boot state before continuing.");
-const OWNER: &str = "__Host-owner=";
 const SESSION: &str = "__Host-bridge=";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Prompt {
-    Ready,
-    Tap(u64),
-    Expired,
-    Checking,
+/// Fresh for each personalized RAM boot. Only the salted record crosses
+/// the UART. The password itself is submitted over pinned HTTPS.
+pub struct TrialPassword {
+    password: [u8; 32],
+    salt: [u8; 16],
+}
+
+impl TrialPassword {
+    pub fn generate() -> Result<Self> {
+        let mut password = [0; 32];
+        let mut salt = [0; 16];
+        rand_bytes(&mut password)?;
+        rand_bytes(&mut salt)?;
+        Ok(Self { password, salt })
+    }
+
+    pub fn record(&self) -> Result<String> {
+        // Match the version 1 admin.json format and scrypt parameters in linux/owner.cjs.
+        let mut hash = [0; 32];
+        scrypt(
+            hex::encode(self.password).as_bytes(),
+            &self.salt,
+            32768,
+            8,
+            3,
+            48 * 1024 * 1024,
+            &mut hash,
+        )?;
+        Ok(serde_json::json!({
+            "version": 1,
+            "salt": hex::encode(self.salt),
+            "hash": hex::encode(hash),
+        })
+        .to_string())
+    }
 }
 
 pub fn fingerprint(access: &Path) -> Result<String> {
@@ -144,19 +169,24 @@ fn startup(client: &impl Client, expected: &str, activity: &Reporter) -> Check<(
         client.get(8080, "/data", 401, "")?;
         for port in [443, 8080] {
             *waiting = if port == 443 {
-                "Waiting for the dashboard setup page"
+                "Waiting for the dashboard sign-in page"
             } else {
-                "Waiting for the Zigbee2MQTT setup page"
+                "Waiting for the Zigbee2MQTT sign-in page"
             };
             let page = client.get(port, "/", 200, "")?.body;
             if page.contains("One moment") {
                 *waiting = "Waiting for the password service";
                 return Err(UNAVAILABLE);
             }
-            if page.contains("Another browser is setting up") {
-                return Err(BUSY);
-            }
-            if !page.contains(r#"action="/bridge-begin""#) {
+            let login = page.contains(r#"action="/bridge-login""#);
+            let setup = page.contains(r#"action="/bridge-begin""#);
+            if expected == "temporary" {
+                if !login || setup {
+                    return Err(Error(
+                        "The RAM trial did not start with the temporary password.",
+                    ));
+                }
+            } else if !setup || login {
                 return Err(Error(
                     "Expected a new bridge. Keep setup closed in other browsers.",
                 ));
@@ -199,51 +229,21 @@ pub fn verify_installed(ip: Ipv4Addr, access: &Path, activity: &Reporter) -> Res
 pub fn verify_trial(
     ip: Ipv4Addr,
     access: &Path,
-    notify: &mut dyn FnMut(Prompt) -> Result<()>,
+    password: &TrialPassword,
     activity: &Reporter,
 ) -> Result<()> {
-    trial(&Bridge::pinned(ip, access)?, notify, activity)
+    Ok(trial(&Bridge::pinned(ip, access)?, password, activity)?)
 }
 
-fn trial(
-    client: &impl Client,
-    notify: &mut dyn FnMut(Prompt) -> Result<()>,
-    activity: &Reporter,
-) -> Result<()> {
+fn trial(client: &impl Client, password: &TrialPassword, activity: &Reporter) -> Check<()> {
     startup(client, "temporary", activity)?;
-    let mut prompt = Prompt::Ready;
-    let ticket = loop {
-        // The UI blocks here. Do not start the 60 second window during a long
-        // unattended build, and recheck RAM each time the user returns.
-        activity.waiting(if prompt == Prompt::Ready {
-            "Waiting for you to start the button check"
-        } else {
-            "Waiting for you to retry the button check"
-        });
-        notify(prompt)?;
-        activity.doing("Rechecking RAM storage and requesting approval");
-        storage(client, "temporary")?;
-        let response = client.request(Request::form("/bridge-begin", "", ""), 303)?;
-        let ticket = response.cookie(OWNER).ok_or(BUSY)?;
-        activity.waiting("Waiting for a tap on the bridge");
-        if wait_for_tap(client, &ticket, notify)? {
-            activity.done("Bridge confirmed the button tap");
-            break ticket;
-        }
-        prompt = Prompt::Expired;
-    };
-
-    activity.doing("Starting a temporary dashboard session in RAM");
+    activity.doing("Signing in to the RAM trial");
     storage(client, "temporary")?;
-    let mut key = [0; 32];
-    rand_bytes(&mut key).map_err(|_| Error("Could not generate the temporary password."))?;
-    // Hex is safe in a form body. This password lives only in the RAM trial.
-    let password = hex::encode(key);
-    let body = format!("password={password}&confirm={password}");
-    let enrolled = client.request(Request::form("/bridge-enroll", &ticket, &body), 303)?;
-    let session = enrolled
-        .cookie(SESSION)
-        .ok_or(Error("The RAM trial did not accept the approved session."))?;
+    let body = format!("password={}", hex::encode(password.password));
+    let login = client.request(Request::form("/bridge-login", "", &body), 303)?;
+    let session = login.cookie(SESSION).ok_or(Error(
+        "The RAM trial did not accept the temporary password.",
+    ))?;
     let result = check_apps(client, &session, activity);
     // Revoke the temporary session even when a check fails.
     activity.doing("Signing out of the temporary session");
@@ -253,48 +253,6 @@ fn trial(
     client.get(8080, "/data", 401, &session)?;
     activity.done("Both web apps rejected the signed-out session");
     Ok(())
-}
-
-/// False only for a server-confirmed expiration of this exact ticket.
-fn wait_for_tap(
-    client: &impl Client,
-    ticket: &str,
-    notify: &mut dyn FnMut(Prompt) -> Result<()>,
-) -> Result<bool> {
-    let mut signal = |prompt| {
-        if let Err(e) = notify(prompt) {
-            // Cancel our own ticket on an explicit cancellation in the UI.
-            let _ = client.request(Request::form("/bridge-cancel", ticket, ""), 303);
-            return Err(e);
-        }
-        Ok(())
-    };
-    let start = Instant::now();
-    loop {
-        let elapsed = start.elapsed().as_secs();
-        if elapsed >= 65 {
-            return Err(
-                Error("No confirmation from the bridge. Check the Ethernet connection.").into(),
-            );
-        }
-        signal(Prompt::Tap(60u64.saturating_sub(elapsed)))?;
-        let page = client.get(443, "/", 200, ticket)?.body;
-        if page.contains("Another browser is setting up") {
-            return Err(BUSY.into());
-        }
-        if page.contains("Setup expired") && page.contains(r#"action="/bridge-begin""#) {
-            return Ok(false);
-        }
-        // The create page also contains a Cancel form.
-        if page.contains(r#"action="/bridge-enroll""#) {
-            signal(Prompt::Checking)?;
-            return Ok(true);
-        }
-        if !page.contains(r#"action="/bridge-cancel""#) && !page.contains("One moment") {
-            return Err(Error("The bridge left setup during the RAM check. Close other browser sessions and restart the trial.").into());
-        }
-        sleep(Duration::from_secs(1));
-    }
 }
 
 fn check_apps(client: &impl Client, session: &str, activity: &Reporter) -> Check<()> {

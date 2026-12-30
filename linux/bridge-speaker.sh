@@ -34,7 +34,7 @@ case "${1:-}" in
         chmod 660 "$control" "$playback"
         touch "$ready"
         ;;
-    play|new|pending|claimed|holding|release|cancelled|resetting|failed)
+    play|new|pending|claimed|holding|release|cancelled|resetting|failed|address)
         test -f "$ready"
         # Fixed attenuation steps below the tested ceiling, never a raw mixer value.
         case "${2:-}" in
@@ -46,6 +46,10 @@ case "${1:-}" in
         esac
         amixer -q -c 0 cset 'name=DAC Playback Volume' "$level,$level"
         check_mixer 'DAC Playback Volume' "$level,$level"
+        # The panel streams the complete IP announcement with a 15 s deadline.
+        if [ "$1" = address ]; then
+            exec aplay -q -D hw:0,0 -t raw -f S16_LE -r 48000 -c 2
+        fi
         # The 200 ms beep and local speech share the same playback format.
         # Only the fixed tokens above can select a packaged prompt.
         if [ "$1" != play ]; then tone=/usr/lib/bridge/voice/$1.wav; fi

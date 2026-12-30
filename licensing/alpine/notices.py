@@ -1,4 +1,5 @@
 """Collect notices from the exact distfiles verified by licensing/sources.py."""
+from concurrent.futures import ThreadPoolExecutor
 import csv
 import hashlib
 from pathlib import Path
@@ -29,7 +30,9 @@ RECIPE_ONLY = {"alpine-keys", "alpine-base", "alpine-baselayout"}
 
 
 def sections(origin, path):
-    with tarfile.open(path, "r|*") as archive:
+    # Use the seekable decompressor for local files. The streaming tar reader
+    # repeatedly copies large decompressed buffers when skipping GCC sources.
+    with tarfile.open(path, "r:*") as archive:
         for member in archive:
             if not member.isfile():
                 continue
@@ -60,20 +63,29 @@ def sections(origin, path):
                 yield name, "\n".join(line.rstrip().expandtabs() for line in content.strip().splitlines())
 
 
+def scan(item):
+    path, rel, checksum = item
+    with path.open("rb") as stream:
+        if hashlib.file_digest(stream, "sha512").hexdigest() != checksum:
+            raise ValueError(f"Unverified distfile {rel}")
+    origin = rel.split("/")[0]
+    return rel, origin, list(sections(origin, path))
+
+
 def generate(cache):
-    texts = {}
-    seen = set()
+    inputs = []
     with (HERE / "sources.tsv").open(encoding="utf-8") as f:
         for row in csv.DictReader(f, delimiter="\t"):
             rel = row["path"]
             if "/" not in rel or not rel.endswith((".gz", ".xz", ".bz2", ".tgz")):
                 continue
-            path = cache / "aports" / rel
-            with path.open("rb") as stream:
-                if hashlib.file_digest(stream, "sha512").hexdigest() != row["sha512"]:
-                    raise ValueError(f"Unverified distfile {rel}")
-            origin = rel.split("/")[0]
-            for name, body in sections(origin, path):
+            inputs.append((cache / "aports" / rel, rel, row["sha512"]))
+    texts = {}
+    seen = set()
+    # map yields in manifest order even when smaller archives finish first.
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        for rel, origin, entries in pool.map(scan, inputs):
+            for name, body in entries:
                 texts.setdefault(body, []).append(f"{rel} — {name}")
                 seen.add(origin)
     with (HERE.parent / "base/alpine.tsv").open(encoding="utf-8") as f:

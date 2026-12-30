@@ -1,11 +1,13 @@
 """Verify the bundled installer payload without extracting or executing files."""
 
+from array import array
 import hashlib
 from importlib import import_module
 import io
 from pathlib import Path
 import stat
 import struct
+import sys
 import tarfile
 import tempfile
 import unittest
@@ -43,11 +45,14 @@ class PublicAssets(unittest.TestCase):
             (ASSETS / "SHA256SUMS").read_bytes(),
             f"{hashlib.sha256(blob).hexdigest()}  public.tar.gz\n".encode("ascii"),
         )
-        tools = {"usr/sbin/hostapd", "usr/bin/hostapd_cli", "usr/sbin/dnsmasq"}
-        prompts = {
-            f"usr/lib/bridge/voice/{name}.wav"
-            for name in import_module("panel-voice").PROMPTS
-        }
+        tools = {"usr/sbin/hostapd", "usr/bin/hostapd_cli", "usr/sbin/dnsmasq",
+                 "usr/sbin/dropbear", "usr/bin/dropbearkey", "usr/lib/libutmps.so.0.1", "usr/lib/libskarnet.so.2.15"}
+        voice = import_module("panel-voice")
+        prompts = {f"usr/lib/bridge/voice/{name}.wav" for name in voice.PROMPTS}
+        self.assertEqual(len(prompts), 21)
+        staged = Path(self.enterContext(tempfile.TemporaryDirectory())) / "voice"
+        voice.render_prompts(staged)
+        durations = {}
         with tarfile.open(fileobj=io.BytesIO(blob), mode="r:gz") as tar:
             self.assertEqual(tar.getnames(), sorted(tools | prompts))
             for entry in tar:
@@ -61,9 +66,20 @@ class PublicAssets(unittest.TestCase):
                         self.assertEqual(int.from_bytes(data[18:20], "little"), 183)
                     else:
                         self.assertEqual(entry.mode, 0o644)
+                        self.assertEqual(data, (staged / Path(entry.name).name).read_bytes())
+                        self.assertEqual(data[36:40], b"data")
+                        self.assertEqual(struct.unpack_from("<I", data, 40)[0], len(data) - 44)
                         with wave.open(io.BytesIO(data)) as wav:
                             self.assertEqual(wav.getparams()[:3], (2, 2, 48000))
-                            self.assertTrue(24000 < wav.getnframes() < 192000)
+                            durations[Path(entry.name).stem] = wav.getnframes() / 48000
+                            self.assertTrue(4800 < wav.getnframes() < 192000)
+                            pcm = array("h", wav.readframes(wav.getnframes()))
+                            if sys.byteorder == "big":
+                                pcm.byteswap()
+                            self.assertEqual(pcm[::2], pcm[1::2])
+                            self.assertTrue(10000 < max(map(abs, pcm)) <= 28000)
+        longest = max(durations[str(i)] for i in range(10))
+        self.assertLess(durations["address"] + 12 * longest + 3 * (durations["dot"] + .2), 14)
 
 
 if __name__ == "__main__":

@@ -20,6 +20,7 @@ const wired = board && fs.existsSync("/etc/bridge-web");
 const persistent = wired
   ? fs.existsSync("/run/bridge-persistent")
   : !board || read("/proc/mounts").includes(" /data ext4 rw,");
+const appUpdate = wired && persistent ? require("./app-update.cjs") : null;
 const fixture = !board && arg("fixture") === "1",
   host = "127.0.0.1:" + (board ? "8081" : arg("port"));
 const dir = "/data/app/",
@@ -419,6 +420,7 @@ function status() {
     free: Math.round((disk.bavail * disk.bsize) / 1048576),
     slot: arg("slot"),
     release: wired ? require("./updates.cjs").policy.version : undefined,
+    ...appUpdate?.status(),
     build: wired ? read("/etc/bridge-hardware").trim() : arg("build"),
     network: read("/run/netmode").trim(),
     address: os.networkInterfaces().eth0?.find((i) => i.family === "IPv4")?.address,
@@ -439,7 +441,8 @@ function status() {
 let busy = false, rebootPending = false;
 if (recovery) return;
 if (radio) radio.announce();
-const page = fs.readFileSync("index.html");
+const asset = name => appUpdate ? appUpdate.asset(name) : fs.readFileSync(name);
+const page = asset("index.html");
 const icon = !wired && fs.readFileSync("soliobridge.png");
 async function stopForSnapshot(all) {
   const running = phase === "Running";
@@ -454,7 +457,11 @@ async function stopForSnapshot(all) {
 async function handle(route, data, send) {
   if (snapshots?.pending() && route !== "/reboot" && route !== "/diagnostics")
     return send(409, "Restore interrupted. Reboot to finish.");
-  if (route === "/updates" && wired && persistent) return require("./updates.cjs").handle(data, send);
+  if (route === "/updates" && appUpdate) {
+    if (["inspect-package", "install-package"].includes(data?.action))
+      return appUpdate.handle(data, send, () => handle("/reboot", {}, send));
+    return require("./updates.cjs").handle(data, send);
+  }
   if (route === "/diagnostics" && wired) return send(200, require("./diagnostics.cjs").report(status()));
   if (route === "/radio" && radio) {
     try {
@@ -463,6 +470,12 @@ async function handle(route, data, send) {
         return send(code, result);
       }
       const [code, result] = await radio.request(data);
+      if (code === 200 && data.action === "ssh") {
+        // Only fixed operation labels, never credentials, names or key data.
+        log("SSH  " + ({enable:"Enabled", disable:"Disabled", add:"Public key added",
+          remove:"Public key removed", password:"Login secret set", clear:"Login secret removed"}[data.operation]));
+        if (result === "Last sign-in method removed. SSH disabled.") log("SSH  Disabled");
+      }
       return send(code, result);
     } catch { return send(503, "Radio service unavailable."); }
   }
@@ -602,10 +615,10 @@ http
         "Cache-Control": "max-age=86400", "Cross-Origin-Resource-Policy": "same-origin",
       }).end(icon);
     }
-    if (req.method === "GET" && ["/language.js", "/network-ui.js", "/sensors.js", "/updates.js"].includes(req.url)) {
+    if (req.method === "GET" && ["/language.js", "/network-ui.js", "/sensors.js", "/updates.js", "/ssh.js"].includes(req.url)) {
       const name = req.url.slice(1);
       res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "no-store" });
-      return res.end((wired || name === "language.js") && fs.existsSync(name) ? fs.readFileSync(name) : "");
+      return res.end((wired || name === "language.js") && fs.existsSync(name) ? asset(name) : "");
     }
     if (req.method === "GET" && req.url === "/inter.woff2") {
       res.writeHead(200, { "Content-Type": "font/woff2", "Cache-Control": "max-age=86400" });
@@ -619,7 +632,12 @@ http
       });
       return res.end(page);
     }
-    if (req.method === "GET" && req.url === "/status") return send(200, status());
+    if (req.method === "GET" && req.url === "/status") {
+      // Commit the trial only after the dashboard can request a full status.
+      const report = status();
+      if (appUpdate) res.once("finish", () => appUpdate.ready());
+      return send(200, report);
+    }
     if (req.method === "GET" && req.url === "/setup-status" && radio) {
       const r = radio.status();
       if (!r?.wifi?.setup || r.lan) return send(503, "Setup unavailable.");
@@ -638,7 +656,8 @@ http
       req.setEncoding("utf8");
       for await (const part of req) {
         body += part;
-        if (body.length > (req.url === "/restore" && snapshots ? require("./snapshot.cjs").MAX_BODY : 8192))
+        if (body.length > (req.url === "/updates" && appUpdate ? appUpdate.MAX_BODY :
+            req.url === "/restore" && snapshots ? require("./snapshot.cjs").MAX_BODY : 8192))
           return send(413, "Request too large");
       }
       if (auth && !rebootPending) return send(200, await owner.handle(JSON.parse(body)));

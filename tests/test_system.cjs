@@ -184,6 +184,30 @@ test("Diagnostics only carry service categories and software identifiers", () =>
   assert.equal(data.gateway,"Running");
   assert.match(data.software, /^[0-9a-f]{16}$/);
 });
+test("Installer RAM password works without enrollment and cannot claim a fresh installation", async t => {
+  const {dir}=fixture(t);
+  const file=path.join(dir,"admin.json");
+  // Same version 1 record and test password as installer/src/web/tests.rs.
+  fs.writeFileSync(file, JSON.stringify({
+    version:1, salt:"cd".repeat(16),
+    hash:"9c03b8463fb59865576eb217c76b863bfa9c8255b880142f931cd5cbfaf83338",
+  }));
+  const make = () => create({file, write:() => assert.fail("Unexpected credential write")});
+  const owner=make(), token="a".repeat(64), id="b".repeat(64), scope="eth";
+  const login={action:"login", password:"ab".repeat(32), scope, id};
+  assert.equal(owner.enrollment(), "");
+  assert.equal(await owner.handle({action:"state"}), "login");
+  assert.equal(await owner.handle({action:"begin",token}), "denied");
+  assert.equal(await owner.handle(login), "ok");
+  assert.equal(await owner.handle({action:"logout",token:id,scope}), "ok");
+  assert.equal(await owner.handle({action:"session",token:id,scope}), "denied");
+  fs.unlinkSync(file);
+  const installed=make();
+  assert.equal(await installed.handle(login), "denied");
+  assert.equal(await installed.handle({action:"begin",token}), "pending");
+  assert.equal(await installed.handle({...login,action:"create",token,confirm:login.password}), "denied");
+});
+
 test("Password change requires current password and invalidates every interface through reboot", async t => {
   const {dir}=fixture(t);
   const file=path.join(dir,"admin.json");

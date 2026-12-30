@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Build standalone Windows installer notices from the exact Cargo dependency graph.
+"""Build standalone desktop installer notices from the exact Cargo dependency graph.
 
 Python 3.11+. From the repository root, prepare Cargo's cache with
 cargo fetch --locked --manifest-path installer/Cargo.toml
 then run python -B installer/tools/installer_notices.py --check.
 
 On a Linux host, offline cargo metadata also reads host dependencies. Fetch
-the whole lockfile before selecting the Windows graph for the notices.
+the whole lockfile before selecting the platform graphs for the notices.
 
 After a lockfile change, review new crates for bundled code, fonts, data
 and attribution before running without --check and reviewing both diffs.
@@ -30,7 +30,10 @@ from urllib.request import urlopen
 INSTALLER = Path(__file__).resolve().parents[1]
 OUT = INSTALLER / "licenses" / "THIRD-PARTY-NOTICES.txt"
 SOURCES = INSTALLER / "licenses" / "crates.tsv"
-TARGET = "x86_64-pc-windows-gnu"
+TARGETS = ("x86_64-pc-windows-gnu", "x86_64-unknown-linux-gnu",
+           "aarch64-apple-darwin", "x86_64-apple-darwin")
+APPLE_MIT = {"block2", "dispatch", "dispatch2", "objc-sys", "objc2", "objc2-app-kit",
+             "objc2-core-foundation", "objc2-core-graphics", "objc2-encode", "objc2-foundation"}
 RUNTIME_HEADER = "=== Additional licenses and Windows runtime notices ==="
 RUNTIME_SHA256 = "eaec53219db8f613762d9ecbf11686f836adfe9d5ba8109982ce69653da7036e"
 
@@ -60,6 +63,7 @@ RUST_LOCKS = {
 # All other dependencies must provide their own root license files. The
 # following upstream crates omit those files but declare a standard choice.
 STANDARD_TERMS = {
+    **dict.fromkeys(APPLE_MIT, "MIT"),
     "backhand": "Apache-2.0", "clipboard-win": "BSL-1.0", "ecolor": "Apache-2.0",
     "eframe": "Apache-2.0", "egui": "Apache-2.0", "egui-winit": "Apache-2.0",
     "egui_glow": "Apache-2.0", "emath": "Apache-2.0", "epaint": "Apache-2.0",
@@ -76,6 +80,8 @@ INCLUDED = {
     "tracing-core": ("src/spin/LICENSE",),
 }
 REVIEWED_TERMS = {
+    "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT", "Apache-2.0/MIT",
+    "MIT OR GPL-3.0-only", "MIT / Apache-2.0", "BSD-2-Clause OR MIT OR Apache-2.0",
     "MIT", "MIT OR Apache-2.0", "Apache-2.0", "Apache-2.0 OR MIT", "MIT/Apache-2.0",
     "Apache-2.0 / MIT", "Unicode-3.0", "Unlicense OR MIT", "Unlicense/MIT",
     "BSL-1.0", "ISC", "0BSD OR MIT OR Apache-2.0", "BSD-3-Clause OR Apache-2.0",
@@ -114,11 +120,15 @@ def cargo(*args):
 
 
 def packages():
+    return sorted({item for target in TARGETS for item in packages_for(target)})
+
+
+def packages_for(target):
     lock = tomllib.loads((INSTALLER / "Cargo.lock").read_text(encoding="utf-8"))
     checksums = {(p["name"], p["version"]): p["checksum"] for p in lock["package"]
                  if p.get("source") == "registry+https://github.com/rust-lang/crates.io-index"}
-    metadata = json.loads(cargo("metadata", "--filter-platform", TARGET, "--format-version", "1"))
-    tree = cargo("tree", "--target", TARGET, "--edges", "normal,build",
+    metadata = json.loads(cargo("metadata", "--filter-platform", target, "--format-version", "1"))
+    tree = cargo("tree", "--target", target, "--edges", "normal,build",
                  "--prefix", "none", "--format", "{p}")
     selected = {tuple(line.split()[:2]) for line in tree.splitlines()}
     result = []
@@ -199,6 +209,8 @@ def generate(supplement):
         if not licenses:
             choice = STANDARD_TERMS.get(name)
             require(choice and choice in terms, f"Review missing license text for {identity}")
+            if name in APPLE_MIT:
+                add(texts, (INSTALLER / "licenses/objc2-MIT.txt").read_text(encoding="utf-8"), identity)
             index[-1] += f"\n  Standard terms for crate code: {choice} (full text below)"
         for file in [*licenses, *INCLUDED.get(name, ())]:
             add(texts, (root / file).read_text(encoding="utf-8"), f"{identity} / {file}")
@@ -217,9 +229,9 @@ def generate(supplement):
             xz = ".".join(re.findall(r"#define LZMA_VERSION_(?:MAJOR|MINOR|PATCH) (\d+)", header))
             require(len(xz.split(".")) == 3, "Review liblzma version")
     intro = f"""SolioBridge desktop installer
-Third-party notices for the Windows x64 GNU build
+Third-party notices for Windows, Linux and macOS
 
-These notices cover the Windows application and its build dependencies.
+These notices cover the desktop application and its build dependencies.
 Firmware, radio packages and voice assets have separate notices.
 The dependency list includes build tools for completeness. The licenses of
 individual components continue to apply to those components.

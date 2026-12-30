@@ -30,6 +30,7 @@ node_modules/
 *.apk
 *.deb
 *.exe
+*.sbu
 *.bin
 *.log
 *.pcap*

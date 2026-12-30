@@ -401,7 +401,7 @@ mod tests {
         ] {
             assert!(parse(wire.as_bytes()).is_err());
         }
-        let raw = b"HTTP/1.1 303 See Other\r\nSet-cookie: __Host-owner=bad; Secure\r\n\r\n";
-        assert!(parse(raw).unwrap().cookie("__Host-owner=").is_none());
+        let raw = b"HTTP/1.1 303 See Other\r\nSet-cookie: __Host-bridge=bad; Secure\r\n\r\n";
+        assert!(parse(raw).unwrap().cookie("__Host-bridge=").is_none());
     }
 }

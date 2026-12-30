@@ -4,7 +4,7 @@ Keep Zigbee pairing and device management in Zigbee2MQTT. See the [hardware test
 
 ## Remaining hardware tests
 
-**Completed in [1.0.0](https://github.com/Hykario/SolioBridge/releases/tag/v1.0.0)** — startup and network reliability, same-bridge Zigbee backup and restore, and WPA3 Wi-Fi. See the [release notes](release-1.0.0.md) for supported hardware and the [physical checks](../tests/README.md#physical-checks) for regression testing.
+**Completed in [1.0.0](https://github.com/Hykario/SolioBridge/releases/tag/v1.0.0)** — startup and network reliability, same-bridge Zigbee backup and restore, and WPA3 Wi-Fi. See the [changelog](../CHANGELOG.md#v100) for supported hardware and the [physical checks](../tests/README.md#physical-checks) for regression testing.
 
 Use an isolated test network and a spare bridge with verified backups for disruptive tests. A [disk backup](software.md#what-is-backed-up) does not capture the separate MG24 coordinator. Factory p7 replacement, p8 cache removal and optional Matter commissioning remain separate projects.
 
@@ -17,7 +17,7 @@ Use an isolated test network and a spare bridge with verified backups for disrup
 | 5 | [Diagnostic download](../linux/README.md#backup-and-restore). Tests reject anonymous requests and omit seeded credentials, device IDs and addresses from the report. | Compare build details, recent event categories and service status against a running bridge. |
 | 6 | [Administrator password](../linux/README.md#first-password). Browser tests covered current-password verification, session revocation and restart. | Reboot the bridge, verify only the new password works on both apps and compare settings and pairings. |
 | 7 | [Network details](../linux/network.md). Browser fixtures show link state, MAC, IPv4 and IPv6 per interface. | Compare with live interfaces across disconnects, reconnects and IPv4-only operation. |
-| 8 | [Clock and time zone](../linux/network.md#clock). Simulated synchronization and daylight-saving transitions passed. | Compare timestamps after an offline boot, network recovery and an actual NTP synchronization. |
+| 8 | [Clock and time zone](../linux/network.md#clock). On V1.1 over Ethernet, saving `time.cloudflare.com` corrected the 1970 clock and the dashboard reported **Synchronized**. Automatic startup and daylight-saving transitions passed in simulation. | Verify the default after a cold boot and compare service timestamps after an offline boot and network recovery. |
 | 9 | [GitHub Releases](../linux/recovery.md#signed-github-updates). Version 1.0.0 pins an Ed25519 public key. An interrupted upgrade on a full-size disk copy recovered byte for byte from the latest archive. | Verify discovery of the next signed stable version from a 1.0.0 installation. Physical power loss during a write remains untested. |
 | 10 | [Speaker volume and mute](../linux/README.md#light-button-and-speaker). Simulated controls retain visual setup and reset cues and cap output at the tested level. | Check startup, notification sounds, each limit, mute and persistence on the physical panel. |
 | 11 | English and German. Chromium checked sign-in, setup, dashboard controls and language changes on mobile and desktop. | Review errors and recovery instructions on both screen sizes on the installed build. |

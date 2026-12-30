@@ -28,7 +28,19 @@ def check_lab(page):
     page.reload()
     expect(page.locator("html")).to_have_class(re.compile(r"\bdark\b"))
     active(page, "diagnostics")
+    visit(page, "overview")
+
+    def tile_colors():
+        return page.locator("#overview .quick .tile:visible").evaluate_all("""tiles => tiles.map(tile => {
+            const {color, backgroundColor} = getComputedStyle(tile);
+            return [color, backgroundColor];
+        })""")
+
+    dark = tile_colors()
+    assert dark
     page.click("#theme")
+    for (icon, background), (light_icon, light_background) in zip(dark, tile_colors(), strict=True):
+        assert icon != light_icon and background != light_background, (icon, background)
     visit(page, "updates")
     expect(page.locator("#shutdown")).to_be_visible()
     expect(page.locator("#checkUpdates")).to_be_hidden()

@@ -36,7 +36,7 @@ node --test tests/bridge-bluetooth.test.cjs tests/test_sensors.cjs
 python -B tests/test_network_dashboard.py
 ```
 
-The MQTT.js loopback case requires the [lab app cache](README.md#zigbee2mqtt-gateway). The dashboard check requires Python Playwright and Chromium. To include Matter, set `SOLIO_MATTER_BUNDLE` to the absolute path of the tested module before building the [installer](../firmware/README.md#run-or-package-the-installer) or [personalized image](../docs/usb-flash.md#updating-p6-with-a-personalized-ethernet-build). Use the path syntax of the build environment.
+The MQTT.js loopback case requires the [lab app cache](README.md#zigbee2mqtt-gateway). The dashboard check requires Python Playwright and Chromium. To include Matter, set `SOLIO_MATTER_BUNDLE` to the absolute path of the tested module before signing the [local package](recovery.md#preparing-a-package) or building a [personalized image](../docs/usb-flash.md#updating-p6-with-a-personalized-ethernet-build). Use the path syntax of the build environment.
 
 ```powershell
 $env:SOLIO_MATTER_BUNDLE = (Resolve-Path dev/work/linux/matter/matter.mjs).Path

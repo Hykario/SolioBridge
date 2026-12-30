@@ -21,11 +21,17 @@ available together. See GPLv2 section 3 and GPLv3 section 6.
   uses [hostapd 2.11](https://w1.fi/releases/hostapd-2.11.tar.gz).
   Preserve the BSD-3-Clause notice and the additional notices for the
   included code. Do not imply endorsement.
-- **Eight spoken prompts** are PCM WAV files. [The renderer](../../linux/panel-voice.py)
-  uses Ubuntu's Flite 2.2-6build3 packages and the built-in US English
-  [SLT voice](https://github.com/festvox/flite/blob/v2.2/lang/cmu_us_slt/cmu_us_slt.c).
-  The synthesizer, voice data and host audio libraries stay on the build PC.
-  The credits include the [Flite license](https://github.com/festvox/flite/blob/v2.2/COPYING).
+- **Dropbear 2026.95-r0**, including `dropbearkey`, comes from the
+  [Alpine v3.24 ARM64 package](https://pkgs.alpinelinux.org/package/v3.24/main/aarch64/dropbear)
+  with `utmps-libs` 0.1.3.3-r0 and `skalibs-libs` 2.15.0.0-r0 from the same branch.
+  The builder stores the unchanged libraries under their runtime sonames.
+  The [upstream release](https://github.com/mkj/dropbear/blob/DROPBEAR_2026.95/CHANGES)
+  includes security fixes newer than the v3.23 package. The base system stays on Alpine 3.23.
+  Keep the Dropbear and ISC notices in [NOTICES.txt](NOTICES.txt).
+- **Voice prompts** use 21 [Heart recordings](../../linux/voice) generated with
+  [Kokoro-82M v1.0](https://huggingface.co/hexgrad/Kokoro-82M). The archive
+  includes only PCM audio. The [model and voice files](../../docs/components.md#voice-recordings)
+  and ONNX Runtime stay on the recording host.
 
 The `stock` entries in [radio-pack.json](../../linux/radio-pack.json) are
 checksums for local extraction from the owner's bridge. Redistribution
@@ -37,7 +43,7 @@ backups and personalized images out of public packages.
 
 Run the offline check from the repository root with Python 3. The second
 command additionally compares the shipped executables and build commits
-against the two [Alpine APKs](https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/)
+against the five [pinned Alpine APKs](../../linux/radio-pack.json)
 when cached locally.
 
 ```sh
@@ -45,9 +51,9 @@ python3 -B licensing/assets/verify.py
 python3 -B licensing/assets/verify.py --apks dev/work/linux
 ```
 
-To regenerate the executables and prompts from pinned package inputs in a
+To regenerate the executables and prompts from pinned packages and checked-in audio in a
 temporary directory, run `python3 -B installer/assets/build.py --check` as a
-regular user on Ubuntu 24.04 x86-64 with `dpkg-deb`. This checks the
+regular user on Ubuntu 24.04 x86-64 with Python 3.12+. This checks the
 uncompressed archive contents. It does not compile dnsmasq.
 
 To build dnsmasq from the source archive, use an Alpine v3.23 aarch64

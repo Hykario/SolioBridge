@@ -24,6 +24,7 @@ def sign_fixture(tag, folder, key):
     archive = folder / pack.ARCHIVE
     data = dict(tag=tag, archive=archive.name, size=archive.stat().st_size, sha256=checksum(archive))
     (folder / pack.MANIFEST).write_text(json.dumps(data))
+    (folder / f"SolioBridge-{tag}.sbu").write_bytes(b"fixture")
 
 
 @unittest.skipUnless(shutil.which("git"), "requires Git")
@@ -55,7 +56,9 @@ class PrepareRelease(unittest.TestCase):
                 info = tarfile.TarInfo(name)
                 info.size = len(name)
                 archive.addfile(info, io.BytesIO(name.encode()))
-        (root / "installer/Cargo.toml").write_bytes(b'[package]\nversion = "1.0.0"\n')
+        (root / "installer/Cargo.toml").write_bytes(b'[package]\nversion = "2.0.0"\n')
+        (root / "linux/updates.cjs").write_bytes(b'version: "v1.0.0",')
+        (root / "linux/update-key.pub").write_bytes(b"test pin")
         (root / "firmware/SHA256SUMS").write_bytes(
             (checksum(root / "firmware/root.squashfs") + "  root.squashfs\n").encode())
         (root / ".gitignore").write_bytes(b"*.pem\n")
@@ -64,19 +67,27 @@ class PrepareRelease(unittest.TestCase):
         pack.git("add", ".")
         pack.git("config", "core.autocrlf", "true")
         (root / "linux/untracked.log").write_bytes(b"private")
-        (dist / pack.EXE).write_bytes(b"MZ linux/updates.cjs licensing/base/FRONTEND-NOTICES.txt")
+        binary = b"MZ test pin licensing/base/FRONTEND-NOTICES.txt"
+        (dist / pack.EXE).write_bytes(binary)
+        with tarfile.open(dist / pack.LINUX, "w:gz") as linux:
+            info = tarfile.TarInfo("SolioBridge-Installer")
+            info.size = len(binary)
+            linux.addfile(info, io.BytesIO(binary))
+        (dist / (pack.LINUX + ".sha256")).write_bytes(
+            f"{checksum(dist / pack.LINUX)}  {pack.LINUX}\n".encode())
         (dist / pack.SUMS).write_bytes(b"".join(
             f"{checksum(dist / name)}  {name}\n".encode() for name in (pack.EXE, pack.SOURCES)))
 
-    def test_only_selected_git_inputs_ship_with_four_hashes_and_no_overwrite(self):
+    def test_only_selected_git_inputs_ship_with_all_hashes_and_no_overwrite(self):
         dest = pack.prepare("v1.0.0", "-", index=True)
-        names = [pack.EXE, pack.SOURCES, pack.ARCHIVE, pack.MANIFEST]
+        names = [pack.EXE, pack.SOURCES, pack.LINUX, pack.ARCHIVE, pack.MANIFEST, "SolioBridge-v1.0.0.sbu"]
         self.assertEqual({p.name for p in dest.iterdir()}, {*names, pack.SUMS})
         sums = (dest / pack.SUMS).read_bytes()
         self.assertEqual(sums, b"".join(f"{checksum(dest / n)}  {n}\n".encode() for n in names))
         with tarfile.open(dest / pack.ARCHIVE) as update:
             self.assertIn("SolioBridge/linux/updates.cjs", update.getnames())
             self.assertEqual(update.extractfile("SolioBridge/linux/updates.js").read(), b"// Linux source\n")
+            self.assertIn("SolioBridge/CHANGELOG.md", update.getnames())
             self.assertIn("SolioBridge/tests/README.md", update.getnames())
             self.assertIn("SolioBridge/.gitignore", update.getnames())
             private = (".log", "AGENTS.md", "/ci/release.py", ".gitlab-ci.yml")
@@ -85,6 +96,12 @@ class PrepareRelease(unittest.TestCase):
             pack.prepare("v1.0.0", "-", index=True)
         dest.rename(dest.with_name("first"))
         self.assertEqual((pack.prepare("v1.0.0", "-", index=True) / pack.SUMS).read_bytes(), sums)
+
+    def test_damaged_desktop_build_rejected_before_signing(self):
+        (pack.DIST / pack.LINUX).write_bytes(b"changed")
+        with self.assertRaisesRegex(pack.ReleaseError, "checksum"):
+            pack.prepare("v1.0.0", "-", index=True)
+        self.sign.assert_not_called()
 
     def test_staged_changes_need_opt_in_and_private_files_cannot_be_forced(self):
         with self.assertRaisesRegex(pack.ReleaseError, "staged"):

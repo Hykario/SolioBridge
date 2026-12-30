@@ -91,8 +91,9 @@ async function checkIcon(port, address) {
   assert.match(login.headers["content-security-policy"], /img-src 'self';/);
 }
 
+const offline = JSON.stringify({ action: "inspect-package", package: { files: { "index.html": "ü".repeat(65536) } } });
 async function testSystem(cookie) {
-  for (const route of ["/backup", "/restore", "/diagnostics"]) {
+  for (const route of ["/backup", "/restore", "/diagnostics", "/updates"]) {
     assert.equal((await request(443, route, "", "{}")).status, 401);
     assert.equal((await request(443, route, cookie, "{}", { origin })).status, 403);
     assert.equal((await request(8080, route, cookie, "{}")).status, 403);
@@ -116,6 +117,7 @@ async function testSystem(cookie) {
   assert.equal(diagnostics.headers["cache-control"], "no-store");
   assert.equal(JSON.parse(diagnostics.body).format, "soliobridge-diagnostics-1");
   assert.doesNotMatch(diagnostics.body, /private|lan-only/);
+  assert.equal((await request(443, "/updates", cookie, offline)).status, 200);
 }
 
 async function testSetup(lanCookie) {
@@ -134,6 +136,12 @@ async function testSetup(lanCookie) {
     assert.equal(req.headers.cookie, undefined);
     forwarded.push([req.method, req.url]);
     if (req.url === "/status") return res.end(JSON.stringify(full));
+    if (req.url === "/updates") {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      assert.equal(Buffer.concat(chunks).toString(), offline);
+      return res.end("{}");
+    }
     if (["/backup", "/restore", "/diagnostics"].includes(req.url)) {
       assert.equal(req.headers.origin, "http://127.0.0.1:8081");
       const chunks = [];
@@ -200,7 +208,7 @@ async function testSetup(lanCookie) {
   for (const route of ["/test", "/apply", "/restore", "/backup", "/stop", "/restart", "/reboot", "/panel",
       "/password", "/diagnostics", "/updates"])
     assert.equal((await ap(route, cookie, "{}")).status, 403);
-  for (const action of ["wifi", "bluetooth", "ble-scan", "forget", "ipv4", "ipv4-confirm", "network", "unknown", null])
+  for (const action of ["wifi", "bluetooth", "ble-scan", "forget", "ipv4", "ipv4-confirm", "network", "ssh", "unknown", null])
     assert.equal((await ap("/radio", cookie, JSON.stringify({ action }))).status, 403);
   assert.equal((await ap("/radio", cookie, "{")).status, 400);
   assert.equal((await ap("/radio", cookie, '{"action":"scan"}', { origin })).status, 403);
@@ -211,7 +219,7 @@ async function testSetup(lanCookie) {
   assert.deepEqual(forwarded, [
     ["GET", "/status"], ["GET", "/"], ["GET", "/inter.woff2"],
     ["GET", "/setup-status"], ["GET", "/setup-status"], ["POST", "/radio"], ["POST", "/radio"],
-    ["POST", "/backup"], ["POST", "/restore"], ["POST", "/diagnostics"],
+    ["POST", "/backup"], ["POST", "/restore"], ["POST", "/diagnostics"], ["POST", "/updates"],
   ]);
   console.log("Authenticated large backup round trip, tamper rejection and restricted diagnostics passed.");
   console.log("Setup AP ports, isolated sessions, limited status and Wi-Fi action allowlist passed.");
