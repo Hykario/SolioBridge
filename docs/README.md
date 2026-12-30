@@ -14,7 +14,7 @@ Open [soliobridge.local](https://soliobridge.local/) on the same network. If the
 | [Change the local name or clock](../linux/network.md) | **Bridge → General** |
 | [Adjust the light or speaker](../linux/README.md#light-button-and-speaker) | **Bridge → Lights & sound** |
 | [Connect BTHome sensors](../linux/sensors.md) | **Integrations → Bluetooth** |
-| [Share switches, buttons or readings with Matter](../linux/sensors.md#local-matter-bridge) | **Integrations → Matter → Add to Matter** |
+| [Share lights, switches, buttons and sensors with Matter](../linux/sensors.md#local-matter-bridge) | **Integrations → Matter → Share** |
 | [Test MQTT](../linux/README.md#finding-settings) | **Integrations → MQTT broker → Test connection** |
 | [Save or restore Zigbee settings](../linux/README.md#backup-and-restore) | **System → Backup & restore** |
 | [Update SolioBridge](../linux/recovery.md#dashboard-updates) | **System → Updates**. Choose a GitHub release or a signed local `.sbu` file. |

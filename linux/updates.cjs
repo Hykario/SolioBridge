@@ -11,7 +11,7 @@ const target = { format: 1, board: "Bridge-MT V1.1", sdk: 197, kernel: "6.1.111-
 // Set these together in a reviewed build. No trust on first use and no key
 // supplied by GitHub, the dashboard, the update file or writable storage.
 const policy = Object.freeze({
-  version: "v1.2.0",
+  version: "v1.2.1",
   publicKey: fs.readFileSync(require("node:path").join(__dirname, "update-key.pub"), "ascii"),
 });
 const stable = (tag) => typeof tag === "string" && /^v(?:0|[1-9]\d{0,7})(?:\.(?:0|[1-9]\d{0,7})){2}$/.test(tag);

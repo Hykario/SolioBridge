@@ -96,14 +96,13 @@ def health(ip, build, timeout=150):
                 or state.get("interface") != "eth0"
             ):
                 raise ValueError("Health response does not match the mounted trial")
-            if state.get("storage") == "p8" and state.get("gateway") in (
-                "Setup ready", "Running"
-            ) and state.get("broker") in ("Online", "External"):
-                return state
-            if state.get("gateway") == "Setup ready" and state.get("broker") == "Online":
+            if state.get("storage") == "p8":
+                if state.get("gateway") == "Running" and state.get("broker") in ("Online", "External"):
+                    return state
+            elif state.get("gateway") == "Setup ready" and state.get("broker") == "Online":
                 return state
         time.sleep(2)
-    raise TimeoutError("Trial did not report setup and broker readiness")
+    raise TimeoutError("Bridge did not report gateway and broker readiness")
 
 
 class Console:

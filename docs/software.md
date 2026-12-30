@@ -24,7 +24,9 @@ Give only one process access to the coordinator. Use the Ember adapter at 115200
 
 In the personalized RAM trial, with the gateway stopped, zigbee-herdsman 11.3.0 opened ttyS8 as the gateway user and negotiated EZSP 14. It read EmberZNet 8.0.2 build 397, matching stock zigbee-herdsman 10.0.7.
 
-On a persistent boot, [storage initialization](../linux/bridge-storage.sh) can copy two original files from `/.bridge-cube/data` on p8 into restricted RAM. The [coordinator check](../linux/bridge-zigbee.cjs) requires an empty EZSP 14 backup, a database with just the matching coordinator, default gateway settings and an empty Zigbee2MQTT directory. It saves the network parameters in private Zigbee2MQTT settings, selects standalone mode and records the coordinator identity on p8. A customized setup or a populated network is ineligible.
+On the first persistent boot, [storage initialization](../linux/bridge-storage.sh) stages `coordinator_backup.json` and `nodeDatabase.db` from `/.bridge-cube/data` on p8 in private RAM. The [importer](../linux/bridge-zigbee.cjs) reads the network settings and coordinator identity from the EZSP 14 backup. It copies the complete database to `z2m/database.db` for zigbee-herdsman to read. A backup with an empty `devices` array can still have paired devices in the database. The importer leaves the SONOFF originals, existing SolioBridge databases and customized settings alone. An untouched setup template with no network can be replaced.
+
+On a Bridge-MT V1.1 with a verified SONOFF V1.3.0 archive, the backup had zero exported device keys while the database held the coordinator and two end devices. An offline import preserved the database byte for byte. On the physical bridge, a manual restore of the generated configuration and database into SolioBridge v1.2.0 resumed EmberZNet 8.0.2 build 397. Zigbee2MQTT 2.14.4 listed both devices after two service restarts with joining closed. The encrypted export matched the original coordinator, channel, network IDs, key and both device addresses. This checked the restored data and radio startup. Automatic first boot was tested separately offline.
 
 For adopted networks, the startup checks are tied to zigbee-herdsman 11.3.0. They reject a different MG24, missing network, network mismatch or channel change. If startup stops, check the board identity and restore the matching settings. Keep the existing database and coordinator backup. Before changing herdsman, recheck the Ember API and run `node --test tests/test_zigbee.cjs` with the project dependencies installed.
 
@@ -66,7 +68,7 @@ Offline inspection of the Bridge-MT V1.1 stock V1.1.0 p6 filesystem showed that 
 
 ## Matter feasibility test
 
-The [SolioBridge implementation](../linux/sensors.md#local-matter-bridge) uses matter.js directly with up to 16 selected endpoints. The firmware includes the worker and starts it only after a selection. The measurements below apply only to a comparison with Matterbridge and its plugins. The [physical boot test](usb-flash.md#firmware-readiness-check) ran with Matter inactive.
+The [SolioBridge implementation](../linux/sensors.md#local-matter-bridge) uses matter.js directly and sets no fixed endpoint count limit. The firmware includes the worker and starts it only after a selection. See the [virtual and hardware results](../linux/sensors.md#build-and-verification) for the conditions tested. The measurements below apply only to a comparison with Matterbridge and its plugins. The [physical boot test](usb-flash.md#firmware-readiness-check) ran with Matter inactive.
 
 On x86-64 Linux under WSL2 with Node.js 24.24.0, Matterbridge 3.11.9, the [Zigbee2MQTT plugin](https://github.com/Luligu/matterbridge-zigbee2mqtt) 3.4.0 and the [MQTT plugin](https://github.com/Luligu/matterbridge-mqtt) 1.0.3 used 139.9 MiB unpacked or 21.9 MiB as a standalone XZ SquashFS with 128 KiB blocks. Both figures exclude Node.js and writable data.
 

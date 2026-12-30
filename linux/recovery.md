@@ -66,9 +66,11 @@ The installer requires **original p7 bytes**. It cannot repair p7 from a backup 
 
 ## Dashboard updates
 
-**Upgrading from v1.0.x or v1.1.0?** First complete the [one-time personalized p6 upgrade](../docs/usb-flash.md#updating-p6-with-a-personalized-ethernet-build). Keep the existing private archive, HTTPS identity and live p8 data. The old dashboard cannot install the new boot supervisor. For a new installation, use the matching v1.2.0 installer and signed firmware package.
+**Upgrading from v1.0.x or v1.1.0?** First complete the [one-time personalized p6 upgrade](../docs/usb-flash.md#updating-p6-with-a-personalized-ethernet-build). Keep the existing private archive, HTTPS identity and live p8 data. The old dashboard cannot install the new boot supervisor. For a new installation, use the installer and signed firmware package from the same release.
 
 On a Bridge-MT V1.1 with persistent storage, sign in to the HTTPS dashboard on your LAN. Save an [encrypted backup](README.md#backup-and-restore) and a native Zigbee2MQTT backup first.
+
+Check that Zigbee2MQTT reports **Running** before starting the update. The v1.2.0 boot supervisor expects the same gateway state after the update. Starting from **Setup ready** causes it to roll back when the new system resumes the network. If v1.2.0 shows onboarding, restore the matching Zigbee2MQTT backup first. Keep the original installer archive and avoid generating new network keys.
 
 1. Open **Updates** for the entire bridge system including Zigbee2MQTT. To update the service alone, select **Update Zigbee2MQTT** beside the service controls on the **Zigbee2MQTT** page. This needs a newer bundled Zigbee2MQTT with the same supported zigbee-herdsman version.
 2. Select **Check GitHub Releases** and review a release, or use **Choose update package** to open a local signed `.sbu` without Internet access.

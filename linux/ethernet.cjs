@@ -36,8 +36,6 @@ function proxy(req, res, port, payload, backup) {
     headers.origin = "http://" + host;
     headers["content-length"] = payload.length;
   }
-  const submitting = port === 8080 && req.url === "/submit" && payload;
-  if (submitting) headers["accept-encoding"] = "identity";
   const up = http.request({
     host: "127.0.0.1", port, method: req.method, path: req.url, headers,
     agent: false, timeout: 30000,
@@ -60,13 +58,6 @@ function proxy(req, res, port, payload, backup) {
     if (port === 8081 && req.url === "/backup" && reply.statusCode === 200) {
       try { res.end(JSON.stringify(backup.seal(await body(reply, MAX_BODY)))); }
       catch { res.writeHead(500).end(JSON.stringify("Backup unavailable.")); }
-    } else if (submitting && reply.statusCode === 200) {
-      // Windfront follows this URL after setup. Never send a browser to localhost.
-      try {
-        const result = JSON.parse(await body(reply, 65536));
-        if (result.frontendUrl) result.frontendUrl = "/";
-        res.end(JSON.stringify(result));
-      } catch { fail(); }
     } else reply.pipe(res);
   });
   up.end(payload);
@@ -251,6 +242,8 @@ async function start({ key, cert, login, icon, owner = ownerRequest, interfaces 
           if (session === "offline") return res.writeHead(503, { "Retry-After": "2" }).end();
           return deny(401);
         }
+        // The installer only reads the Zigbee2MQTT probe. The frontend uses WebSockets.
+        if (post && port === 8080) return deny(403);
         if (setup && post && req.url !== "/radio") return deny(403);
         if (setup && !post) {
           if (["/sensors.js", "/updates.js", "/ssh.js"].includes(req.url))
@@ -258,7 +251,7 @@ async function start({ key, cert, login, icon, owner = ownerRequest, interfaces 
           if (!["/", "/inter.woff2", "/status", "/language.js", "/network-ui.js"].includes(req.url)) return deny(403);
           if (req.url === "/status") req.url = "/setup-status";
         }
-        if (post && port === 8081 && req.url === "/password") {
+        if (post && req.url === "/password") {
           if (req.headers["content-type"] !== "application/json") return deny(400);
           const { current, password, confirm } = JSON.parse(await body(req, 4096));
           const result = await ask({ action: "change", token: token(req), scope, current, password, confirm });
@@ -272,13 +265,12 @@ async function start({ key, cert, login, icon, owner = ownerRequest, interfaces 
           return res.writeHead(result === "ok" ? 200 : 400, {"Content-Type": "application/json"})
             .end(JSON.stringify(error[result] || "Password changed. Sign in again."));
         }
-        if (post && port === 8081 && !["/test","/apply","/restore","/backup","/diagnostics","/updates","/stop","/restart","/reboot","/panel","/radio"].includes(req.url))
+        if (post && !["/test","/apply","/restore","/backup","/diagnostics","/updates","/stop","/restart","/reboot","/panel","/radio"].includes(req.url))
           return deny(403);
-        if (post && port === 8080 && !["/submit","/submit-zip"].includes(req.url)) return deny(403);
-        let payload = post ? await body(req, port === 8080 ? 4 * 1024 * 1024 :
+        let payload = post ? await body(req,
           req.url === "/updates" ? require("./app-update.cjs").MAX_BODY :
           req.url === "/restore" ? 2 * MAX_BODY : 8192) : null;
-        if (post && port === 8081 && req.url === "/restore") {
+        if (post && req.url === "/restore") {
           try { payload = backup.open(JSON.parse(payload)); }
           catch { return res.writeHead(400, {"Content-Type": "application/json"})
             .end(JSON.stringify("Use an intact backup from this bridge.")); }

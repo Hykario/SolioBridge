@@ -88,7 +88,7 @@ function store({ dir, write, yaml, validate }) {
     if (payload.zigbee) {
       check(cfg.port === "/dev/ttyS8");
       validateNetwork(payload.zigbee, expected(), yaml);
-    } else check(payload.zigbee === null && cfg.mode === "setup" && !fs.existsSync(app("coordinator.ieee")) &&
+    } else check(payload.zigbee === null && !fs.existsSync(app("coordinator.ieee")) &&
       !fs.existsSync(target("database.db")) && !fs.existsSync(target("coordinator_backup.json")));
     return cfg;
   };

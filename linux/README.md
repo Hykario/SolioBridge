@@ -42,7 +42,7 @@ Use a browser on the same subnet. Try [soliobridge.local](https://soliobridge.lo
 | URL | Function |
 | --- | --- |
 | `https://<ip>/` | SolioBridge settings, panel controls, MQTT test, storage status and logs |
-| `https://<ip>:8080/` | Zigbee2MQTT frontend or onboarding |
+| `https://<ip>:8080/` | Zigbee2MQTT frontend |
 | `http://<ip>:8082/health` | Read-only Ethernet status. Never enter a password here. |
 
 #### First password
@@ -73,7 +73,7 @@ Changing sign-in methods or switching off SSH ends active sessions. Removing the
 
 The dashboard opens on **Overview**. Use **Search settings** in the sidebar to filter the available pages. On small screens, open the menu first. With a keyboard, press `/` to focus search, `Enter` to open the first match or `Esc` to clear the search. Select **Activity log** to filter service events by time, source or message.
 
-Under **Integrations**, **Zigbee2MQTT** holds the coordinator mode and base topic. **MQTT broker** holds the local broker switch and connection details. Use **Test connection** to check the broker. Review both pages before choosing **Save & restart** on either one. It applies the settings from both pages together. Open Zigbee2MQTT itself to pair and manage devices.
+Under **Integrations**, **Zigbee2MQTT** holds the serial port, base topic and Home Assistant discovery switch. **MQTT broker** holds the local broker switch and connection details. Use **Test connection** to check the broker. Review both pages before choosing **Save & restart** on either one. It applies changes from both pages together and preserves other native settings. Open Zigbee2MQTT itself to pair and manage devices.
 
 The blue power button on **Overview** restarts the entire installed bridge after confirmation. It closes both web sessions. Sign in again once the bridge is back. If the control is unavailable, the dashboard explains why. **Restart** under **Service controls** restarts Zigbee2MQTT and leaves the bridge running.
 
@@ -81,11 +81,11 @@ The blue power button on **Overview** restarts the entire installed bridge after
 
 On the installed Ethernet build, [startup](bridge-storage.sh) checks the ext4 identity before mounting partition 8. The existing on-disk directory name is retained for upgrades. Only `/bridgemax/app` on p8 is exposed as `/data/app`. It holds the salted password hash, gateway and panel settings, native Zigbee2MQTT data and the Mosquitto database. Retained MQTT messages are checkpointed every 30 minutes and on orderly broker shutdown. A sudden power cut can lose recent changes. Browser sessions and logs are temporary. RAM trials never mount p8.
 
-On the first installed boot or after reset the [coordinator check](../docs/software.md#serial-compatibility) automatically configures Zigbee2MQTT for an eligible unused factory network on the built-in Ember adapter. Subsequent boots use the saved configuration. The dashboard should report **Running** and **Mosquitto Online**. Open Zigbee2MQTT from Overview. Joining stays closed until you choose **Permit join**. The broker listens on loopback only.
+On the first installed boot or after reset, SolioBridge [imports the SONOFF database](../docs/software.md#serial-compatibility) and resumes the matching network on the built-in MG24. Existing SolioBridge data takes precedence on subsequent boots. The dashboard should report **Running** and **Mosquitto Online**. Open Zigbee2MQTT from Overview and check **Devices** for previous pairings. Joining stays closed until you choose **Permit join**. The broker listens on loopback only.
 
-A RAM trial intentionally shows **Setup ready** and Zigbee2MQTT onboarding because it cannot read the saved configuration. Restart is disabled during the trial. Leave the form untouched and let the installer finish. After the installed system starts, reload both web apps. If onboarding still appears, check for `storage: p8` on the health page and review the gateway log before changing the network.
+A RAM trial uses **Setup ready** for a read-only Zigbee2MQTT probe. It cannot access p8 or submit the setup form. Let the installer finish before using the dashboard.
 
-After completing setup in Zigbee2MQTT itself, the running gateway shows **Saved Zigbee2MQTT configuration**. Saving MQTT changes keeps setup closed and leaves unrelated native settings in place. To run setup again, select **Reopen Zigbee2MQTT setup** and then **Save & restart**. On a standalone installation, select **Zigbee2MQTT setup** instead.
+On an installed bridge, Zigbee2MQTT starts directly. If it stops, check for `storage: p8` on the health page and open **Activity log**. Missing network settings or a coordinator mismatch require a matching backup. Keep the original installer archive and avoid changing the network key or channel.
 
 The [web service](ethernet.cjs) binds each address separately and drops privileges to `nobody` before enabling HTTP and TLS handlers.
 
@@ -95,7 +95,7 @@ The [web service](ethernet.cjs) binds each address separately and drops privileg
 2. On the same bridge with the original HTTPS key, select **Restore file**. Choose the saved JSON and confirm replacement of the gateway and Zigbee2MQTT data. Leave power connected. A changed administrator password does not invalidate the file.
 3. Check **Running**, **Mosquitto Online** and the paired device list. With joining closed, press a previously paired button and verify a new action on its MQTT topic. Stop if the coordinator or network differs.
 
-The [backup service](snapshot.cjs) includes the gateway configuration, including MQTT credentials, and the saved internal Ember network’s `configuration.yaml`, `coordinator_backup.json`, `database.db` and optional `state.json`. Before a network exists, setup can save gateway settings alone. The maximum plaintext size is 4 MiB and the upload limit is 8 MiB. Keep a separate native backup for external device files, custom extensions or separate secrets. Administrator and SSH access, panel and network settings, Bluetooth keys, Matter data, broker messages and the MG24 chip itself are outside this export.
+The [backup service](snapshot.cjs) includes the gateway configuration, including MQTT credentials, and the saved internal Ember network’s `configuration.yaml`, `coordinator_backup.json`, `database.db` and optional `state.json`. Before a network exists, the backup contains gateway settings alone. The maximum plaintext size is 4 MiB and the upload limit is 8 MiB. Keep a separate native backup for external device files, custom extensions or separate secrets. Administrator and SSH access, panel and network settings, Bluetooth keys, Matter data, broker messages and the MG24 chip itself are outside this export.
 
 Restore checks the coordinator identity recorded on p8. A running network must also match the freshly saved network parameters. A missing identity after reset can prevent restore. The service stages the new files, saves the previous data to private `/data/app/before-restore.json` and records a durable intent before switching files. An interrupted commit resumes before services start on reboot. Treat p8 images as sensitive. They include unencrypted application data.
 
@@ -112,8 +112,7 @@ Complete password setup in the browser first. [The test](../tests/test_ethernet.
 | State | Test |
 | --- | --- |
 | Running with the built-in radio and local MQTT | `python tests/test_ethernet.py IP --access NEW/access --running` requires a visible chip temperature reading and checks the panel, MQTT connection and live Zigbee2MQTT WebSocket, including the coordinator and closed pairing window. |
-| RAM trial or fresh onboarding | `python tests/test_ethernet.py IP --access NEW/access` leaves the native form untouched. |
-| Unpaired persistent onboarding only | Add `--before-reboot` to save a temporary dashboard topic and request a clean reboot. After startup, use `--after-reboot` to verify the topic and restore the default. |
+| RAM trial | `python tests/test_ethernet.py IP --access NEW/access` checks the read-only setup probe. |
 
 ### Wi-Fi and Bluetooth
 

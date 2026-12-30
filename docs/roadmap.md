@@ -1,5 +1,14 @@
 # SolioBridge roadmap for Bridge-MT V1.1
 
+## Matter hardware checks for v1.2.1
+
+The [local Matter bridge](../linux/sensors.md#local-matter-bridge) adds six device types and QR pairing. Verify these on Bridge-MT V1.1 with a physical controller.
+
+- **Lights** — Check power on On/Off Light, brightness on Dimmable Light and color on Extended Color Light. Compare controller commands with the actual lamp and Zigbee2MQTT state.
+- **Sensors** — Check open and closed states on Contact Sensor, occupancy changes on Occupancy Sensor and lux readings on Light Sensor.
+- **Pairing** — Try QR and manual pairing over Ethernet and Wi-Fi. Check IPv6 and mDNS discovery. Verify both codes disappear on success, cancellation and timeout.
+- **Capacity** — Test more than 16 shared endpoints with Zigbee2MQTT and Mosquitto active. Record peak RAM, free p8 space and p8 writes. Confirm Zigbee traffic continues during commissioning and repeat switch control, button automations and sensor reports after reboot without pairing again.
+
 ## Remaining hardware tests
 
 These checks need a physical bridge. See the [hardware test record](usb-flash.md#firmware-readiness-check) for completed work and the [test guide](../tests/README.md#physical-checks) for procedures.
@@ -29,9 +38,3 @@ Use an isolated network and a spare bridge with verified backups for disruptive 
 - **[Dashboard updates](../linux/recovery.md#dashboard-updates)** — Keep routine upgrades in the dashboard. Test GitHub and offline updates on the original v1.2.0 p6 loader, both from the previous release and after skipping releases. Check zram readback, cold boot, peak memory, free p8 space, network access, retained MQTT messages and paired devices after each update.
 - **[Rollback](../linux/recovery.md#data-and-rollback)** — On an isolated spare, interrupt a trial during the data switch and force a failed gateway startup. Compare settings, keys and the paired database with the pre-update state. Physical power-loss recovery remains unverified.
 - **[SSH](../linux/README.md#ssh-access)** — Test password and key access, host fingerprint persistence after reboot and session termination when SSH is disabled.
-
-### Matter bridge
-
-Commission [matter.js](../linux/sensors.md#local-matter-bridge) with a physical controller over Ethernet and Wi-Fi. Check IPv6 and mDNS discovery, Zigbee switch control, smart button automations and BTHome reports. Confirm Zigbee messages continue during commissioning and repeat control and reporting after reboot without pairing again.
-
-Measure peak RAM, free p8 space and p8 writes with Matter, Zigbee2MQTT and Mosquitto active together. Keep Zigbee pairing and device management in Zigbee2MQTT.

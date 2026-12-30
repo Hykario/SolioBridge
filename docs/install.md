@@ -53,6 +53,6 @@ The installer verifies two backups and tests recovery before writing. Wait for *
 3. Select **Start setup**. When the light flashes blue, tap the bridge button **within 60 seconds** to approve your browser.
 4. Within five minutes, enter a **15–128 character** password twice. Select **Save and sign in**.
 
-Check **Overview** for **Running** and **Mosquitto Online**. Select **Open Zigbee2MQTT** to manage devices.
+Check **Overview** for **Running** and **Mosquitto Online**. Select **Open Zigbee2MQTT → Devices**. SolioBridge copies the original SONOFF device database and resumes the network on the same coordinator. Leave joining closed and check for a fresh sensor reading or button press before pairing anything again. Device names and automations from the SONOFF app are separate from the database.
 
 [Set up Wi-Fi](../linux/README.md#wi-fi-and-bluetooth) · [Optional SSH access](../linux/README.md#ssh-access) · [Troubleshooting](restore.md) · [All guides](README.md)

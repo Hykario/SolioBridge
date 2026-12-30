@@ -28,7 +28,7 @@ const dir = "/data/app/",
   file = dir + "gateway.json",
   zfile = dir + "z2m/configuration.yaml",
   coordinator = dir + "coordinator.ieee";
-const { defaults, validate } = require("./gateway-settings.cjs")({ board, wired, fixture });
+const { defaults, validate } = require("./gateway-settings.cjs")({ board, wired, fixture, persistent });
 let cfg = { ...defaults }, owner, snapshots, recovery = false;
 try {
   if (wired && persistent) {
@@ -168,25 +168,19 @@ function startBroker() {
   }
   ready().catch(() => log("Broker probe failed"));
 }
-function adoptCoordinator() {
-  if (!wired || !persistent) return;
-  const { adopt } = require("./bridge-zigbee.cjs");
-  if (!adopt({ source: "/run/bridge-radio", dir, cfg, defaults, write, yaml })) return;
-  save({ ...cfg, mode: "standalone" });
-  log("Z2M  Resuming the existing MG24 network with joining closed");
-}
-function configure(requested, edit) {
-  const exists = fs.existsSync(zfile);
-  if (wired && exists && !requested) return;
-  const z = exists ? yaml.load(read(zfile)) : { version: 5 };
-  if (wired && exists && cfg.mode === "setup") {
-    const updated = require("./bridge-zigbee.cjs").editSetup(z, edit);
+function configure(edit) {
+  if (wired && persistent) {
+    const { adopt, editSettings } = require("./bridge-zigbee.cjs");
+    if (adopt({ source: "/tmp/bridge-radio", dir, cfg, defaults, write, yaml }))
+      log("Z2M  Resuming the existing MG24 network with joining closed");
+    const updated = editSettings(yaml.load(read(zfile)), edit);
     if (updated) write(zfile, yaml.dump(updated));
     return;
   }
+  // Only the isolated lab and the read-only RAM probe use a template.
+  const z = fs.existsSync(zfile) ? yaml.load(read(zfile)) : {};
   z.version = 5;
-  // A missing data file always needs confirmation before touching the radio.
-  z.onboarding = wired && (cfg.mode === "setup" || !requested);
+  z.onboarding = wired;
   z.serial = { ...z.serial, adapter: "ember", baudrate: 115200, rtscts: false, port: cfg.port };
   z.mqtt = { ...z.mqtt, user: undefined, password: undefined, ...broker(cfg), base_topic: cfg.topic };
   z.homeassistant = { ...z.homeassistant, enabled: cfg.ha };
@@ -257,13 +251,13 @@ function closeTCP() {
   peer = null;
   if (port?.isOpen) port.close();
 }
-function launch(requested = false, edit) {
+function launch(edit) {
   if (cfg.mode === "tcp") return tcp();
   try {
-    if (wired || cfg.mode === "standalone") configure(requested, edit);
-  } catch (e) {
+    if (wired || cfg.mode === "standalone") configure(edit);
+  } catch {
     phase = "Configuration error";
-    log("Cannot update native settings");
+    log("Z2M  Configuration error. Check storage and restore the matching Zigbee network backup.");
     return;
   }
   phase = "Starting";
@@ -275,8 +269,10 @@ function launch(requested = false, edit) {
     ZIGBEE2MQTT_CONFIG_FRONTEND_PORT: "8080",
     ZIGBEE2MQTT_CONFIG_FRONTEND_BASE_URL: "/",
   });
-  if (wired) delete env.Z2M_ONBOARD_FORCE_RUN;
-  else if (cfg.mode === "setup") env.Z2M_ONBOARD_FORCE_RUN = "1";
+  if (wired && persistent) {
+    delete env.Z2M_ONBOARD_FORCE_RUN;
+    env.Z2M_ONBOARD_NO_SERVER = "1";
+  } else if (cfg.mode === "setup") env.Z2M_ONBOARD_FORCE_RUN = "1";
   const started = performance.now();
   const args = [modules + "zigbee2mqtt/index.js"];
   if (wired && persistent && fs.existsSync(coordinator)) {
@@ -494,7 +490,7 @@ async function handle(route, data, send) {
       if (data.action === "package-chunk")
         return send(200, transfer.chunk(data.id, data.offset, Buffer.from(data.bytes, "base64")));
       if (data.action !== "install-package") return send(400, "Invalid update request.");
-      if (!["Running", "Setup ready", "Listening", "Client attached"].includes(phase))
+      if (phase !== "Running")
         return send(409, "Wait for gateway startup.");
       await transfer.finish(data.id, async () => {
         const previous = phase;
@@ -589,7 +585,7 @@ async function handle(route, data, send) {
     } finally {
       if (!snapshots.pending()) {
         if (restored || resumeBroker) startBroker();
-        if (!child && (restored || resume)) launch(restored && !data.zigbee);
+        if (!child && (restored || resume)) launch();
       } else {
         phase = "Configuration error";
         log("Restore interrupted. Check storage before reboot.");
@@ -606,13 +602,13 @@ async function handle(route, data, send) {
     );
   }
   const changed = ["address", "network", "dns"].some((k) => cfg[k] !== next[k]);
-  const edit = wired && persistent && route === "/apply" && next.mode === "setup"
-    ? { previous: cfg, next, broker: broker(next), reopenSetup: data.reopenSetup === true }
+  const edit = wired && persistent && route === "/apply"
+    ? { previous: cfg, next, broker: broker(next) }
     : undefined;
   await stop(next.local !== cfg.local);
   save(next);
   startBroker();
-  launch(true, edit);
+  launch(edit);
   log("Saved " + cfg.mode + " mode" + (persistent ? " to persistent storage" : " for this boot"));
   return send(200, (persistent ? "Settings saved." : "Settings saved until reboot.") +
     (changed && !board ? " Restart the VM for network changes." : ""));
@@ -629,11 +625,6 @@ setInterval(() => {
 log(board
   ? persistent ? "Persistent storage mounted at /data" : "Temporary storage in RAM · Settings last until reboot"
   : "Mounted persistent settings disk · slot " + arg("slot"));
-try {
-  adoptCoordinator();
-} catch {
-  log("Z2M  Automatic setup unavailable. Check the original empty coordinator backup and p8 storage.");
-}
 startBroker();
 launch();
 http

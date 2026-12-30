@@ -1,4 +1,4 @@
-// Test LAN onboarding and the restricted setup AP on separate loopback IPs.
+// Test LAN proxying and the restricted setup AP on separate loopback IPs.
 // Use an ephemeral certificate and mock upstreams. No bridge or coordinator.
 "use strict";
 const assert = require("node:assert/strict");
@@ -226,15 +226,12 @@ async function testSetup(lanCookie) {
 }
 
 async function test() {
-  const upstream = http.createServer(async (req, res) => {
-    assert.equal(req.url, "/submit");
+  const upstream = http.createServer((req, res) => {
+    assert.equal(req.method, "GET");
+    assert.equal(req.url, "/data");
     assert.equal(req.headers.cookie, undefined);
-    assert.equal(req.headers.origin, "http://127.0.0.1:8080");
-    let payload = "";
-    for await (const chunk of req) payload += chunk;
-    assert.equal(payload, "{}");
     res.writeHead(200, { "Content-Type": "application/json" });
-    res.end(JSON.stringify({ success: true, frontendUrl: "http://127.0.0.1:8080/" }));
+    res.end(JSON.stringify({ page: "form" }));
   });
   const backend = new WS.Server({ server: upstream, path: "/api" });
   backend.on("connection", (peer, req) => {
@@ -274,8 +271,10 @@ async function test() {
   assert.equal(signedIn.status, 303);
   const namedCookie = signedIn.headers["set-cookie"][0].split(";")[0];
   assert.equal((await request(443, "/status", namedCookie)).status, 401);
-  assert.equal((await request(8080, "/submit", namedCookie, "{}", {host:name + ":8080",
-    origin:"https://" + name + ":8080"})).status, 200);
+  const probe = await request(8080, "/data", namedCookie, "", {host:name + ":8080",
+    origin:"https://" + name + ":8080"});
+  assert.equal(probe.status, 200);
+  assert.deepEqual(JSON.parse(probe.body), { page: "form" });
   name = "kitchen.local";
   assert.equal((await request(443, "/", namedCookie, "", {host:"soliobridge.local"})).status, 403);
   assert.equal((await request(443, "/status", namedCookie, "", {host:name})).status, 401);
@@ -285,13 +284,13 @@ async function test() {
   assert.equal((await request(443, "/bridge-login", "", "ignored", {origin})).status, 403);
   assert.equal((await request(443, "/bridge-login", "", "password=incorrect")).status, 401);
   assert.equal((await request(8080, "/", "")).body, "Zigbee2MQTT");
-  const response = await request(443, "/bridge-login", "", "password=" + password);
+  const response = await request(8080, "/bridge-login", "", "password=" + password);
   assert.equal(response.status, 303);
   const cookie = response.headers["set-cookie"][0].split(";")[0];
   assert.deepEqual((await request(443, "/soliobridge.png", cookie)).bytes, icon);
   await testSetup(cookie);
-  const submit = await request(8080, "/submit", cookie, "{}");
-  assert.deepEqual(JSON.parse(submit.body), { success: true, frontendUrl: "/" });
+  for (const route of ["/submit", "/submit-zip"])
+    assert.equal((await request(8080, route, cookie, "{}")).status, 403);
   const socket = () => new WS("wss://" + host + ":8080/api", { ca: cert, origin, headers: { cookie } });
   const client = socket();
   await once(client, "open");

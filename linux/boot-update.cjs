@@ -102,7 +102,7 @@ function slots(root, base, trust = policy, ops = {
       if (regular(incoming("pending")).size > 4096) throw Error("Invalid request");
       const { pkg, scope, phase } = read(incoming("pending"));
       inspect(pkg, scope, versions(current, base), trust);
-      if (!["Running", "Setup ready", "Listening", "Client attached"].includes(phase))
+      if (phase !== "Running")
         throw Error("Invalid startup expectation");
       fs.unlinkSync(incoming("pending"));
       const i = section(scope);
@@ -147,9 +147,8 @@ function slots(root, base, trust = policy, ops = {
 
 function healthy(status, state, base) {
   const expected = versions(state, base);
-  const tcp = phase => ["Listening", "Client attached"].includes(phase);
   return status.persistent && status.release === expected.tag && status.version === expected.z2m &&
-    (status.phase === state.phase || (tcp(status.phase) && tcp(state.phase))) &&
+    state.phase === "Running" && status.phase === "Running" &&
     (!status.config.local || status.broker === "Online");
 }
 

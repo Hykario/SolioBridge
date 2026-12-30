@@ -10,7 +10,7 @@ ANCHORS = {
     "overview": "#overview",
     "general": "#language",
     "network": "#network",
-    "gateway": "#settings [name=mode]",
+    "gateway": "#settings [name=port]",
     "mqtt": "#settings [name=local]",
     "backup": "#backup",
     "diagnostics": "#facts",

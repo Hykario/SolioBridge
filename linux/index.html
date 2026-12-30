@@ -296,15 +296,67 @@
       .foot span { overflow-wrap:anywhere; }
       #sensors .row { margin-top:12px; }
       #sensors .row small { display:block; }
-      #matterSelect { display:flex; flex-wrap:wrap; align-items:flex-end; gap:10px; }
-      #matterSelect label { flex:1 1 270px; }
-      #matterSelect button { min-height:40px; }
-      #matterDevices .row { border-top:1px solid var(--border); padding-top:12px; }
-      #matterDevices .sub { margin:0; color:var(--ink); }
-      #matterDevices small:not(:empty) { display:block; margin-top:3px; font-size:12px; }
-      #matterState { margin-top:14px; }
-      #matterCode { width:fit-content; max-width:100%; font-size:22px; user-select:all; }
+      #matterPage { margin:0; border:0; padding:0; min-width:0; }
+      #matter { container-type:inline-size; overflow-wrap:anywhere; }
+      .matter-head, .matter-tools { display:flex; align-items:center; flex-wrap:wrap; gap:12px; }
+      .matter-head .tile { width:44px; height:44px; border-radius:13px; }
+      .matter-head .icon { width:26px; height:26px; }
+      .matter-head div { flex:1; min-width:0; }
+      #matterHeading { font-size:19px; line-height:1.28; }
+      #matterState { font-size:13px; color:var(--dim); }
+      #matterState.ready { color:var(--ok); font-weight:550; }
+      #matterState.ready:before { content:""; display:inline-block; width:7px; height:7px; border-radius:50%; background:currentColor; margin-right:6px; vertical-align:2px; }
+      #matterCount { display:inline-block; font-size:12px; color:var(--dim); }
+      #matterCount:not(:empty):before { content:"·"; margin-inline:6px; }
+      #matterPair .icon { width:17px; height:17px; }
+      #matterList, #matterPairing { margin-top:17px; border-top:1px solid var(--border); padding-top:16px; }
+      #matterList .search { flex:1 1 220px; margin:0; }
+      #matterSearch { background:none; color:var(--ink); margin:0; padding:0; height:36px; border:0; outline:0; min-width:0; font-size:13px; }
+      #matterSearch::placeholder { color:var(--dim); }
+      #matterFilters { display:flex; gap:2px; padding:3px; background:var(--rail); border-radius:10px; }
+      #matterFilters button { flex:auto; background:none; border-color:transparent; min-height:32px; color:var(--dim); padding:4px 10px; font-size:12px; border-radius:8px; }
+      #matterFilters button:hover { color:var(--accent); }
+      #matterFilters button[aria-pressed=true] { color:var(--ink); background:var(--bg); border-color:var(--border); box-shadow:0 1px 3px #13204d0d; font-weight:660; }
+      .matter-row, .matter-columns { display:grid; grid-template-columns:minmax(0,1fr) 24% 48px; align-items:center; gap:11px; border-bottom:1px solid var(--border); }
+      .matter-columns { padding:14px 0 6px; font-size:12px; color:var(--dim); font-weight:550; }
+      .matter-columns span:last-child { text-align:center; }
+      .matter-row { min-height:54px; padding:5px 0; }
+      .matter-row .line { gap:11px; line-height:1.3; font-weight:590; min-width:0; }
+      .matter-row .tile { width:33px; height:33px; }
+      .matter-type, .matter-row small, .matter-origin { color:var(--dim); font-size:12px; font-weight:420; }
+      .matter-type, .matter-row small { display:block; margin-top:3px; }
+      .matter-origin { display:flex; align-items:center; gap:6px; }
+      .matter-origin .icon { width:15px; height:15px; }
+      .matter-row .radio-toggle { justify-content:center; min-height:44px; }
+      #matterEmpty { text-align:center; padding:28px 0; }
+      .matter-pages { margin-top:10px; }
+      .matter-pages button { min-width:36px; padding:6px; color:var(--accent); }
+      #matterPrev .icon { transform:rotate(180deg); }
+      #matterPairing { display:grid; justify-items:center; gap:12px; text-align:center; }
+      #matterQr { display:block; max-width:100%; height:auto; image-rendering:pixelated; border-radius:12px; }
+      #matterCode { width:fit-content; max-width:100%; margin:0; padding:0; border:0; font-size:22px; font-weight:600; letter-spacing:.04em; user-select:all; }
+      #matterHint { margin-top:14px; font-size:12px; }
+      #matterCancel, #matterPairing:not([hidden]) ~ #matterHint { margin-inline:auto; text-align:center; }
+      body:has(#matterPage:not([hidden])) #message { pointer-events:none; }
       #matter .actions:not(:has(> :not([hidden]))) { display:none; }
+      @container (max-width:570px) {
+        .matter-row, .matter-columns { grid-template-columns:minmax(0,1fr) 48px; gap:7px; }
+        .matter-origin { display:none; }
+        #matterFilters { width:100%; }
+        #matterFilters button { padding-inline:4px; }
+        #matterSearch { font-size:16px; }
+        #matterHeading { font-size:17px; }
+        .matter-head, .matter-row .line { gap:9px; }
+        .matter-head .tile { width:36px; height:36px; }
+        .matter-head .icon { width:21px; height:21px; }
+      }
+      @container (max-width:430px) {
+        .matter-head button { width:100%; }
+      }
+      @media (pointer:coarse) {
+        #matter button, #matterFilters button { min-height:44px; min-width:44px; }
+        #matterSearch { height:44px; font-size:16px; }
+      }
 
       dl {
         margin: 0;
@@ -904,6 +956,17 @@
         <path id="i-mqtt" d="M8 8a6 6 0 0 0 0 8m8 0a6 6 0 0 0 0-8M5 5a10 10 0 0 0 0 14m14 0a10 10 0 0 0 0-14M10 12a2 2 0 1 0 4 0 2 2 0 1 0-4 0"/>
         <path id="i-bt" d="m6 6 12 11-6 5V2l6 5L6 18"/>
         <path id="i-matter" d="M12 3v10l9 5M3 18l9-5M2 14l6-3V4m8 0v7l6 3M6 21l6-4 6 4"/>
+        <path id="i-qr" d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h3v3h-3zM21 14v4M14 21h4m3 0h.01"/>
+        <path id="i-zigbee" d="M5 4h14L5 20h14M4 12h16"/>
+        <path id="i-dimmable" d="M8 3h8l4 10H4zM12 13v8M7 21h10M17 13v4"/>
+        <path id="i-color" d="M13 21a9 9 0 1 1 8-9c0 3-2 4-5 3-2-.5-3 1-2 3 .6 1.5.4 3-1 3ZM8 9h.4m3.3-3h.4m4 3h.4M6.5 13h.4"/>
+        <path id="i-contact" d="M4 21h16M6 21V3h12v18M6 3l8 3v15m-3-9h.01"/>
+        <path id="i-occupancy" d="M8 12a4 4 0 1 1 8 0 4 4 0 1 1-8 0ZM5 6a9 9 0 0 0 0 12m14-12a9 9 0 0 1 0 12"/>
+        <path id="i-illuminance" d="M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0ZM12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"/>
+        <path id="i-temperature" d="M9 14V5a3 3 0 1 1 6 0v9a5 5 0 1 1-6 0ZM12 9v9"/>
+        <path id="i-humidity" d="M12 2c-2 4-7 9-7 13a7 7 0 0 0 14 0c0-4-5-9-7-13Z"/>
+        <path id="i-switch" d="M8 3v5m8-5v5M5 8h14v4a7 7 0 0 1-14 0ZM12 19v3"/>
+        <path id="i-button" d="M4 12a8 8 0 1 1 16 0 8 8 0 1 1-16 0ZM9 12a3 3 0 1 1 6 0 3 3 0 1 1-6 0Z"/>
         <path id="i-log" d="M3 4h18v16H3zM7 9l3 3-3 3m6 0h4"/>
         <path id="i-cog" d="M10 2h4l.7 2.4 2 .9 2.3-1 2.4 3.5-1.6 2 .2 2.3 2 1.6-1.6 4-2.6-.1-1.7 1.4-.2 2.4-4.1.6-1.1-2.4-2.2-.6-2.2 1-2.9-3.1 1.4-2.4-.6-2.1L2 11l1-4 2.7-.1 1.6-1.6V3.9z M8.6 12a3.4 3.4 0 1 0 6.8 0 3.4 3.4 0 1 0-6.8 0"/>
         <path id="i-find" d="M3 10a7 7 0 1 0 14 0 7 7 0 1 0-14 0M15 15l6 6"/>
@@ -955,7 +1018,7 @@
           <button data-tab="gateway" data-terms="gateway zigbee z2m topic discovery home assistant radio coordinator update sbu"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-mesh"/></svg>Zigbee2MQTT</button>
           <button data-tab="mqtt" data-terms="mosquitto server test connection password username"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-mqtt"/></svg>MQTT broker</button>
           <button data-tab="bluetooth" class="board-only" data-terms="bthome sensors bindkey ble scan"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-bt"/></svg>Bluetooth</button>
-          <button data-tab="matter" class="board-only" data-terms="pair commission controller share switch button temperature humidity"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-matter"/></svg>Matter</button>
+          <button data-tab="matter" class="board-only" data-terms="pair commission controller qr code share switch button temperature humidity light dimmer color contact occupancy illuminance lux"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-matter"/></svg>Matter</button>
         </section>
         <section>
           <div class="cap">System</div>
@@ -1096,6 +1159,9 @@
               <button id="stop">Stop</button>
             </div>
           </div>
+          <p id="gatewayError" class="sub board-only" role="status" hidden>
+            Check the Activity log. If the Zigbee settings are missing or invalid, restore a matching backup.
+          </p>
         </div>
         <div id="general" data-view="general" hidden>
           <section class="card">
@@ -1230,12 +1296,11 @@
         <form id="wifiLogin" method="post" autocomplete="off"></form>
         <form novalidate id="settings" data-view="gateway mqtt network" hidden>
           <div class="card" id="gateway" data-view="gateway" hidden>
-            <h2>Coordinator mode</h2>
-            <label
+            <h2>Coordinator settings</h2>
+            <label class="lab-only"
               >Service<select name="mode">
                 <option value="setup" id="setupMode">Zigbee2MQTT setup</option>
                 <option value="standalone">Standalone Zigbee2MQTT</option>
-                <option value="reopen" id="reopenMode" hidden>Reopen Zigbee2MQTT setup</option>
                 <option id="tcp" value="tcp">Network coordinator · TCP</option>
               </select></label
             >
@@ -1404,29 +1469,63 @@
                 </section>
                 <div id="sensors" class="managed-only"></div>
         </div>
-        <div data-view="matter" id="matterPage" class="managed-only board-only" hidden>
+        <fieldset data-view="matter" id="matterPage" class="managed-only board-only" aria-labelledby="matterHeading" hidden>
           <section id="matter" aria-labelledby="matterHeading">
-            <h2 class="line" id="matterHeading"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-matter"/></svg>Local Matter bridge</h2>
-            <p class="sub">Experimental. Share up to 16 Zigbee switches, smart buttons or temperature and humidity readings with a Matter controller.</p>
-            <div id="matterSelect" hidden>
-              <label>Select a switch, button or sensor reading<select id="matterOptions"></select></label>
-              <button type="button" class="primary" id="matterAdd">Add to Matter</button>
-            </div>
-            <div id="matterDevices" hidden></div>
-            <p id="matterState" class="sub" role="status">Waiting for data</p>
-            <code id="matterCode" hidden></code>
-            <div class="actions">
-              <button type="button" class="primary" id="matterPair" hidden>Pair controller</button>
-              <button type="button" id="matterCancel" hidden>Cancel pairing</button>
+            <div class="matter-head">
+              <span class="tile"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-matter"/></svg></span>
+              <div>
+                <h2 id="matterHeading">Local Matter bridge</h2>
+                <span id="matterState" role="status">Waiting for data</span><span id="matterCount"></span>
+              </div>
+              <button type="button" class="primary" id="matterPair" hidden><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-qr"/></svg>Pair controller</button>
               <button type="button" id="matterRetry" hidden>Retry Matter</button>
+            </div>
+            <div id="matterList" hidden>
+              <div class="matter-tools">
+                <label class="search"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-find"/></svg><input type="search" id="matterSearch" aria-label="Find a device or reading" placeholder="Find a device or reading" autocomplete="off"></label>
+                <div id="matterFilters" role="group" aria-label="Sharing status">
+                  <button type="button" aria-pressed="true">All</button>
+                  <button type="button" aria-pressed="false">Shared</button>
+                  <button type="button" aria-pressed="false">Available</button>
+                </div>
+              </div>
+              <div class="matter-columns" aria-hidden="true"><span>Device or reading</span><span class="matter-origin">Source</span><span>Share</span></div>
+              <template id="matterRow">
+                <div class="matter-row">
+                  <div class="line">
+                    <span class="tile"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use/></svg></span>
+                    <div><bdi></bdi><span class="matter-type"></span><small role="status" hidden></small></div>
+                  </div>
+                  <span class="matter-origin"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use/></svg></span>
+                  <label class="radio-toggle"><input type="checkbox" role="switch"></label>
+                </div>
+              </template>
+              <div id="matterDevices"></div>
+              <p id="matterEmpty" hidden>No matching devices</p>
+              <div class="row matter-pages">
+                <small id="matterRange" role="status"></small>
+                <div class="line">
+                  <button type="button" id="matterPrev" aria-label="Previous page"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-arrow"/></svg></button>
+                  <button type="button" id="matterNext" aria-label="Next page"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-arrow"/></svg></button>
+                </div>
+              </div>
+            </div>
+            <div id="matterPairing" hidden>
+              <canvas id="matterQr" width="232" height="232" role="img" aria-label="Matter pairing QR code"></canvas>
+              <small>Manual pairing code</small>
+              <code id="matterCode"></code>
+            </div>
+            <div class="actions">
+              <button type="button" id="matterCancel" hidden>Cancel pairing</button>
               <button type="button" data-go="gateway" hidden>Zigbee2MQTT</button>
               <button type="button" data-go="bluetooth" hidden>Bluetooth</button>
               <button type="button" data-go="mqtt" hidden>MQTT broker</button>
               <button type="button" data-go="updates" hidden>Updates</button>
               <button type="button" data-go="network" hidden>Network</button>
             </div>
+            <p id="matterHint">Use a controller that accepts Matter developer devices on the same local network.</p>
           </section>
-        </div>
+        </fieldset>
         <div id="backupPage" data-view="backup" class="card" hidden>
           <h2>Backup and restore</h2>
           <p class="sub board-only" id="systemStorage"></p>
@@ -1633,14 +1732,11 @@
         put(
           "detail",
           {
-            setup: !board
-              ? "Open Zigbee2MQTT from Overview to inspect setup. Choose standalone to use your broker settings."
-              : $("reopenMode").hidden
-                ? "Save to open Zigbee2MQTT setup. After successful setup, restarts use the native configuration."
-                : "Zigbee2MQTT is configured. Saving keeps your existing network and applies only changed settings.",
-            reopen: "Saving will reopen Zigbee2MQTT setup.",
+            setup: board
+              ? "Leave Zigbee2MQTT setup untouched during the RAM trial."
+              : "Open Zigbee2MQTT from Overview to inspect setup. Choose standalone to use your broker settings.",
             standalone: board
-              ? "Saving applies the serial port and MQTT settings. Starting the radio may change the Zigbee network."
+              ? "Zigbee2MQTT uses the saved network. Saving applies only the settings you change."
               : "Starts Zigbee2MQTT with the saved broker. The lab has no radio, so startup will retry three times.",
             tcp:
               "One TCP client at 127.0.0.1:" +
@@ -1962,7 +2058,8 @@
         if (!automatic) {
           radioBusy = true;
           updateRestart();
-          for (const control of document.querySelectorAll(':is(#radios,#localNetwork,[data-view="bluetooth"],#matterPage) :is(button,input,select)')) control.disabled = true;
+          $("matterPage").disabled = true;
+          for (const control of document.querySelectorAll(':is(#radios,#localNetwork,[data-view="bluetooth"]) :is(button,input,select)')) control.disabled = true;
           message("Working…");
         }
         try {
@@ -1984,9 +2081,11 @@
           if (!automatic) {
             radioBusy = false;
             updateRestart();
-            for (const control of document.querySelectorAll(':is(#radios,#localNetwork,[data-view="bluetooth"],#matterPage) :is(button,input,select)')) control.disabled = false;
+            for (const control of document.querySelectorAll(':is(#radios,#localNetwork,[data-view="bluetooth"]) :is(button,input,select)')) control.disabled = false;
             renderRadios(state.radio);
             await refresh();
+            // Lock replacement rows too, until the saved selection has arrived.
+            $("matterPage").disabled = radioBusy;
           }
         }
       }
@@ -2170,6 +2269,7 @@
       function load(s) {
         const changedProfile = !state || board !== (wired || s.board === true);
         profile(wired || s.board === true);
+        if (board && s.persistent) $("setupMode")?.remove();
         if (changedProfile) navigate();
         for (const [k, v] of Object.entries(s.config)) {
           if (typeof v === "boolean") field(k).checked = v;
@@ -2185,7 +2285,6 @@
         const c = {};
         for (const [k, v] of Object.entries(state.config))
           c[k] = typeof v === "boolean" ? field(k).checked : field(k).value.trim();
-        if (c.mode === "reopen") c.mode = "setup";
         c.password = field("clear").checked ? "" : field("password").value || null;
         return c;
       }
@@ -2252,8 +2351,7 @@
           "Zigbee2MQTT " +
             s.version +
             " · " +
-            { setup: board && s.phase === "Running" ? "Native" : "Setup",
-              standalone: "Standalone", tcp: "TCP bridge" }[s.config.mode],
+            { setup: "Setup", standalone: "Standalone", tcp: "TCP bridge" }[s.config.mode],
         );
         put("sample", "Updated every 2.5 s");
         const used = s.total - s.available,
@@ -2273,18 +2371,13 @@
           "Resident memory   ·   Zigbee2MQTT " + s.z2m + " MiB   /   Manager " + s.manager + " MiB",
         );
         put("phase", s.phase);
-        const native = board && s.persistent && s.config.mode === "setup" && s.phase === "Running";
-        if (native === $("reopenMode").hidden) {
-          $("reopenMode").hidden = !native;
-          if (!native && field("mode").value === "reopen") field("mode").value = "setup";
-          put("setupMode", native ? "Saved Zigbee2MQTT configuration" : "Zigbee2MQTT setup");
-          options();
-        }
-        $("phase").classList.toggle(
-          "warn",
-          !["Setup ready", "Running", "Listening", "Client attached"].includes(s.phase),
-        );
-        $("open").hidden = !["Setup ready", "Running"].includes(s.phase);
+        const installed = board && s.persistent;
+        const configError = installed && s.phase === "Configuration error";
+        $("gatewayError").hidden = !configError;
+        $("detail").hidden = configError;
+        const ready = s.phase === "Running" || (!installed && s.phase === "Setup ready");
+        $("phase").classList.toggle("warn", !ready && !["Listening", "Client attached"].includes(s.phase));
+        $("open").hidden = !ready;
         const labRadio = s.fixture && s.config.port === "/tmp/test-radio" ? "Test loopback" : "Not attached";
         const activeIP = s.radio?.ipv4?.[viaWifi ? "wlan0" : "eth0"];
         const facts = {
@@ -2389,6 +2482,7 @@
           render(s);
         } catch {
           if (sequence < rendered) return;
+          rendered = sequence;
           put("phase", "Offline");
           $("temp").hidden = true;
           $("phase").classList.add("warn");
@@ -2454,9 +2548,7 @@
           }
         }
         if (!state) return;
-        const settings = data();
-        if (board && field("mode").value === "reopen") settings.reopenSetup = true;
-        action("apply", settings);
+        action("apply", data());
       };
       $("test").onclick = () => state && action("test", data());
       $("pause").onclick = () => {

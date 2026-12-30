@@ -1,5 +1,33 @@
 # Changelog
 
+## [v1.2.1](https://github.com/Hykario/SolioBridge/releases/tag/v1.2.1)
+
+### Features
+
+- Keep existing Zigbee pairings when installing SolioBridge on a SONOFF bridge.
+- Search devices and readings in the Matter quick list, filter by sharing status and switch sharing on or off.
+- Control Zigbee lights through Matter, including brightness and color on supported lights.
+- Share door and window contact states with your Matter controller.
+- Use occupancy changes in Matter automations.
+- Share light sensor readings in lux.
+- Pair a controller by scanning a QR code or entering the manual code. Both disappear when pairing closes.
+
+### Changes
+
+- The [local Matter bridge](https://github.com/Hykario/SolioBridge/blob/v1.2.1/linux/sensors.md#local-matter-bridge) is out of experimental status. Pair it with a controller that accepts Matter developer devices.
+- Share more than 16 Matter endpoints. SolioBridge sets no fixed count limit. Capacity depends on the bridge and controller.
+
+### Bug fixes
+
+- Open Zigbee2MQTT directly after installation and restarts without repeating onboarding.
+- Find supported devices beyond the first 256 entries in the Zigbee2MQTT device list.
+
+### Installation
+
+- On v1.2.0, check that Zigbee2MQTT is **Running** before installing the [full system update](https://github.com/Hykario/SolioBridge/blob/v1.2.1/linux/recovery.md#dashboard-updates) from **Updates**.
+- For earlier versions, follow the [base firmware upgrade guide](https://github.com/Hykario/SolioBridge/blob/v1.2.1/docs/usb-flash.md#updating-p6-with-a-personalized-ethernet-build).
+- For a [new installation](https://github.com/Hykario/SolioBridge/blob/v1.2.1/docs/install.md), download the [signed firmware](https://github.com/Hykario/SolioBridge/releases/download/v1.2.1/SolioBridge-v1.2.1.sbu) and the installer for [Windows x64](https://github.com/Hykario/SolioBridge/releases/download/v1.2.1/SolioBridge-Installer.exe) or [Linux x64](https://github.com/Hykario/SolioBridge/releases/download/v1.2.1/SolioBridge-Installer-linux-x64.tar.gz).
+
 ## [v1.2.0](https://github.com/Hykario/SolioBridge/releases/tag/v1.2.0)
 
 ### Installation and upgrades

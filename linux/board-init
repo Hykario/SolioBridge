@@ -91,6 +91,8 @@ esac
 }
 if [ "${1:-}" != updated-runtime ]; then bootstrap "$@"; fi
 if [ -f /run/bridge-persistent ]; then
+    # Use the selected runtime's importer, including on a signed system update.
+    /usr/sbin/bridge-storage radio || echo "Radio backup unavailable"
     /usr/sbin/bridge-storage watch &
     /usr/sbin/bridge-hardware network &
 else

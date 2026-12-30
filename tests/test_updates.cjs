@@ -208,6 +208,7 @@ test("failed startup restores the complete pre-migration data tree and previous 
   const status = { persistent:true, phase:"Running", config:{local:true}, broker:"Online",
     version:pkg.z2m, release:pkg.tag };
   assert.ok(healthy(status, result.state, base));
+  assert.ok(!healthy({ ...status, phase:"Setup ready" }, { ...result.state, phase:"Setup ready" }, base));
   for (const change of [{ phase:"Setup ready" }, { broker:"Starting" }, { version:base.z2m },
     { persistent:false }, { release:base.tag }]) assert.ok(!healthy({ ...status, ...change }, result.state, base));
   assert.ok(store.recover());

@@ -12,7 +12,7 @@
 | **Stopped before writing** or **Cancelled before writing** | Keep the run folder, including any staging folder shown. No write began. Close other setup windows and power-cycle to return to the existing system. A new installer session starts from the beginning. |
 | **Read-only recovery boot verified** was the last completed check | Keep the CH340 attached. Close other serial tools and check the [maintenance console requirements](usb-flash.md#physical-tests-on-stock-v110-sdk-build-197). |
 | **Disk verified, startup incomplete** | Check Ethernet and [find the bridge’s current IP address](software.md#checking-a-live-boot) on your router. **Do not repeat the write.** |
-| Zigbee2MQTT shows onboarding after installation | Reload both web apps. [Check storage and the gateway log](../linux/README.md#storage-and-zigbee2mqtt) before changing the network. |
+| Zigbee2MQTT reports **Configuration error** or **Restart limit** | [Check storage and the Activity log](../linux/README.md#storage-and-zigbee2mqtt). Keep the original installer archive and restore a matching Zigbee backup. Avoid generating new network keys. |
 
 **Live activity** shows the current operation. During writing and readback you may see only elapsed time. Network checks share a countdown. During recovery, you have ten minutes to choose another backup if prompted. Cancellation waits for a safe point before writing.
 

@@ -409,9 +409,7 @@ impl Job {
             .ok_or_else(|| anyhow::anyhow!("No address"))?;
         let live = web::health(address, &build, &activity)?;
         ensure!(
-            live["storage"] == "p8"
-                && live["broker"] == "Online"
-                && matches!(live["gateway"].as_str(), Some("Running" | "Setup ready"))
+            live["storage"] == "p8" && live["broker"] == "Online" && live["gateway"] == "Running"
         );
         activity.done("Installed gateway is using persistent storage");
         web::verify_installed(address, &access, &activity)?;

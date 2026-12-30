@@ -92,8 +92,7 @@ const WAIT_BOTH: &str = "Waiting for the gateway and MQTT broker";
 
 fn pending_service(report: &Value) -> Option<&'static str> {
     let installed = report["storage"] == "p8";
-    let gateway_ready =
-        report["gateway"] == "Setup ready" || (installed && report["gateway"] == "Running");
+    let gateway_ready = report["gateway"] == if installed { "Running" } else { "Setup ready" };
     let broker_ready =
         report["broker"] == "Online" || (installed && report["broker"] == "External");
     match (gateway_ready, broker_ready) {
@@ -152,6 +151,9 @@ fn storage(client: &impl Client, expected: &str) -> Check<()> {
     let report = client.get(8082, "/health", 200, "")?.json()?;
     if report["storage"] != expected {
         return Err(STORAGE);
+    }
+    if expected == "p8" && pending_service(&report).is_some() {
+        return Err(UNAVAILABLE);
     }
     Ok(())
 }

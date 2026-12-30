@@ -10,7 +10,7 @@ Compatibility depends on the Bridge-MT U-Boot banner, exact boot command and arg
 
 ### Offline stock firmware tests
 
-The Windows builder produced personalized images and verified recovery archives for V1.1.0, V1.2.0 and V1.3.0. The Linux tools checked the disk plans and staged the radio files for all three. For the two newer versions, the tests overlaid the [stock OTA p6 images](software.md#v120-package-observed-on-v11) on temporary copies of the V1.1.0 captures. The boot chain, p7 and p8 came from those captures. **Boot, radio operation, installation and restoration on V1.2.0 and V1.3.0 remain untested on hardware.**
+The Windows builder produced personalized images and verified recovery archives for V1.1.0, V1.2.0 and V1.3.0. The Linux tools checked the disk plans and staged the radio files for all three. For the two newer versions, the tests overlaid the [stock OTA p6 images](software.md#v120-package-observed-on-v11) on temporary copies of the V1.1.0 captures. The boot chain, p7 and p8 came from those captures. A separate [V1.3.0 Zigbee database check](software.md#serial-compatibility) used a physical bridge. Full installation and SONOFF recovery tests on V1.2.0 and V1.3.0 remain outstanding.
 
 | Stock p6 version | SquashFS bytes used | Verified radio files |
 | --- | ---: | ---: |
@@ -124,7 +124,7 @@ The [radio packer](../linux/radio-pack.py) adds the stock `aic_load_fw`, `aic880
 | Unchanged stock | `python linux/bridge_flash.py --port PORT NEW` | `python linux/bridge_flash.py --port PORT NEW --install` |
 | Known custom release | `python linux/bridge_flash.py --port PORT NEW --previous CURRENT` | `python linux/bridge_flash.py --port PORT NEW --previous CURRENT --install` |
 
-The physical test installed the basic root first, then upgraded it using the previous release as the starting state. The direct stock-to-Ethernet path uses the same disk checks and was exercised offline. The installer checks the complete current disk, writes only the new p6 prefix, verifies the entire disk against the expected result and reboots. Confirm `storage` is `p8` in the health response. For the built-in coordinator with local MQTT and `gateway` reporting `Running`, run `python tests/test_ethernet.py IP --access NEW/access --running`. For onboarding omit `--running`. See [browser access](../linux/README.md#browser-access-over-ethernet) for the URLs and certificate check.
+The physical test installed the basic root first, then upgraded it using the previous release as the starting state. The direct stock-to-Ethernet path uses the same disk checks and was exercised offline. The installer checks the complete current disk, writes only the new p6 prefix, verifies the entire disk against the expected result and reboots. Confirm `storage` is `p8` and `gateway` is `Running` in the health response. For the built-in coordinator with local MQTT, run `python tests/test_ethernet.py IP --access NEW/access --running`. See [browser access](../linux/README.md#browser-access-over-ethernet) for the URLs and certificate check.
 
 **To return to stock**, use [Restore SONOFF](restore.md#restore-sonoff) with the latest attempted personalized release archive or follow the [recovery CLI procedure](../linux/README.md#write-or-restore-p6). Restoring stock also replaces the current contents of p8. Keep the saved p8 snapshot private.
 
