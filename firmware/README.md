@@ -10,7 +10,7 @@ The tested [build](SHA256SUMS) is `bridge-mt-c405809beee0` (42,291,200 bytes). I
 
 ## How the desktop installer works
 
-Windows and Linux use the same signed `.sbu` package. It contains the base image, [Wi-Fi tools and voice prompts](../docs/components.md#desktop-installer-assets). The installer authenticates the package and verifies each section before opening the serial port. **Licenses** opens the bundled [third-party notices](../licensing/README.md).
+Windows and Linux use the same signed SBU v2 package as the [dashboard updater](../linux/recovery.md#dashboard-updates). It contains the base image, [Wi-Fi tools and voice prompts](../docs/components.md#desktop-installer-assets). The installer authenticates the package and verifies each section before opening the serial port. **Licenses** opens the bundled [third-party notices](../licensing/README.md).
 
 1. The installer checks the bootloader, reads the disk twice and verifies both copies, the [partition map](../docs/usb-flash.md#live-storage-inspection) and kernel checksums.
 2. It builds a private image with this bridge’s factory addresses, stock radio drivers and a unique HTTPS identity. It saves the complete recovery folder in Documents before testing. The folder name and `stock-version.txt` record the original SONOFF version from `CUBE_VERSION` in the captured p6 `/etc/profile`. A cached update on p8 has no effect on this label.
@@ -19,7 +19,7 @@ Windows and Linux use the same signed `.sbu` package. It contains the base image
 
 ## Run or package the installer
 
-For an optional local Matter build, follow the [bundle and test procedure](../linux/sensors.md#build-and-verification) and set `SOLIO_MATTER_BUNDLE` before signing a local package or running `prepare.sh`. Keep the dependency sources and notices with any distributed build.
+Matter is included in the signed firmware. When building firmware, run `python -B linux/matter/build.py` with Node.js 24 and npm before signing a package or running `prepare.sh`. Both check the [tested worker](../linux/sensors.md#build-and-verification) against its reviewed checksum. Installing a signed package needs no npm setup.
 
 On **Linux x64**, install Rust via rustup, a C toolchain, Make and Perl. Run `bash installer/package-unix.sh` from the repository root. It creates a Linux tarball and its checksum under `dev/work/linux/distribution/`.
 

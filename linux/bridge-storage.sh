@@ -67,6 +67,7 @@ case "$1" in
         mkdir "$root"
         mount -t ext4 -o rw,nodev,nosuid,noexec,noatime,errors=remount-ro "$volume" "$root"
         grep -q " 259:0 / $root rw," /proc/self/mountinfo
+        /usr/bin/node /opt/boot-update.cjs recover
         # Keep all factory files out of the application's namespace. In
         # particular, /data/hardware must never come from the factory volume.
         if [ ! -e "$space" ]; then
@@ -83,6 +84,8 @@ case "$1" in
         if [ -e "$space/reset-pending" ]; then finish_reset; fi
         test -d "$space/app" && test ! -L "$space/app" || exit 1
         test "$(stat -c %u:%a "$space/app")" = "$(id -u nobody):700"
+        # No process using persistent data is running during the slot switch.
+        /usr/bin/node /opt/boot-update.cjs prepare
         mkdir /data/app
         mount -o bind "$space/app" /data/app
         grep -q ' 259:0 /bridgemax/app /data/app rw,' /proc/self/mountinfo

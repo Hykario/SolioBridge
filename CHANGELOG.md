@@ -1,5 +1,31 @@
 # Changelog
 
+## [v1.2.0](https://github.com/Hykario/SolioBridge/releases/tag/v1.2.0)
+
+### Installation and upgrades
+
+- **Upgrading from v1.0.x or v1.1.0?** Keep your original installer backup and follow the [one-time base firmware upgrade guide](https://github.com/Hykario/SolioBridge/blob/v1.2.0/docs/usb-flash.md#updating-p6-with-a-personalized-ethernet-build). The old dashboard cannot install this upgrade.
+- **New installation?** Download the [signed firmware package](https://github.com/Hykario/SolioBridge/releases/download/v1.2.0/SolioBridge-v1.2.0.sbu) and the matching installer for [Windows x64](https://github.com/Hykario/SolioBridge/releases/download/v1.2.0/SolioBridge-Installer.exe) or [Linux x64](https://github.com/Hykario/SolioBridge/releases/download/v1.2.0/SolioBridge-Installer-linux-x64.tar.gz).
+
+### Features
+
+- Share Zigbee switches, smart buttons and temperature or humidity readings with a local controller using the experimental [Matter bridge](https://github.com/Hykario/SolioBridge/blob/v1.2.0/linux/sensors.md#local-matter-bridge).
+- Install future [signed system updates](https://github.com/Hykario/SolioBridge/blob/v1.2.0/linux/recovery.md#dashboard-updates) from GitHub or a local `.sbu` file in **Updates**.
+- Update Zigbee2MQTT separately from its own page using a compatible SolioBridge release.
+- Automatically return to the previous software and data if an update fails its startup checks.
+
+### Changes
+
+- See one SolioBridge version for the system, dashboard and gateway in **Updates**.
+- Find light, speaker and IP announcement controls beside their status in **Lights & sound**.
+- Adjust speaker volume in 1% steps. Set it to 0% to mute all tones and voice prompts.
+- Use the installer backup folder for [SONOFF update cache cleanup](https://github.com/Hykario/SolioBridge/blob/v1.2.0/linux/recovery.md#downloaded-ota-cache-on-p8). The tool checks stock recovery before and after removal.
+
+### Resources
+
+- [Checksums](https://github.com/Hykario/SolioBridge/releases/download/v1.2.0/SHA256SUMS) · [Install](https://github.com/Hykario/SolioBridge/blob/v1.2.0/docs/install.md) · [Restore SONOFF](https://github.com/Hykario/SolioBridge/blob/v1.2.0/docs/restore.md#restore-sonoff)
+- [License](https://github.com/Hykario/SolioBridge/blob/v1.2.0/LICENSE) · [Source guide](https://github.com/Hykario/SolioBridge/blob/v1.2.0/licensing/README.md) · [Third-party sources](https://github.com/Hykario/SolioBridge/releases/download/v1.2.0/SolioBridge-Third-Party-Sources.tar)
+
 ## [v1.1.0](https://github.com/Hykario/SolioBridge/releases/tag/v1.1.0)
 
 ### Features

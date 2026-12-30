@@ -39,6 +39,7 @@ PUBLIC = (
     "licensing/base/NOTICES.txt",
     "licensing/base/frontend.tsv", "licensing/base/FRONTEND-NOTICES.txt",
     "licensing/alpine/sources.tsv", "licensing/alpine/NOTICES.txt", "licensing/zigbee.tsv",
+    "licensing/matter/NOTICES.txt", "linux/matter/package-lock.json",
     "licensing/assets/NOTICES.txt", "licensing/assets/README.md",
     "licensing/assets/dnsmasq-2.91-r1-source.tar",
     "installer/licenses/THIRD-PARTY-NOTICES.txt", "installer/licenses/crates.tsv",
@@ -173,6 +174,34 @@ def zigbee_sources():
     require(not gpl, "Missing npm source")
 
 
+def matter_sources():
+    # build.mjs derives this list from the worker's actual esbuild inputs.
+    # Two versions of some nested dependencies contribute code to the bundle.
+    packages = json.loads((ROOT / "linux/matter/package-lock.json").read_bytes())["packages"]
+    locked = {(path.rsplit("node_modules/", 1)[-1], p["version"]): p
+              for path, p in packages.items() if path}
+    text = (ROOT / "licensing/matter/NOTICES.txt").read_text(encoding="utf-8")
+    entries = re.findall(r"^(@\S+) (\S+) \((\S+)\)$", text, re.M)
+    # esbuild is a host tool. No @noble/ciphers files survive bundling.
+    expected = {key for key in locked if key[0] not in {"esbuild", "@noble/ciphers"}
+                and not key[0].startswith("@esbuild/")}
+    require(expected and {(name, version) for name, version, _ in entries} == expected,
+            "Incomplete Matter notices")
+    for name, version, license in entries:
+        pkg = locked[name, version]
+        require(re.fullmatch(r"@(matter|noble)/[a-z-]+", name)
+                and pkg["license"] == license and license in {"Apache-2.0", "MIT"},
+                f"Check Matter dependency {name} {version}")
+        scope, package = name[1:].split("/")
+        file = f"{package}-{version}.tgz"
+        url = f"https://registry.npmjs.org/{name}/-/{file}"
+        require(pkg["resolved"] == url and pkg["integrity"].startswith("sha512-"),
+                f"Check Matter source {name} {version}")
+        checksum = base64.b64decode(pkg["integrity"][7:], validate=True)
+        require(len(checksum) == 64, f"Bad Matter checksum for {name}")
+        yield Source(f"matter/{scope}-{file}", checksum.hex(), url)
+
+
 def custom_frontend_package():
     # This dependency is a tarball URL in pnpm-lock.yaml without a content pin.
     row, = [r for r in rows("licensing/base/frontend.tsv") if r["package"] == "@rjsf/bootstrap-5"]
@@ -237,6 +266,16 @@ def check_javascript(cache):
                     and "LICENSE" in paths and paths & {"pnpm-lock.yaml", "package-lock.json"}
                     and any(p.startswith(("lib/", "src/")) and p.endswith((".ts", ".tsx")) for p in paths),
                     f"Incomplete sources in {source.name}")
+    text = (ROOT / "licensing/matter/NOTICES.txt").read_text(encoding="utf-8")
+    for source in matter_sources():
+        with tarfile.open(cache / source.name) as t:
+            meta = json.load(t.extractfile("package/package.json"))
+            license_text = t.extractfile("package/LICENSE").read().decode().strip()
+            require(source.name == f"matter/{meta['name'][1:].replace('/', '-')}-{meta['version']}.tgz"
+                    and f"{meta['name']} {meta['version']} ({meta['license']})\n" in text
+                    and license_text and license_text in text
+                    and any(m.isfile() and m.name.startswith("package/src/") and m.name.endswith(".ts")
+                            for m in t), f"Incomplete sources or notices for {source.name}")
 
 
 def obtain(source, cache, offline):
@@ -272,7 +311,8 @@ def plan():
     for name in PUBLIC:
         path = ROOT / name
         require(path.resolve() == path and path.is_file() and path.stat().st_size, f"Check {name}")
-    inputs = [*alpine_sources(), *zigbee_sources(), custom_frontend_package(), BOOTSTRAP_SOURCE, *crates()]
+    inputs = [*alpine_sources(), *zigbee_sources(), *matter_sources(),
+              custom_frontend_package(), BOOTSTRAP_SOURCE, *crates()]
     require(len({x.name.casefold() for x in inputs}) == len(inputs), "Duplicate sources")
     return inputs
 

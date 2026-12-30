@@ -72,6 +72,10 @@ const NOTICES: &[Entry] = &[
         include_bytes!("../../licensing/base/FRONTEND-NOTICES.txt"),
     ),
     (
+        "Matter.txt",
+        include_bytes!("../../licensing/matter/NOTICES.txt"),
+    ),
+    (
         "Radio-and-voice.txt",
         include_bytes!("../../licensing/assets/NOTICES.txt"),
     ),

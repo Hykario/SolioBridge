@@ -1,6 +1,6 @@
 # SolioBridge for ARM64 Linux
 
-[Install on Windows](../docs/install.md) · [Restore SONOFF](../docs/restore.md#restore-sonoff) · [Storage and rollback](#write-or-restore-p6) · [Browser access](#browser-access-over-ethernet) · [Virtual lab](#zigbee2mqtt-gateway) · [Hardware reference](../docs/hardware.md)
+[Install on Windows or Linux x64](../docs/install.md) · [Restore SONOFF](../docs/restore.md#restore-sonoff) · [Storage and rollback](#write-or-restore-p6) · [Browser access](#browser-access-over-ethernet) · [Virtual lab](#zigbee2mqtt-gateway) · [Hardware reference](../docs/hardware.md)
 
 ## Installing on Bridge-MT V1.1
 
@@ -103,7 +103,7 @@ Restore checks the coordinator identity recorded on p8. A running network must a
 
 **Diagnostics → Download diagnostics** gives software identifiers, service state and up to 120 categorized events. It excludes raw log lines, credentials, names and network addresses.
 
-Under **Updates**, use [Choose update package](recovery.md#offline-application-updates) for a signed local dashboard and gateway update or [Check GitHub Releases](recovery.md#signed-github-updates) for full system releases.
+Open **Updates** for the bridge system or **Zigbee2MQTT → Update Zigbee2MQTT** for the service alone. Both [update options](recovery.md#dashboard-updates) accept a GitHub release or a signed local `.sbu` file. Older installations need a one-time personalized p6 upgrade.
 
 #### Browser tests
 
@@ -143,11 +143,15 @@ Without confirmation the previous profile returns automatically. A DHCP server m
 
 ### Light, button and speaker
 
-Under **Lights & sound**, use **Test LED colors** to cycle red, green and blue, or **Play test tone** to check the speaker. Green normally means running, amber indicates startup or setup, and red calls for checking the gateway and broker. With **Read IP address on tap** enabled, tap once for less than a second to hear the current IPv4 address digit by digit. Ethernet takes priority over Wi-Fi, then setup Wi-Fi. If no address is ready, the bridge says so. A pending browser approval or factory reset confirmation takes priority over the address. Hold for **two seconds** and release **before five seconds** to toggle the status light. Select one of four volume levels or **Mute all sounds and prompts**. The highest level uses the previously tested mixer setting of 463. Preferences persist on p8. Muting silences setup and reset speech too. Follow the visual cues below.
+Under **Lights & sound**, use **Test LED colors** to cycle red, green and blue. Green normally means running, amber indicates startup or setup, and red calls for checking the gateway and broker. Hold the device button for **two seconds** and release **before five seconds** to toggle the status light.
+
+Drag **Speaker volume** from 0% to 100% in 1% steps. At **0%**, all tones and voice prompts are silent, including setup and reset instructions. Follow the visual cues below. Raise the slider above zero to restore sound and enable **Play test tone**. The maximum uses the previously tested mixer setting of 463. Preferences persist on p8.
+
+With **Read IP address** enabled, tap once for less than a second to hear the current IPv4 address digit by digit. Ethernet takes priority over Wi-Fi, then setup Wi-Fi. If no address is ready, the bridge says so. A pending browser approval or factory reset confirmation takes priority over the address.
 
 ### Physical factory reset
 
-**Back up first.** Save the [encrypted dashboard backup](#backup-and-restore) and a native Zigbee2MQTT backup. Reset removes offline application updates and erases the bridge password, SSH settings and host key, gateway and panel preferences, Wi-Fi credentials, Bluetooth keys, Matter state, network and clock settings, Zigbee2MQTT files and local MQTT data. It preserves the installed firmware, certificate, hardware addresses, original SONOFF files and the state of the Zigbee coordinator chip. Restoring SONOFF requires the [separate rollback procedure](#write-or-restore-p6).
+**Back up first.** Save the [encrypted dashboard backup](#backup-and-restore) and a native Zigbee2MQTT backup. Reset erases the bridge password, SSH settings and host key, gateway and panel preferences, Wi-Fi credentials, Bluetooth keys, Matter state, network and clock settings, Zigbee2MQTT files and local MQTT data. It preserves the installed firmware, certificate, hardware addresses, original SONOFF files and the state of the Zigbee coordinator chip. Restoring SONOFF requires the [separate rollback procedure](#write-or-restore-p6).
 
 On a persistent installation, use the physical button even if you have forgotten the password. The dashboard only displays instructions. If the saved administrator or gateway configuration is malformed, the manager keeps the button available and blocks login and enrollment. Restore a verified backup or use the procedure below.
 
@@ -192,7 +196,7 @@ The dashboard bundles [Inter](https://github.com/rsms/inter) under the [SIL Open
 
 ## Bridge-MT V1.1 hardware profile
 
-These experiments use development kernels. Keep them off the live board. Use a case-sensitive Linux filesystem, an ARM64 cross compiler, binutils, flex, bison, bc, OpenSSL and ELF headers, dtc, U-Boot tools, xz-utils and squashfs-tools. The physical installation uses the original kernel and device tree.
+These unsigned development kernels are for offline checks. The [physical boot and recovery paths](../docs/usb-flash.md#replacing-the-kernel-on-p5) require SONOFF's authenticated kernel and tree on p5. Use a case-sensitive Linux filesystem, an ARM64 cross compiler, binutils, flex, bison, bc, OpenSSL and ELF headers, dtc, U-Boot tools, xz-utils and squashfs-tools.
 
 1. Prepare authorized `linux-stable` and `sstar_common` clones in `dev/work/linux/sdk/D3-source`. [The builder](pcupid-build.sh) pins revisions. Run `python linux/ram.py`, then `bash linux/pcupid-build.sh --board-drivers` and `python linux/ram.py --board-drivers --reuse`.
 2. Run `bash linux/board-root.sh`, `bash linux/pcupid-build.sh --root-test` and `python tests/test_board_root.py` for three virtual boots using a separate ext4 settings disk. Use `bash linux/pcupid-sd-check.sh ~/bridge-sd-check` with a dedicated copy of the configured driver tree for the SD experiment.
@@ -201,17 +205,41 @@ These experiments use development kernels. Keep them off the live board. Use a c
 ```sh
 cp -a ~/bridge-dlc173/kernel ~/bridge-hw
 bash linux/hardware-build.sh ~/bridge-hw /path/to/reference.dtb
-bash linux/hardware-aic.sh ~/bridge-hw
-bash linux/board-root.sh --hardware
 cp -a ~/bridge-hw ~/bridge-hw-ram
 bash linux/hardware-ram.sh ~/bridge-hw-ram
 python3 linux/check_ram_tree.py --hardware --reference /path/to/reference.dtb
+```
+
+The [first-boot probe](hardware-probe.sh) uses BusyBox and musl from the verified public root. The build in `dev/work/linux/out/hardware/ram/` has no MMC, ATA, SCSI or USB storage support. It checks CPU count, memory, zram, absence of disks and wired carrier, then restarts. On the board it also requires both UARTs, TEE and the RGB channel mapping. It starts no gateway or DHCP client.
+
+To exercise the same initramfs on QEMU, build a separate kernel with the virtual machine's tree and a virtio NIC. The [probe test](../tests/test_hardware_probe.py) expects an Ethernet failure without a NIC and a successful check on an isolated virtual link. Both boots must restart. QEMU lacks SigmaStar power registers, so the test skips `sstar_init_late`.
+
+```sh
+cp -a ~/bridge-hw ~/bridge-hw-virt
+(
+    out=$PWD/dev/work/linux/out/hardware/virt-probe
+    mkdir -p "$out"
+    cd ~/bridge-hw-virt
+    export ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu-
+    scripts/config -d SSTAR_BUILTIN_DTB -d MMC -d ATA -d SCSI -d USB_STORAGE -d VIRTIO_BLK \
+        -e VIRTIO_MENU -e VIRTIO_MMIO -e NET_CORE -e VIRTIO_NET
+    make olddefconfig && make -j6 vmlinux &&
+        aarch64-linux-gnu-objcopy -O binary -R .note -R .note.gnu.build-id -R .comment -S vmlinux "$out/Image"
+)
+python -B tests/test_hardware_probe.py
+```
+
+The full gateway uses a separate virtual LAN fixture. The optional AIC modules must be rebuilt against the current hardware kernel.
+
+```sh
+bash linux/hardware-aic.sh ~/bridge-hw
+bash linux/board-root.sh --hardware
 python tests/test_hardware_lan.py
 python tests/test_hardware_lan.py --ram
 python tests/test_board_root.py --hardware
 ```
 
-The AIC build is optional. Only test peripherals after verifying the driver, pin assignments and electrical limits. See the [roadmap](../docs/roadmap.md) and [board measurements](../docs/usb-flash.md#physical-board-compatibility).
+Only test peripherals after verifying the driver, pin assignments and electrical limits. See the [roadmap](../docs/roadmap.md) and [board measurements](../docs/usb-flash.md#physical-board-compatibility).
 
 ## DLC173 V2.3.3 offline board build
 

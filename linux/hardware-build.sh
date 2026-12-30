@@ -29,8 +29,6 @@ from pathlib import Path
 verify = runpy.run_path(sys.argv[1] + "/dlc173-check.py")
 data = Path("uImage.xz-unsigned").read_bytes()
 verify["check_kernel"](data, Path("Image").read_bytes(), Path("bridge-mt.dtb").read_bytes())
-if len(data) > 0x5000 * 512:
-    raise SystemExit("Outside kernel read window")
 PY
 sha256sum Image kernel.config bridge-mt.dtb uImage.xz-unsigned > kernel.sha256
 sha256sum -c kernel.sha256

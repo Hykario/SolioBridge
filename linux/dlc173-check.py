@@ -25,6 +25,16 @@ def bounds(kernel_size, root_size):
     require(0 < root_size <= 262337 * 512, "Outside p6")
 
 
+def check_load_window(image, packed_size):
+    # Reserve room for the original outer legacy header and SONOFF trailer.
+    # Keep the whole ARM64 runtime extent, including BSS, below the first
+    # U-Boot scratch address. The compressed input starts higher at 0x23000000.
+    require(0 < packed_size <= 0x5000 * 512 - 64 - 288, "Outside wrapped kernel read window")
+    offset, extent = struct.unpack_from("<QQ", image, 8)
+    require(offset == 0 and len(image) <= extent <= 0x21000000 - 0x20200000,
+            "Invalid ARM64 load offset or runtime extent")
+
+
 def check_kernel(data, image, tree):
     header, payload = data[:64], data[64:]
     magic, crc, _, size, load, entry, dcrc, os, arch, kind, comp = struct.unpack_from(
@@ -36,6 +46,7 @@ def check_kernel(data, image, tree):
     require(dcrc == zlib.crc32(payload), "Payload CRC")
     require(lzma.decompress(payload, format=lzma.FORMAT_XZ) == image, "XZ mismatch")
     require(image[56:60] == b"ARM\x64" and tree[:4] == b"\xd0\x0d\xfe\xed", "Image type")
+    check_load_window(image, len(data))
     for tag, length in [(b"#IMG_SZ#", len(image)), (b"#MS_DTB#", len(tree))]:
         require(image.count(tag) == 1, "Ambiguous metadata")
         require(struct.unpack_from("<I", image, image.index(tag) + 8)[0] == length, "Metadata size")

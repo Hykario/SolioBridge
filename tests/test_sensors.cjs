@@ -107,21 +107,110 @@ function fixture(t) {
     connected:false, subscribe:topics => events.push(["subscribe", topics]), unsubscribe() {}, end() {},
     publish:(topic, text) => events.push(["publish", topic, JSON.parse(text)]),
   });
-  const createService = () => create({dir, persistent:true, installed:true, write:writeFileSync,
+  const createService = (overrides = {}) => create({dir, persistent:true, installed:true, write:writeFileSync,
     mqtt:{connect:() => mqtt}, broker:() => ({server:"mqtt://127.0.0.1:1883"}), now:() => milliseconds,
     launch:() => {
       const child = Object.assign(new EventEmitter(), {connected:true, send:value => events.push(["ipc", value])});
       children.push(child);
       return child;
-    }, terminate:async child => { child.connected = false; child.emit("close"); }});
+    }, terminate:async child => { child.connected = false; child.emit("close"); }, ...overrides});
   const service = createService();
   const radio = {lan:true, bluetooth:{enabled:true}};
   const cfg = {topic:"zigbee2mqtt", local:true};
-  return {service, createService, events, mqtt, radio, cfg, children,
+  return {dir, service, createService, events, mqtt, radio, cfg, children,
     tick:() => service.tick(cfg, radio), advance:ms => { milliseconds += ms; }};
 }
 const device = {ieee_address:"0x0123456789abcdef", friendly_name:"Test switch", supported:true, type:"Router",
   definition:{exposes:[{type:"switch", features:[{property:"state", access:7, value_on:"ON", value_off:"OFF"}]}]}};
+
+test("Matter reports each prerequisite separately and rejects actions while blocked", async t => {
+  const {dir, createService, cfg, radio, children} = fixture(t);
+  async function check(service, pattern) {
+    const {available, reason} = service.status();
+    assert.equal(available, false);
+    assert.match(reason, pattern);
+    assert.deepEqual(await service.action({action:"matter-pair"}), [409, reason]);
+    await service.stop();
+  }
+  await check(createService(), /Waiting for gateway/);
+  for (const [options, local, expected] of [
+    [{persistent:false}, true, /persistent storage/],
+    [{installed:false}, true, /system update/],
+    [{}, false, /Run Mosquitto/],
+  ]) {
+    const service = createService(options);
+    service.tick({...cfg, local}, radio);
+    await check(service, expected);
+  }
+  const item = {id:"z-0000000000000001-switch", type:"switch", label:"Kitchen switch"};
+  for (const devices of [[item, item], [{...item, type:"humidity"}], [{...item, label:"ü".repeat(17)}]]) {
+    writeFileSync(join(dir, "matter.json"), JSON.stringify({serial:"0".repeat(24), devices}));
+    const service = createService();
+    service.tick(cfg, radio);
+    await check(service, /saved Matter settings/);
+  }
+  assert.equal(children.length, 0);
+});
+
+test("Matter pairing requires a ready worker and closes on cancel, timeout, failure or success", async t => {
+  const {service, tick, events, children, advance, radio} = fixture(t);
+  radio.bluetooth.bthome = {saved:[{address, at:1, readings:{temperature:{value:22}}}]};
+  const command = action => service.action({action});
+  const ready = code => children.at(-1).emit("message", {ready:true, paired:false, code});
+  const code = "12345678901";
+  tick();
+  assert.equal(children.length, 0);
+  assert.equal((await service.action({action:"matter-add", id:service.status().options[0].id}))[0], 200);
+  tick();
+  assert.equal(events.at(-1)[1].commission, false);
+  assert.equal((await command("matter-pair"))[0], 409);
+  ready("");
+  for (const result of ["cancel", "timeout", "worker-closed", "failure", "paired"]) {
+    assert.equal((await command("matter-pair"))[0], 200);
+    tick();
+    assert.equal(events.at(-1)[1].commission, true);
+    ready(code);
+    advance(1000);
+    assert.equal(service.status().remaining, 299);
+    assert.equal(service.status().code, code);
+    assert.equal((await command("matter-pair"))[0], 409);
+    if (result === "paired") {
+      children.at(-1).emit("message", {ready:true, paired:true, code:""});
+      assert.equal(service.status().paired, true);
+      assert.equal((await command("matter-pair"))[0], 409);
+      break;
+    }
+    if (result === "cancel") assert.equal((await command("matter-cancel"))[0], 200);
+    if (result === "worker-closed") {
+      ready("");
+      assert.equal(service.status().remaining, 0);
+      assert.equal(service.status().code, "");
+      continue;
+    }
+    if (result === "timeout") {
+      advance(299000);
+      assert.equal(service.status().code, "");
+      tick();
+      await Promise.resolve(); // Let the expired worker finish closing before the next tick.
+    }
+    if (result === "failure") {
+      children.at(-1).emit("close");
+      assert.equal(service.status().failed, true);
+      assert.equal((await command("matter-retry"))[0], 200);
+    }
+    assert.equal(service.status().code, "");
+    tick();
+    assert.equal(events.at(-1)[1].commission, false);
+    ready("");
+  }
+  assert.equal(service.status().remaining, 0);
+  assert.equal(service.status().code, "");
+  radio.lan = false;
+  tick();
+  assert.equal(service.status().online, false);
+  assert.equal(children.at(-1).connected, false);
+  await service.stop();
+});
 
 test("Matter MQTT mapping only exposes selected switches and follows the IEEE address across renames", async t => {
   const {service, children, cfg, events, tick, mqtt, radio, advance, createService} = fixture(t);
@@ -142,6 +231,16 @@ test("Matter MQTT mapping only exposes selected switches and follows the IEEE ad
   children[0].emit("message", {ready:true});
   mqtt.emit("message", "zigbee2mqtt/Test switch", Buffer.from('{"state":"ON"}'));
   assert.deepEqual(events.at(-1), ["ipc", {id, value:true}]);
+  mqtt.emit("message", "zigbee2mqtt/bridge/state", Buffer.from('{"state":"offline"}'));
+  assert.deepEqual(events.at(-1), ["ipc", {id, value:null}]);
+  const offline = events.length;
+  mqtt.emit("message", "zigbee2mqtt/Test switch", Buffer.from('{"state":"ON"}'));
+  children[0].emit("message", {id, value:false});
+  assert.equal(events.length, offline);
+  mqtt.emit("message", "zigbee2mqtt/bridge/state", Buffer.from('{"state":"online"}'));
+  assert.deepEqual(events.at(-1), ["publish", "zigbee2mqtt/Test switch/get", {state:""}]);
+  mqtt.emit("message", "zigbee2mqtt/Test switch", Buffer.from('{"state":"OFF"}'));
+  assert.deepEqual(events.at(-1), ["ipc", {id, value:false}]);
   devices([{...device, friendly_name:"Renamed switch"}]);
   children[0].emit("message", {id, value:false});
   children[0].emit("message", {id:"unknown", value:true});
@@ -158,6 +257,56 @@ test("Matter MQTT mapping only exposes selected switches and follows the IEEE ad
   reboot.tick(cfg, radio);
   assert.equal(reboot.status().selected[0].id, id);
   assert.equal(children.at(-1).connected, false);
+  await reboot.stop();
+});
+
+test("Zigbee smart buttons send live gestures once without replaying retained data or accepting commands", async t => {
+  const {service, events, mqtt, children, tick, createService, cfg, radio} = fixture(t);
+  const action = {type:"enum", name:"action", property:"action", access:1,
+    values:["single", "double", "hold", "on", "off", "brightness_move_to_level"]};
+  const smart = {...device, friendly_name:"Hall", type:"EndDevice",
+    definition:{model:"ZG-101ZL", exposes:[action, {type:"numeric", property:"battery", unit:"%"}]}};
+  const id = "z-0123456789abcdef-button";
+  for (const invalid of [{property:"mode"}, {access:2}, {values:["1_single", "2_single"]}, {values:null}]) {
+    assert.equal(zigbee([{...smart, definition:{exposes:[{...action, ...invalid}]}}]).size, 0);
+  }
+  tick();
+  mqtt.connected = true;
+  mqtt.emit("connect");
+  const emit = (topic, contents, retain = false) => mqtt.emit("message", "zigbee2mqtt/" + topic,
+    Buffer.from(JSON.stringify(contents)), {retain});
+  emit("bridge/state", {state:"online"}, true);
+  emit("bridge/devices", [smart], true);
+  assert.deepEqual(service.status().options, [{id, label:"Hall button"}]);
+  assert.equal((await service.action({action:"matter-add", id}))[0], 200);
+  tick();
+  const ready = () => children.at(-1).emit("message", {ready:true});
+  ready();
+  assert.deepEqual(events.at(-1), ["ipc", {id, value:true}]);
+  const start = events.length;
+  emit("Hall", {action:"single"}, true);
+  for (const action of ["", "on", "brightness_move_to_level", null]) emit("Hall", {action});
+  children[0].emit("message", {id, value:true});
+  assert.equal(service.status().selected[0].count, undefined);
+  assert.equal(events.length, start);
+  const presses = ["single", "single", "double", "hold"];
+  for (const action of presses) emit("Hall", {action});
+  assert.deepEqual(events.slice(start), presses.map(value => ["ipc", {id, value}]));
+  assert.deepEqual(service.status().selected, [{id, type:"button", label:"Hall button", press:"hold", count:4}]);
+  emit("bridge/state", {state:"offline"});
+  emit("Hall", {action:"single"});
+  assert.deepEqual(events.at(-1), ["ipc", {id, value:null}]);
+  emit("bridge/state", {state:"online"});
+  assert.deepEqual(events.at(-1), ["ipc", {id, value:true}]);
+  const online = events.length;
+  ready();
+  assert.equal(events.length, online);
+  assert.equal(service.status().selected[0].count, 4);
+  assert.ok(!events.some(([kind]) => kind === "publish"));
+  await service.stop();
+  const reboot = createService();
+  reboot.tick(cfg, radio);
+  assert.deepEqual(reboot.status().selected, [{id, type:"button", label:"Hall button"}]);
   await reboot.stop();
 });
 

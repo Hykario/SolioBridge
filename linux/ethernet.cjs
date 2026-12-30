@@ -182,6 +182,7 @@ async function start({ key, cert, login, icon, owner = ownerRequest, interfaces 
       if (!valid(req, req.method === "POST")) return deny(403);
       if (!["GET", "HEAD", "POST"].includes(req.method)) return deny(405);
       const post = req.method === "POST";
+      if (post && req.url !== "/bridge-login" && fs.existsSync("/run/update-trial")) return deny(409);
       // Serve only the packaged logo before sign-in, even on the setup AP.
       if (req.url === "/soliobridge.png") {
         if (post) return res.writeHead(405, { Allow: "GET, HEAD" }).end();
@@ -290,7 +291,7 @@ async function start({ key, cert, login, icon, owner = ownerRequest, interfaces 
     server.on("upgrade", async (req, client, head) => {
       client.on("error", () => client.destroy());
       const id = token(req), scope = sessionScope(req, listener);
-      if (!valid(req, true) || port !== 8080 ||
+      if (fs.existsSync("/run/update-trial") || !valid(req, true) || port !== 8080 ||
           req.headers.upgrade?.toLowerCase() !== "websocket" || !/^\/api(?:\?|$)/.test(req.url) ||
           await sessionState(id, scope) !== "ok")
         return client.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
@@ -324,6 +325,8 @@ async function start({ key, cert, login, icon, owner = ownerRequest, interfaces 
     const current = lease(interfaces, device);
     // Init restarts this process on a new lease.
     if (current?.address !== address || current.netmask !== netmask) process.exit(0);
+    if (!setup && fs.existsSync("/run/update-trial"))
+      fs.writeFileSync("/run/bridge-control/https-ready", "1");
     for (const [id, session] of sockets) {
       if (!session.clients.size) sockets.delete(id);
       else sessionState(id, session.scope).then(state => { if (state !== "ok") revoke(id); });

@@ -16,6 +16,10 @@ backups=$(realpath -e "$repo/dev/local-backups")
     exit 1
 }
 cd "$repo"
+(cd dev/work/linux/matter && sha256sum --check "$repo/linux/matter/SHA256SUMS") || {
+    echo "Build and verify Matter with python -B linux/matter/build.py first." >&2
+    exit 1
+}
 python3 -B linux/bridge_trial.py --verify-public firmware/root.squashfs
 python3 -B - "$stock" "$3" <<'PY'
 import ipaddress

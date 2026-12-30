@@ -11,9 +11,10 @@ import unittest
 from unittest.mock import patch
 
 if __package__:
-    from . import prepare_release as pack
+    from . import prepare_release as pack, runtime
 else:
     import prepare_release as pack
+    import runtime
 
 
 def checksum(path):
@@ -25,6 +26,24 @@ def sign_fixture(tag, folder, key):
     data = dict(tag=tag, archive=archive.name, size=archive.stat().st_size, sha256=checksum(archive))
     (folder / pack.MANIFEST).write_text(json.dumps(data))
     (folder / f"SolioBridge-{tag}.sbu").write_bytes(b"fixture")
+
+
+class RuntimeRadio(unittest.TestCase):
+    def test_only_a_complete_pinned_kernel_and_firmware_set_is_accepted(self):
+        root = Path(self.enterContext(TemporaryDirectory()))
+        module = "lib/modules/6.1.111-rt42/driver.ko"
+        firmware = "lib/firmware/aic8800D80/firmware.bin"
+        for name in (module, firmware):
+            (root / name).parent.mkdir(parents=True)
+            (root / name).write_bytes(name.encode())
+        pins = {"common": {module: checksum(root / module)}, "variants": [{firmware: checksum(root / firmware)}]}
+        runtime.radio(root, pins)
+        (root / firmware).write_bytes(b"other")
+        with self.assertRaises(ValueError):
+            runtime.radio(root, pins)
+        (root / firmware).unlink()
+        with self.assertRaises(ValueError):
+            runtime.radio(root, pins)
 
 
 @unittest.skipUnless(shutil.which("git"), "requires Git")
@@ -49,6 +68,7 @@ class PrepareRelease(unittest.TestCase):
             (root / name).write_bytes(name.encode())
         with tarfile.open(dist / pack.SOURCES, "w") as archive:
             for name in ("licensing/NOTICE.txt", "licensing/base/FRONTEND-NOTICES.txt",
+                         "licensing/matter/NOTICES.txt", "linux/matter/package-lock.json",
                          "installer/Cargo.lock", "linux/package-lock.json",
                          "licensing/alpine/sources.tsv", "licensing/zigbee.tsv"):
                 (root / name).parent.mkdir(parents=True, exist_ok=True)
@@ -67,7 +87,7 @@ class PrepareRelease(unittest.TestCase):
         pack.git("add", ".")
         pack.git("config", "core.autocrlf", "true")
         (root / "linux/untracked.log").write_bytes(b"private")
-        binary = b"MZ test pin licensing/base/FRONTEND-NOTICES.txt"
+        binary = b"MZ test pin licensing/base/FRONTEND-NOTICES.txt licensing/matter/NOTICES.txt"
         (dist / pack.EXE).write_bytes(binary)
         with tarfile.open(dist / pack.LINUX, "w:gz") as linux:
             info = tarfile.TarInfo("SolioBridge-Installer")
@@ -96,6 +116,13 @@ class PrepareRelease(unittest.TestCase):
             pack.prepare("v1.0.0", "-", index=True)
         dest.rename(dest.with_name("first"))
         self.assertEqual((pack.prepare("v1.0.0", "-", index=True) / pack.SUMS).read_bytes(), sums)
+
+    def test_stale_matter_sources_rejected_before_signing(self):
+        (pack.ROOT / "linux/matter/package-lock.json").write_bytes(b"changed")
+        pack.git("add", "linux/matter/package-lock.json")
+        with self.assertRaisesRegex(pack.ReleaseError, "third-party sources"):
+            pack.prepare("v1.0.0", "-", index=True)
+        self.sign.assert_not_called()
 
     def test_damaged_desktop_build_rejected_before_signing(self):
         (pack.DIST / pack.LINUX).write_bytes(b"changed")

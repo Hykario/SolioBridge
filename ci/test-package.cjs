@@ -13,7 +13,8 @@ const source = path.resolve(__dirname, "..");
 const names = Object.keys(require("../installer/firmware.json"));
 const files = ["installer/firmware.json", "docs/assets/icon.png", "firmware/SHA256SUMS",
   "firmware/root.squashfs", "installer/assets/SHA256SUMS", "installer/assets/public.tar.gz",
-  "linux/radio-pack.json", ...names.filter(n => n !== "soliobridge.png").map(n => "linux/" + n)];
+  "linux/radio-pack.json", "linux/matter/SHA256SUMS", "dev/work/linux/matter/matter.mjs",
+  ...names.filter(n => !["soliobridge.png", "matter.mjs"].includes(n)).map(n => "linux/" + n)];
 for (const name of files) {
   const dest = path.join(root, name);
   fs.mkdirSync(path.dirname(dest), { recursive: true });

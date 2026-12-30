@@ -33,6 +33,51 @@ def children(tree, path):
     return subprocess.check_output(["fdtget", "-l", str(tree), path], text=True).split()
 
 
+def check_optee(tree):
+    # V1.1 uses SMC with SPI 31 on the main interrupt controller.
+    node = "/firmware/optee"
+    if (fdt(tree, node, "compatible") != "linaro,optee-tz"
+            or children(tree, "/firmware") != ["optee"]
+            or subprocess.check_output(["fdtget", "-d", "okay", tree, node, "status"],
+                                       text=True).strip() != "okay"
+            or fdt(tree, node, "method") != "smc"
+            or fdt(tree, node, "interrupts", "u") != "0 31 1"
+            or fdt(tree, node, "interrupt-parent", "x") != fdt(tree, "/soc/gic@16000000", "phandle", "x")):
+        raise ValueError("Unexpected Bridge-MT V1.1 OP-TEE configuration")
+
+
+def pad_table(tree, name, width):
+    values = [int(x) for x in fdt(tree, "/soc/" + name, "schematic", "u").split()]
+    if not values or len(values) % width:
+        raise ValueError(f"Invalid {name} row length")
+    return [tuple(values[i:i + width]) for i in range(0, len(values), width)]
+
+
+def check_board_io(tree, reference, *, diskless):
+    for name in ("pad_init", "padmux", "riu-timeout"):
+        if fdt(tree, "/soc/" + name, "status") != "okay":
+            raise ValueError(f"Disabled {name}")
+    # Linux 6.1 allocates one pwmchip number per probe, in tree order.
+    # The RGB userspace expects the three channels after PWM0 through PWM5.
+    pwms = ["/soc/" + n for n in children(tree, "/soc") if n.startswith("pwm@")]
+    channels = [int(fdt(tree, p, "channel", "u")) for p in pwms
+                if fdt(tree, p, "status") == "okay"]
+    if channels != list(range(9)):
+        raise ValueError("Expected PWM channels 0 through 8 in order")
+    for name, width in (("padmux", 3), ("pad_init", 5)):
+        rows = pad_table(tree, name, width)
+        if diskless and any(9 <= row[0] <= 16 for row in rows):
+            raise ValueError(f"SD NAND pad in {name}")
+        if reference:
+            expected = pad_table(reference, name, width)
+            if diskless and name == "padmux":
+                if [row[0] for row in expected[:8]] != [9, 10, 11, 12, 13, 14, 16, 15]:
+                    raise ValueError("Unexpected V1.1 SD NAND pins")
+                expected = expected[8:]
+            if rows != expected:
+                raise ValueError(f"Unexpected {name} changes")
+
+
 def features(tree):
     def prop(node, key, kind="s"):
         return fdt(tree, node, key, kind)
@@ -57,7 +102,7 @@ def features(tree):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--reference", type=Path)
-    parser.add_argument("--hardware", action="store_true", help="check the LAN RAM image tree")
+    parser.add_argument("--hardware", action="store_true", help="check the diskless V1.1 hardware probe tree")
     args = parser.parse_args()
     out = Path(__file__).resolve().parents[1] / "dev/work/linux/out"
     tree = out / ("hardware/ram/bridge-mt-ram.dtb" if args.hardware else
@@ -78,6 +123,8 @@ def main():
         }, "memory reservations"),
     ]
     if args.hardware:
+        check_optee(tree)
+        check_board_io(tree, args.reference, diskless=True)
         checks.extend([
             (fdt(tree, "/soc/sstar_sdmmc0", "status") == "disabled", "SD NAND enabled"),
             (fdt(tree, "/soc/emac0", "status") == "okay", "Ethernet disabled"),

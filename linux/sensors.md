@@ -1,4 +1,4 @@
-# BTHome sensors and the optional Matter bridge
+# BTHome sensors and the local Matter bridge
 
 ## Receive BTHome v2 readings
 
@@ -18,38 +18,40 @@ Selections and keys live in root-only `/bridgemax/wireless.json` on p8. The dash
 
 ## Local Matter bridge
 
-This experimental feature requires a persistent build with the optional module, the local MQTT broker, IP connectivity and a controller that accepts Matter developer devices. It uses [matter.js](https://github.com/matter-js/matter.js) directly to keep the runtime small. There is no separate plugin server. Zigbee2MQTT keeps exclusive control of the MG24.
+The experimental Matter bridge is included in the installed firmware and [full system updates](recovery.md#dashboard-updates). If an older build shows a missing Matter module, use a full system update. Updating Zigbee2MQTT alone leaves the Matter worker unchanged. RAM trials lack the persistent storage needed to keep a pairing.
 
-1. Pair Zigbee devices in Zigbee2MQTT or save BTHome sensors above. Under **Integrations → Matter**, choose up to 16 endpoints. Each selection restarts the Matter worker. A temperature and humidity pair uses two endpoints.
-2. Zigbee2MQTT must use the same broker and base topic as the dashboard. The bridge reads its [device inventory](https://www.zigbee2mqtt.io/guide/usage/mqtt_topics_and_messages.html) and follows devices by IEEE address. It maps simple switches with a writable `state` supporting `ON` and `OFF`, plus temperature in °C and relative humidity in %. Friendly names containing MQTT separators or wildcards and multi-channel properties such as `state_l1` are unsupported. BTHome temperature and humidity appear after a valid reading.
-3. Select **Pair controller** and enter the private code in the controller during the five-minute window. Commissioning uses the local IP network with mDNS and UDP port 5540. It does not use Bluetooth pairing. Keep the controller and bridge on a LAN with IPv6 and multicast enabled. Verify switch control and reports, reboot and repeat without pairing again.
+Connect the installed bridge to Ethernet or home Wi-Fi. Under **Integrations → MQTT broker**, enable **Run Mosquitto on this gateway** and save. Use a controller that accepts Matter developer devices. The bridge uses [matter.js](https://github.com/matter-js/matter.js) directly. Zigbee2MQTT keeps exclusive control of the MG24.
 
-Removing the last endpoint stops the worker. The private Matter selection and fabric state remain under `/bridgemax/app/matter.json` and `/bridgemax/app/matter/` on p8. They are outside the dashboard export. The hardware reset clears them. The worker stops during setup Wi-Fi or loss of both uplinks.
+1. Open **Integrations → Matter**. If the list is empty, follow **Zigbee2MQTT** to pair a supported device or **Bluetooth** to save a BTHome sensor. Select a switch, button or reading and choose **Add to Matter**. This starts the worker. You can share up to 16 endpoints. Temperature and humidity count separately. Changing the selection restarts the worker.
+2. When the bridge says **Ready to pair**, select **Pair controller** and enter the private code in the controller before the five-minute countdown ends. **Cancel pairing** closes the window early. Keep both devices on a LAN with IPv6 and multicast enabled. Commissioning uses mDNS and UDP port 5540 over IP.
+3. Use your controller to switch a load, assign a button press to an automation or check a sensor reading. Verify that the same action works after reboot without pairing again.
+
+Zigbee2MQTT must use the same broker and base topic as the dashboard. The bridge reads its [device inventory](https://www.zigbee2mqtt.io/guide/usage/mqtt_topics_and_messages.html) and follows devices by IEEE address. Friendly names containing MQTT separators or wildcards and multi-channel properties such as `state_l1` are unsupported.
+
+- **Switches** require a writable `state` supporting `ON` and `OFF`.
+- **Smart buttons** require a Zigbee2MQTT `action` that supports `single`. The bridge forwards live `single`, `double` and `hold` actions as Matter Generic Switch events. For the [Loginovo ZG-101ZL](https://www.zigbee2mqtt.io/devices/ZG-101ZL.html), use **event** mode. Check the last action and count in Matter settings. The counter resets on removal or restart. Reconnecting never replays retained presses.
+- **Sensors** support temperature in °C and relative humidity in %. BTHome readings appear after a valid advertisement.
+
+Removing the last endpoint stops the worker. The private Matter selection and controller credentials remain under `/bridgemax/app/matter.json` and `/bridgemax/app/matter/` on p8. They are outside the dashboard export. The hardware reset clears them. The worker stops during setup Wi-Fi or loss of both uplinks. If it exits unexpectedly, choose **Retry Matter**. A retry or removal of the last controller leaves pairing closed until you select **Pair controller** again.
 
 ## Build and verification
 
-From the repository root, use Python 3.13, Node.js 24 and npm. The first command installs locked dependencies in a temporary directory, builds a single JS module, runs isolated commissioning tests and copies the module into ignored build output. It requires the npm registry or a populated cache.
+For firmware development, run these commands from the repository root with Python 3.13, Node.js 24 and npm. The first command installs locked dependencies in a temporary directory, checks the notices, builds a single JS module, runs isolated commissioning tests and verifies the [reviewed SHA-256](matter/SHA256SUMS). It needs the npm registry or a populated cache.
 
 ```sh
 python -B linux/matter/build.py
-node --test tests/bridge-bluetooth.test.cjs tests/test_sensors.cjs
+node --test --test-reporter=./tests/quiet.cjs tests/bridge-bluetooth.test.cjs tests/test_sensors.cjs
 python -B tests/test_network_dashboard.py
 ```
 
-The MQTT.js loopback case requires the [lab app cache](README.md#zigbee2mqtt-gateway). The dashboard check requires Python Playwright and Chromium. To include Matter, set `SOLIO_MATTER_BUNDLE` to the absolute path of the tested module before signing the [local package](recovery.md#preparing-a-package) or building a [personalized image](../docs/usb-flash.md#updating-p6-with-a-personalized-ethernet-build). Use the path syntax of the build environment.
+The MQTT.js loopback case requires the [lab app cache](README.md#zigbee2mqtt-gateway). The dashboard check requires Python Playwright and Chromium. Both the [signer](recovery.md#preparing-a-package) and [personalized image builder](../docs/usb-flash.md#updating-p6-with-a-personalized-ethernet-build) require the verified output at `dev/work/linux/matter/matter.mjs`. Build it before packaging. The bridge never runs npm.
 
-```powershell
-$env:SOLIO_MATTER_BUNDLE = (Resolve-Path dev/work/linux/matter/matter.mjs).Path
-```
+When intentionally changing the worker, review the [inputs](matter/package-lock.json) and [build script](matter/build.mjs), refresh [notices and sources](../licensing/README.md#what-ships) if necessary, then run `python -B linux/matter/build.py --update-pin`. Review the checksum change alongside the worker changes and rerun the normal build.
 
-```sh
-export SOLIO_MATTER_BUNDLE="$PWD/dev/work/linux/matter/matter.mjs"
-```
+**Virtual evidence.** Node.js 24.24.0 and matter.js 0.18.2 produced identical 2,738,939-byte JS modules on Windows x64 and Linux x64. An isolated IP simulation paired a controller and delivered a switch command, repeated single presses, a double press, a hold and a temperature report. After restarting both nodes with the endpoint order reversed, the controller received a new double press and temperature update and sent another switch command. Resetting the node left pairing closed.
 
-The bundle includes the upstream Apache-2.0 and MIT license texts. [Package versions and integrity hashes](matter/package-lock.json) and the [build script](matter/build.mjs) identify its inputs. Keep the optional source and notices with any distributed build.
-
-**Virtual evidence.** With Node.js 24.22.3 on x64 Windows, matter.js 0.18.2 produced a 2,730,566-byte uncompressed JS module. An isolated IP simulation paired a controller, delivered a switch command and a temperature report, reopened both nodes with saved state and delivered another command and updated report. The same test passed with the public firmware’s ARM64 Alpine Node.js 24.24.0 under QEMU user-mode emulation.
+The [ARM64 update test](../tests/test_update_boot.py) mounted the signed runtime read-only in QEMU and verified the worker checksum. With an isolated Ethernet link and loopback Mosquitto, the unprivileged manager started the packaged worker with a simulated Zigbee button and a BTHome reading. It ignored a retained press, counted four live button actions, opened and cancelled pairing and removed both endpoints.
 
 An MQTT.js loopback test matched decoded BTHome readings to the wire payload. Synthetic HCI tests covered plaintext, valid encryption, wrong keys and duplicate counters. Under ARM64 QEMU, the bundled BlueZ 5.85 `hcidump -R -r` read a synthetic BTSnoop file and the decoder recognized its BTHome report. No physical sensor, Zigbee switch or Matter controller participated.
 
-**Hardware evidence.** The [50,647,040-byte p6 build](../docs/usb-flash.md#firmware-readiness-check) booted on Bridge-MT V1.1 with Matter inactive. Measure RAM and p8 writes with active endpoints. Discovery on both interfaces, live BTHome capture and concurrent operation with Zigbee2MQTT still require hardware testing.
+**Hardware evidence.** On Bridge-MT V1.1 over Ethernet, the signed development system update preserved the HTTPS identity and the Zigbee pairing of a Loginovo ZG-101ZL (TS004F). With p8 mounted, Zigbee2MQTT 2.14.4 running and local Mosquitto online, selecting the button started the Matter worker. The dashboard counted live single presses and displayed a timed pairing code on request. Controller commissioning, discovery over Wi-Fi, live switch and sensor traffic, RAM use and p8 writes with active endpoints still need verification.

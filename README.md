@@ -27,7 +27,7 @@ You'll need a Windows or Linux x64 PC, wired Ethernet and a **3.3 V CH340** USB-
 | Sign in | [Find the dashboard and check its certificate](docs/README.md#use-your-bridge) |
 | Pair a device | **Overview → Open Zigbee2MQTT → Permit join** |
 | Save my Zigbee network | [Back up devices and settings](linux/README.md#backup-and-restore) |
-| Update SolioBridge | [Offline application package](linux/recovery.md#offline-application-updates) · [Full firmware upgrade](linux/recovery.md#signed-github-updates) |
+| Update SolioBridge | [System and Zigbee2MQTT updates](linux/recovery.md#dashboard-updates) · [GitHub releases](linux/recovery.md#signed-github-updates) |
 | Go back to SONOFF | [Restore the original firmware](docs/restore.md#restore-sonoff) |
 
 ---

@@ -174,7 +174,7 @@ def check_settings(settings):
         raise SystemExit("Unexpected coordinator, broker or frontend settings")
 
 
-def running_frontend(context, link, z2m):
+def running_frontend(context, link, z2m, version):
     """Observe retained messages on Windfront's own authenticated socket."""
     from playwright.sync_api import expect
 
@@ -217,7 +217,7 @@ def running_frontend(context, link, z2m):
     info = messages["bridge/info"]
     if info.get("permit_join") is not False:
         raise SystemExit("Expected a closed Zigbee pairing window")
-    if info.get("version") != "2.14.4" or info["coordinator"]["type"] != "EmberZNet":
+    if info.get("version") != version or info["coordinator"]["type"] != "EmberZNet":
         raise SystemExit("Unexpected Zigbee2MQTT version or coordinator")
     coordinator = [d for d in messages["bridge/devices"] if d.get("type") == "Coordinator"]
     if len(coordinator) != 1 or coordinator[0]["ieee_address"] != info["coordinator"]["ieee_address"]:
@@ -319,7 +319,10 @@ def browse(pw, ip, cert, password, screenshots, persistence=None, running=False,
         )
         active(page, "overview")
         expect(page.locator("#lab")).to_contain_text("Wi-Fi" if wifi else "Ethernet")
-        expect(page.locator("#version")).to_contain_text("Zigbee2MQTT 2.14.4")
+        version = page.evaluate("""async () => (await (await fetch('/status')).json()).version""")
+        if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
+            raise SystemExit("Invalid Zigbee2MQTT version")
+        expect(page.locator("#version")).to_contain_text("Zigbee2MQTT " + version)
         expect(page.locator('link[rel="icon"]')).to_have_attribute("href", "/soliobridge.png")
         expect(page.locator("header .mark")).to_have_attribute("src", "/soliobridge.png")
         stage = "restart availability"
@@ -370,6 +373,9 @@ def browse(pw, ip, cert, password, screenshots, persistence=None, running=False,
                 expect(page.locator("#localNetwork")).to_be_visible()
             if tab == "bluetooth":
                 expect(page.locator("#btStatus")).to_be_visible()
+            if tab == "updates":
+                expect(page.locator("#updateZigbee")).to_be_hidden()
+                expect(page.locator("#build")).to_have_text(re.compile(r"^v[0-9]+[.][0-9]+[.][0-9]+$"))
             if tab == "diagnostics":
                 if running:
                     expect(page.locator("#diskLabel")).to_have_text("Persistent data")
@@ -383,18 +389,20 @@ def browse(pw, ip, cert, password, screenshots, persistence=None, running=False,
             if running and tab == "panel":
                 stage = "light, button and speaker readiness"
                 expect(page.locator("#panel")).to_be_visible()
-                expect(page.locator("#panelSpeaker")).to_have_text("Ready")
                 expect(page.locator("#panelCount")).to_have_text(re.compile(r"^\d+$"))
-                for control in ("cycle", "light", "feedback", "muted"):
+                for control in ("cycle", "light", "feedback", "volume"):
                     expect(page.locator("#" + control)).to_be_enabled(timeout=10000)
-                muted = page.locator("#muted").is_checked()
-                for control in ("beep", "volume"):
-                    expect(page.locator("#" + control)).to_be_enabled(enabled=not muted)
+                level = int(page.locator("#volume").input_value())
+                assert 0 <= level <= 100
+                expect(page.locator("#level")).to_have_text(f"{level} %")
+                expect(page.locator("#panelSpeaker")).to_have_text("Speaker ready" if level else "Muted")
+                expect(page.locator("#beep")).to_be_enabled(enabled=level > 0)
                 light = page.locator("#light").is_checked()
                 expect(page.locator("#panelLed")).to_have_text(
                     "Green · Running" if light else "Off"
                 )
             if tab == "gateway":
+                expect(page.locator("#updateZigbee")).to_be_visible(visible=persistent)
                 # Completing native onboarding can leave the manager in setup
                 # mode while the live frontend reports a running coordinator.
                 expect(page.locator("[name=mode]")).to_have_value(
@@ -422,7 +430,7 @@ def browse(pw, ip, cert, password, screenshots, persistence=None, running=False,
         link = page.locator("#open")
         expect(link).to_have_attribute("href", z2m + "/")
         if running:
-            devices = running_frontend(context, link, z2m)
+            devices = running_frontend(context, link, z2m, version)
             if observe:
                 observe(sample, devices)
         else:

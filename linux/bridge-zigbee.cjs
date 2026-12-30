@@ -106,6 +106,6 @@ function protect(ieee, app) {
 if (process.env.BRIDGE_RESUME === "1") {
   const { createRequire } = require("node:module");
   const ieee = fs.readFileSync("/data/app/coordinator.ieee", "utf8").trim();
-  protect(ieee, createRequire(require.resolve("zigbee2mqtt/package.json")));
+  protect(ieee, createRequire(process.argv[1]));
 }
 module.exports = { adopt, protect, editSetup };

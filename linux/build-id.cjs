@@ -1,7 +1,7 @@
 "use strict";
 const fs = require("node:fs");
 const crypto = require("node:crypto");
-const { asset } = require("./app-update.cjs");
+const asset = name => fs.readFileSync(require("node:path").join(__dirname, name));
 let id;
 // Reproducible across units of the same software build. Exclude all device files.
 module.exports = function softwareId() {

@@ -15,24 +15,32 @@ The [cleanup tool](p8_cleanup.py) recognizes two layouts inspected offline in st
 
 Both contain exactly three image records. The tool checks their names, targets, sizes and masks, compares the 655,360-byte p3 image with stock and checks the SquashFS headers and padding of p6 and the 14,331,904-byte p7 image. These checks identify the cache layout. They do not authenticate firmware. The file must also be a regular, root-owned file with a single link, and its SHA-256 must match the download in the same bridge’s original stock archive. An older snapshot with a different package fails this check even if both layouts are known.
 
-Use an ordinary Linux account with Python 3.13, OpenSSL PSK support, pyserial and e2fsprogs. Allow at least 1 GiB of free space for the stock working copy and two live captures. `CURRENT` is the [installed personalized archive](../docs/usb-flash.md#updating-p6-with-a-personalized-ethernet-build) containing `first.img`, `second.img`, `release/` and `transport/`. Run commands from the project root.
+Use an ordinary Linux account with Python 3.13, OpenSSL PSK support, pyserial and e2fsprogs. Allow at least 1 GiB of free space for the stock working copy and two live captures. Use the desktop installer's complete backup folder as `CURRENT` if its personalized image is still installed. After an upgrade use the [installed personalized archive](../docs/usb-flash.md#updating-p6-with-a-personalized-ethernet-build) containing `first.img`, `second.img`, `release/` and `transport/`. Run commands from the project root.
 
 ```sh
 python3 -B linux/p8_cleanup.py CURRENT --snapshot CURRENT/p8-EXAMPLE/data.img
 python3 -B linux/p8_cleanup.py CURRENT --port PORT
 ```
 
-The first command audits an existing private snapshot offline. The second boots the factory p7 maintenance shell, captures unmounted p8, rehearses stock recovery and checks the installed p6 prefix. Both leave the disk unchanged. Each hardware invocation requires an orderly shutdown followed by a fresh power cycle at the prompt.
+The first command audits an existing private snapshot offline. For a desktop installer folder the snapshot is under `CURRENT/release/p8-*/data.img`. The second boots the factory p7 maintenance shell, captures unmounted p8, rehearses stock recovery and checks the installed p6 prefix. Both leave the disk unchanged. At the UART prompt use **Restart bridge** in the dashboard for an orderly shutdown. Keep power and Ethernet connected through verification.
 
 On a spare bridge with verified backups, the explicit command `python3 -B linux/p8_cleanup.py CURRENT --port PORT --remove-cached-ota` repeats the live checks before [removing the single cache file](p8-cleanup.sh). It rechecks the full p8 hash immediately before mounting, then checks the target again. It unmounts and captures p8 again. Both snapshots must have the expected ext4 identity, a clean journal and a passing [read-only filesystem check](https://man7.org/linux/man-pages/man8/e2fsck.8.html). It compares file names, ownership, permissions, inodes and contents in `/bridgemax/`, `/tee/fs/` and `/.bridge-cube/data/`. Keep the snapshots private. Never flash an edited copy.
 
-**Validation so far.** [Synthetic tests](../tests/test_p8_cleanup.py) used a full-size ext4 image and a simulated maintenance shell. A separate ARM64 QEMU run mounted a synthetic 311,948,288-byte ext4 partition and removed a sparse test file at the approved path. Post-run `e2fsck -fn`, UUID and protected-tree comparisons passed. The physical procedure still needs a cold boot, comparison of both factory MACs and settings, and a fresh MQTT event from a previously paired device.
+After deletion the tool repeats the restore rehearsal with a separate unmounted snapshot. This verifies the changed p8 extents against the stock images and checks the rest of the disk, including factory p7 and the installed p6 image. [Restore SONOFF](../docs/restore.md#restore-sonoff) restores the original p8 contents, including the download if present in the selected backup. Keep both snapshots and the full installer folder. A snapshot alone cannot restore the bridge.
+
+**Virtual validation.** [Synthetic tests](../tests/test_p8_cleanup.py) used a full-size ext4 image and a simulated maintenance shell. A separate ARM64 QEMU run mounted a synthetic 311,948,288-byte ext4 partition and removed a sparse test file at the approved path. Post-run `e2fsck -fn`, UUID and protected-tree comparisons passed.
+
+**Physical cleanup on Bridge-MT V1.1, stock V1.1.0, SDK 197.** Two matching unmounted p8 captures preceded removal of the 100,906,980-byte V1.3.0 download. A fresh capture showed 286,851 free 1 KiB blocks, up from 188,308 (+96.2 MiB). Of the 280.13 MiB free, ext4 reserved 15,228 blocks (14.87 MiB), leaving 265.26 MiB outside the reserve. Both filesystems passed `e2fsck -fn`. An offline comparison found unchanged names, inode numbers, permissions, ownership and regular file contents for all 117 remaining directory and file entries.
+
+The read-only restore rehearsals verified five changed p8 extents before cleanup and six afterward. The UUID, both factory MACs, p7 and the installed p6 image matched. After a software restart the bridge reported persistent storage, running Zigbee2MQTT and local MQTT online. Both HTTPS ports presented the archived certificate. The coordinator had no paired devices.
+
+**Installer rollback test.** The [offline Windows test](../tests/README.md) combined the actual post-cleanup snapshot and 50,892,800-byte installed image with the earlier installer backup for a 50,126,848-byte image. The test rejected a one-byte p7 change. With original p7 intact, the restored 503,316,480-byte disk matched the original SHA-256 in memory. This test did not write SONOFF back to the device.
 
 ## Standalone recovery candidate
 
 The [builder](recovery-root.sh) extracts only ARM64 BusyBox and musl from the pinned public root. It creates a separate XZ SquashFS with the UART shell and the utilities used by the existing recovery writers. It contains no vendor identity reader. The public RAM bootstrap still supplies Node for encrypted private transfers.
 
-Build as an ordinary Linux user with squashfs-tools and `qemu-aarch64`. For the virtual boot use `qemu-system-aarch64` and the [virtual root-test kernel](README.md#bridge-mt-v11-hardware-profile). Enable SquashFS XZ, devtmpfs and virtio. This fixture uses a kernel built without swap. Set `QEMU` to the emulator path and pass `--kernel PATH` for a different root-test kernel if needed.
+Build as an ordinary Linux user with squashfs-tools and `qemu-aarch64`. For the virtual boot use `qemu-system-aarch64` and the [virtual root-test kernel](README.md#bridge-mt-v11-hardware-profile). Enable SquashFS XZ, devtmpfs and virtio. This fixture uses a kernel built without swap. Set `QEMU` to the emulator path if needed. If the guest lists the virtio disks but cannot mount the SquashFS root, check for `CONFIG_SQUASHFS_XZ=y`. To select the XZ-capable stock-root test kernel, append `--kernel dev/work/linux/out/stock-root-virt/Image` to each Python command.
 
 ```sh
 bash linux/recovery-root.sh
@@ -42,52 +50,58 @@ python -B tests/test_recovery_boot.py --installed
 
 **Virtual result.** The 786,432-byte candidate booted read-only under QEMU virt with four Cortex-A35 CPUs, 507 MiB RAM and the development kernel. The [fixture](../tests/test_recovery_boot.py) starts the shell as PID 1, stages the data in RAM and remaps the guarded writers to synthetic virtio device numbers. A 4 KiB synthetic p6 prefix was upgraded to 8 KiB. After changing one sector on p8 and corrupting one sector of the new p6 prefix, the fixture recovered a 16 MiB p8 extent and restored the original p6 bytes. Both the guest and host verified all 503,316,480 bytes against the fixture’s initial archive.
 
-The test passed with an independent recovery disk and again with `--installed` booting directly from synthetic p7. The second fixture starts with the candidate already present on p7 in both synthetic reference images. Its rollback preserves that baseline. It does **not** restore the factory p7 filesystem.
+With a separate boot disk, the guest started with all 25,577,472 bytes of synthetic p7 zeroed and the partition table intact. The installation check rejected the disk. The guest restored p7 from the synthetic archive while it was unmounted, verified the full partition hash and completed the p6 upgrade.
 
-The test excludes physical boot authentication, Ethernet transfer, private data and replacement of p7 itself. The current disk checks require **original p7 bytes**. Before any replacement, demonstrate an independent boot and complete recovery using a spare bridge’s own archive. A physical replacement also needs an independent way to restore p7 while it is unmounted and to read the factory addresses. Repeat the upgrade and full stock recovery with the replacement in place. There is no p7 writer.
+The guest then wrote the candidate to synthetic p7. The normal recovery check refused the changed partition. Restoring p7 and verifying the readback allowed p8 and p6 recovery to proceed. The `--installed` run booted directly from synthetic p7 and preserved its initial candidate image throughout rollback.
 
-## Offline application updates
+**Offline check with a V1.1 backup.** A copy in memory combined the 50,900,992-byte SolioBridge p6 image with the verified post-cleanup p8 snapshot. Zeroing p7 broke the [restore plan](bridge_flash.py) checksum for the area outside the p6 image. Copying p7 from the second verified stock read restored that checksum. Rolling back six p8 extents and the p6 prefix reproduced the original SHA-256 across all 503,316,480 bytes. This check used no physical writer.
 
-On an installed Bridge-MT V1.1 with the package loader, open the HTTPS dashboard on your LAN. The bridge and browser need no Internet connection. Older installations without the picker need a one-time [personalized firmware upgrade](../docs/usb-flash.md#updating-p6-with-a-personalized-ethernet-build) to add the loader.
+The guest test excludes physical boot authentication, Ethernet transfer and private data. The installer requires **original p7 bytes**. It cannot repair p7 from a backup while running from that partition. Before any replacement, demonstrate independent boot, access to factory addresses and complete recovery using a spare bridge’s own archive. Prove that the original p7 can be restored while unmounted. Repeat the upgrade and full stock recovery with the replacement in place. There is no physical p7 writer.
 
-1. Save a [dashboard backup](README.md#backup-and-restore). Keep the signed `.sbu` file separately.
-2. Select **Updates → Choose update package** and open the file. Check the current and proposed **Dashboard & gateway** versions. Cancel to leave the system unchanged.
-3. Select **Install & restart**. Leave power connected. Sign back in and check the version before restarting again. The first successful dashboard status response commits the update. If the gateway restarts before that, it returns to the previous verified application or the built-in version.
+## Dashboard updates
 
-Use the same signed `.sbu` as the desktop installer. The browser checks the four section hashes locally and sends only the signed header and application files (up to 1 MiB) to the bridge. The [loader](app-update.cjs) requires a newer stable version with the matching board, SDK, kernel and application API. It verifies the signature and target before saving, reads back the staged file on p8 and verifies it again on startup. Only the unprivileged gateway loads the approved files. A physical factory reset removes the application package. Dashboard backups exclude it.
+**Upgrading from v1.0.x or v1.1.0?** First complete the [one-time personalized p6 upgrade](../docs/usb-flash.md#updating-p6-with-a-personalized-ethernet-build). Keep the existing private archive, HTTPS identity and live p8 data. The old dashboard cannot install the new boot supervisor. For a new installation, use the matching v1.2.0 installer and signed firmware package.
 
-The **Build** row identifies the base firmware. Changing Linux, hardware drivers, Zigbee2MQTT itself or the recovery tools requires a [full system upgrade](../docs/usb-flash.md#updating-p6-with-a-personalized-ethernet-build). Source archives, approval JSON, disk images and SONOFF packages cannot be installed through the picker.
+On a Bridge-MT V1.1 with persistent storage, sign in to the HTTPS dashboard on your LAN. Save an [encrypted backup](README.md#backup-and-restore) and a native Zigbee2MQTT backup first.
 
-### Preparing a package
+1. Open **Updates** for the entire bridge system including Zigbee2MQTT. To update the service alone, select **Update Zigbee2MQTT** beside the service controls on the **Zigbee2MQTT** page. This needs a newer bundled Zigbee2MQTT with the same supported zigbee-herdsman version.
+2. Select **Check GitHub Releases** and review a release, or use **Choose update package** to open a local signed `.sbu` without Internet access.
+3. Check both versions before choosing **Install & restart**. Leave power connected. Allow the startup check to finish, sign in again and check the versions, network and paired devices. If startup fails, allow the bridge to reboot again.
 
-The [release packager](../ci/prepare_release.py) creates one signed package from the reviewed source archive. For a local build on an offline signing workstation, review the [application file list](app-update.cjs), [system files](../installer/firmware.json) and pinned base. Set the [policy](updates.cjs) version to the new firmware tag. For example, with the policy set to `v1.1.0`, run
+**SolioBridge** shows one version for the running system, dashboard and gateway. **Zigbee2MQTT** identifies the running Zigbee service. The system includes Alpine user space, the dashboard, gateway, hardware services, network tools, backup and recovery export tools and the bundled Zigbee2MQTT. A separate Zigbee update switches only the Zigbee service and its dependencies. The updater rejects system packages that would downgrade Zigbee2MQTT. It never runs npm on the device.
 
-```sh
-node ci/sign-update.cjs package v1.1.0 SolioBridge-v1.1.0.sbu /offline/soliobridge.pem
-```
+The original bootloader, signed Linux 6.1.111-rt42 kernel on p5, personalized p6 and factory recovery on p7 stay intact. The runtime references the installed device certificate, MAC addresses, p8 identity and original AIC modules and firmware. The current public package does not distribute replacements for those vendor drivers. A rebuilt public base may supply a complete kernel-matched radio set only when its files match one reviewed [radio manifest](radio-pack.json) variant. Partial and mixed sets fail packaging. Changes to the kernel, early boot supervisor or factory recovery require a separate hardware-specific procedure. Keep the [verified recovery path](README.md#write-or-restore-p6).
 
-The signer also accepts `-` for a PEM on standard input. It never replaces an existing output. Keep the private key outside the checkout and distribute only the signed package to the bridge owner.
+### Data and rollback
+
+The manager checks the signed target and version before staging. It writes one selected section on p8, flushes it and verifies its SHA-256. A running Zigbee network must shut down cleanly and produce a fresh coordinator backup. At boot the [p6 supervisor](boot-update.cjs) verifies the package again. It requires space for the staged section, a complete copy of the SolioBridge data tree and an 8 MiB reserve. A failed copy or comparison cancels the trial.
+
+The supervisor keeps the original `bridgemax` directory private while the candidate uses a verified copy, including login, Wi-Fi, SSH, gateway, paired devices, MQTT and sensor data. It reads a system image into an unused zram0, checks its full digest and mounts it read-only. Independent Zigbee updates use a read-only RAM directory. Stored packages are verified again at every startup. A physical factory reset clears user data and retains committed software.
+
+Commit requires four consecutive successful checks of the running versions, persistent storage, HTTPS startup, the previous gateway mode and the local broker when enabled. Until then configuration writes are blocked. A watchdog restarts the bridge on timeout. A restart before commit restores the original directory and previous software. The rollback covers files on p8. It cannot rewind the separate MG24 chip or changes made by external devices during a trial.
+
+**Test status.** [Offline tests](../tests/test_updates.cjs) cover signing, interrupted transfers, modified files, failed copies, fallback and commit. The [ARM64 rehearsal](../tests/test_update_boot.py) checks temporary storage and both runtime mounts with a virtual disk replacing zram. On [Bridge-MT V1.1 over Ethernet](sensors.md#build-and-verification), a signed development update preserved the HTTPS identity and a Zigbee button pairing. [Hardware checks](../docs/roadmap.md#installation-updates-and-access) still include both delivery methods, cold starts and power loss during an update.
 
 ## Signed GitHub updates
 
-**Updates → Check GitHub Releases** queries the public [SolioBridge releases](https://github.com/Hykario/SolioBridge/releases) on demand. No credentials, device identity or private archive are sent. The [checker](updates.cjs) examines the first 30 releases and at most five newer packages. It filters out drafts and prereleases, verifies the signed board, SDK, kernel, version, byte count and SHA-256, then offers to save the selected signed manifest after confirmation. It uses the [GitHub releases API](https://docs.github.com/en/rest/releases/releases) and [release asset downloads](https://docs.github.com/en/rest/releases/assets).
+**Check GitHub Releases** reads up to 30 public [releases](https://github.com/Hykario/SolioBridge/releases) and examines up to five newer stable SBU headers. The bridge verifies the Ed25519 signature, board, SDK, kernel, API and selected versions. After confirmation it streams the asset directly from GitHub and stores only the selected section. No credentials, device identity or private archive are sent. Synchronize the clock first. A [GitHub rate limit](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api) pauses checks across all sessions until the displayed retry time.
 
-**Version 1.0.0 is the first build with a pinned update key.** Its [read-only policy](updates.cjs) contains the Ed25519 public key and installed tag. Only newer stable releases qualify. A pre-1.0 installation needs a [manual upgrade](../docs/usb-flash.md#updating-p6-with-a-personalized-ethernet-build) using reviewed sources and its own private archive. Use the update checker after booting from persistent storage and synchronizing the clock.
+### Preparing a package
 
-GitHub [limits anonymous API requests](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api) by public IP address. Other devices on the same connection can use up the quota. Version 1.0.0 reports this as a clock or connection error. If the bridge time and network are correct, wait for the quota to reset before checking again. The updated dashboard shows the retry time in your browser’s local time zone. The bridge pauses checks across all sessions until then. Select **Check GitHub Releases** again when the button becomes available.
+Use Node.js 24 and Linux with Python 3.12+ and squashfs-tools, or Windows with those Linux tools in the default WSL distribution. [Build the Matter worker](sensors.md#build-and-verification) with npm before transferring the inputs to the offline signer. The [packager](../ci/sign-update.cjs) verifies the pinned worker, public root and desktop assets. The [runtime builder](../ci/runtime.py) combines the same inputs into a key-free system SquashFS and a separate ARM64 dependency archive. The signed header binds all six sections and both Zigbee versions. When updating dependencies, rebuild the pinned root, review the [coordinator guard](bridge-zigbee.cjs) and test existing networks before signing.
 
 Maintainers should keep the matching private key offline and retain an encrypted recovery copy. Advance the firmware policy tag for each package. The installer has its own version. Follow the [source distribution requirements](../licensing/README.md#preparing-a-release), then run the [packager](../ci/prepare_release.py) from a clean, reviewed checkout. For a protected key store, pass `-` and supply the PEM on standard input.
 
 ```sh
-python -B ci/prepare_release.py v1.1.0 /offline/soliobridge.pem
+python -B ci/prepare_release.py v1.2.0 /offline/soliobridge.pem
 ```
 
-Review the seven output files under `dev/work/linux/release/v1.1.0/` and attach them together to the matching GitHub tag. The [signer](../ci/sign-update.cjs) signs the board-specific manifest including the source archive’s size and SHA-256. The signed `.sbu`, desktop installers and third-party source bundle have separate entries in `SHA256SUMS`. Never sign or publish a personalized image.
+Review the seven output files under `dev/work/linux/release/v1.2.0/` and attach them together to the matching GitHub tag. The [signer](../ci/sign-update.cjs) signs the board-specific manifest including the source archive’s size and SHA-256. The signed `.sbu`, desktop installers and third-party source bundle have separate entries in `SHA256SUMS`. Never sign or publish a personalized image.
 
-On the trusted PC, use the tool from the **currently installed release** to revalidate the saved manifest and download the exact signed archive to a new file.
+On the trusted PC, use the tool from the **currently installed release** to verify the published source manifest and download the exact signed archive to a new file.
 
 ```sh
-node linux/updates.cjs download APPROVAL.json NEW.tar.gz
+node linux/updates.cjs download SolioBridge-BridgeMT-V1.1.json NEW.tar.gz
 ```
 
 Only after verification succeeds, extract to a fresh directory. Follow the [personalized upgrade procedure](../docs/usb-flash.md#updating-p6-with-a-personalized-ethernet-build) from those sources with `CURRENT` to retain the factory addresses and HTTPS identity. Confirm installation explicitly with `--install` after the dry run. The dashboard cannot write to its mounted root.

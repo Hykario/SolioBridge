@@ -87,10 +87,6 @@ pub(super) fn components(archive: &[u8], mut inputs: BTreeMap<String, Vec<u8>>) 
         };
         ensure!(files.insert(dest, (mode, bytes)).is_none());
     }
-    if let Some(bundle) = inputs.remove("matter.mjs") {
-        ensure!((1..=MAX_FILE).contains(&bundle.len()));
-        files.insert("opt/matter.mjs".into(), (0o644, bundle));
-    }
     ensure!(inputs.is_empty());
     Ok(files)
 }

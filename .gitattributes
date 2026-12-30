@@ -31,3 +31,6 @@
 /linux/*.html text eol=lf
 /linux/Inter-LICENSE.txt text eol=lf
 /linux/package-lock.json text eol=lf
+/linux/matter/package-lock.json text eol=lf
+/linux/matter/SHA256SUMS text eol=lf
+/linux/matter/*.mjs text eol=lf

@@ -32,6 +32,14 @@ CACHE_LAYOUT = {
 CLEANER = Path(__file__).with_name("p8-cleanup.sh")
 
 
+def archive_path(path):
+    """Resolve the same two backup layouts as the desktop restore action."""
+    folder = path / "release" if (path / "release/first.img").is_file() else path
+    if not all((folder / "release" / marker).is_file() for marker in ("PRIVATE", "PERSISTENT")):
+        raise ValueError("Select the installer backup or the installed private release archive")
+    return folder
+
+
 def inspect(image, request):
     # All requests are constants or use decimal inode numbers, never arbitrary
     # file names from the volume. Keep private file contents out of the console.
@@ -200,31 +208,46 @@ def review(image, identity, expected):
     return digest, trees
 
 
-def maintenance(board, ip, folder, job, identity, expected, remove):
-    before = flash.rehearse_restore(board, ip, folder, job)
-    if not before:
-        raise ValueError("Missing live snapshot")
-    digest, trees = review(before, identity, expected)
+def check_installed(board, job):
     # Recovery permits an interrupted p6 install. Cache cleanup requires the
     # entire installed prefix to match this archive, including the TLS identity.
     prefix = board.shell(f"dd if=/dev/mmcblk0p6 bs=4096 count={len(job.custom) // 4096} "
                          "2>/dev/null | sha256sum", timeout=120)
     if prefix.split()[:1] != [hashlib.sha256(job.custom).hexdigest()]:
         raise ValueError("Current release does not match this archive")
+
+
+def check_cleaned(image, identity, trees):
+    if snapshot(image, identity)[1] != trees or b"/SStarOta.bin.gz/" in inspect(
+        image, "ls -p /.bridge/ota/downloaded"
+    ):
+        raise ValueError("Post-cleanup check failed. Preserve both snapshots")
+
+
+def maintenance(board, ip, folder, job, identity, expected, remove):
+    before = flash.rehearse_restore(board, ip, folder, job)
+    if not before:
+        raise ValueError("Missing live snapshot")
+    digest, trees = review(before, identity, expected)
+    check_installed(board, job)
     print("Verified the recovery path, live p8 snapshot and stock-matching OTA cache.")
     if not remove:
         return
+    if flash.plan(folder) != job:
+        raise ValueError("Recovery archive changed before cleanup")
     data.guard(board)
     stage_file(board, CLEANER.read_bytes(), "/tmp/cleanup.sh")
     reply = board.shell(f"sh /tmp/cleanup.sh {digest} {expected}", timeout=300)
     if "BRIDGE_CACHE_REMOVED" not in reply.splitlines():
         raise ValueError("Unconfirmed cleanup. Keep the original snapshot")
-    after = data.snapshot(board, ip, folder)
-    if snapshot(after, identity)[1] != trees or b"/SStarOta.bin.gz/" in inspect(
-        after, "ls -p /.bridge/ota/downloaded"
-    ):
-        raise ValueError("Post-cleanup check failed. Preserve both snapshots")
-    print("Removed only the downloaded OTA. Protected files and volume identity match.")
+    # Rehearse from the cleaned volume too. This checks every changed p8
+    # extent and binds the rest of the disk, including factory p7, to stock.
+    after = flash.rehearse_restore(board, ip, folder, job)
+    if not after or after == before:
+        raise ValueError("Missing separate post-cleanup snapshot")
+    check_installed(board, job)
+    check_cleaned(after, identity, trees)
+    print("Downloaded OTA removed. Protected files, volume identity and stock recovery checks passed.")
 
 
 if __name__ == "__main__":
@@ -235,6 +258,7 @@ if __name__ == "__main__":
     source.add_argument("--port", help="boot read-only p7 and capture current p8")
     parser.add_argument("--remove-cached-ota", action="store_true", help="delete only the verified OTA cache on p8")
     args = parser.parse_args()
+    args.archive = archive_path(args.archive)
     if args.remove_cached_ota and not args.port:
         parser.error("Deletion requires a new live snapshot and recovery rehearsal")
     if not all(shutil.which(tool) for tool in ("debugfs", "e2fsck")):
@@ -252,7 +276,7 @@ if __name__ == "__main__":
         with open_port(args.port) as uart:
             board = Console(uart)
             board.bootstrap = bootstrap
-            print("Connect trusted wired Ethernet and power-cycle the spare bridge now.", flush=True)
+            print("Keep wired Ethernet connected. Select Restart bridge on the dashboard now.", flush=True)
             board.boot(recovery=True)
             ip = board.prepare()
             flash.stage(board, ip, job)
