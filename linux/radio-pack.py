@@ -8,9 +8,10 @@ from pathlib import Path
 import subprocess
 import sys
 import tarfile
+import tempfile
 import urllib.request
 
-from bridge_clone import OFFSET, SIZE, check_kernel, check_layout, squashfs
+from bridge_clone import OFFSET, SIZE, check_kernel, check_layout, save_version, stock_size, stock_version
 
 HERE = Path(__file__).resolve().parent
 CACHE = HERE.parent / "dev/work/linux"
@@ -58,6 +59,42 @@ def package(name, digest):
             install(binary, tar.extractfile(entry).read(), 0o755)
 
 
+def read_stock(root, manifest):
+    # Use only regular files in a complete reviewed set. Never mix variants.
+    listing = subprocess.check_output(
+        ["unsquashfs", "-lln", root, "lib/firmware/aic8800D80", "lib/modules", "etc/profile"],
+        text=True,
+    ).splitlines()
+    regular = set()
+    firmware = set()
+    for line in listing:
+        _, separator, name = line.partition(" squashfs-root/")
+        if not separator:
+            continue
+        if line.startswith("-"):
+            regular.add(name)
+        if name.startswith("lib/firmware/aic8800D80/"):
+            firmware.add(name)
+
+    def read(name):
+        return subprocess.check_output(["unsquashfs", "-no-wildcards", "-cat", root, name])
+
+    profile = read("etc/profile").decode("ascii", "replace") if "etc/profile" in regular else ""
+    for variant in manifest["variants"]:
+        pins = manifest["common"] | variant
+        if not pins.keys() <= regular or firmware != {p for p in pins if p.startswith("lib/firmware/")}:
+            continue
+        files = {}
+        for name, digest in pins.items():
+            payload = read(name)
+            if hashlib.sha256(payload).hexdigest() != digest:
+                break
+            files[name] = payload
+        else:
+            return stock_version(profile), files
+    raise ValueError("Unrecognized SONOFF radio drivers or firmware")
+
+
 def main(stock):
     if os.geteuid() == 0 or not Path("etc/bridge-stock-root").is_file():
         raise ValueError("Run as a regular user inside the extracted Bridge-MT root")
@@ -69,17 +106,18 @@ def main(stock):
         check_layout(f)
         check_kernel(f)
         f.seek(OFFSET)
-        if squashfs(f.read(96)) != (6180, 81089774):
-            raise ValueError("Expected the original SONOFF V1.1.0 p6")
-    manifest = json.loads((HERE / "radio-pack.json").read_text())
-    # The caller has already checked both stock captures. Read only the
-    # approved drivers and firmware from p6, never the configured data on p8.
-    for name, digest in manifest["stock"].items():
-        payload = subprocess.check_output(
-            ["unsquashfs", "-o", str(OFFSET), "-no-wildcards", "-cat", stock, name]
-        )
-        if hashlib.sha256(payload).hexdigest() != digest:
-            raise ValueError(f"Unexpected stock radio file: {name}")
+        used = stock_size(f.read(96))
+        manifest = json.loads((HERE / "radio-pack.json").read_text())
+        # Restrict unsquashfs to the stock root, even for malformed offsets.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "p6.sqfs"
+            f.seek(OFFSET)
+            root.write_bytes(f.read(used))
+            version, files = read_stock(root, manifest)
+        f.seek(0)
+        digest = hashlib.file_digest(f, "sha256").hexdigest()
+    save_version(stock.parent, version, digest)
+    for name, payload in files.items():
         install(name, payload, 0o644)
     for name, digest in manifest["alpine"].items():
         package(name, digest)

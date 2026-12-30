@@ -24,6 +24,7 @@ test("Corrupt settings keep physical reset available without starting enrollment
     };
     const load = (name) => {
       if (name === "node:fs") return fs;
+      if (name === "./gateway-settings.cjs") return require("../linux/gateway-settings.cjs");
       if (name === "./snapshot.cjs") return { store: () => ({ finish() {} }) };
       if (name === "./panel.cjs") return { start(opts) { panel = opts; } };
       if (name === "./owner.cjs") {

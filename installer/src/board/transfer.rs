@@ -174,7 +174,12 @@ impl Board {
         ensure!(
             matches!(
                 target,
-                "/tmp/trial/run/read.cjs" | "/tmp/p6.sh" | "/tmp/p8.sh"
+                "/tmp/trial/run/read.cjs"
+                    | "/tmp/p6.sh"
+                    | "/tmp/p8.sh"
+                    | "/tmp/trial/run/snapshot.cjs"
+                    | "/tmp/trial/run/gateway-settings.cjs"
+                    | "/tmp/trial/run/recovery-export.cjs"
             ),
             "Unexpected RAM staging path."
         );
@@ -240,7 +245,7 @@ impl Board {
         transfer: impl FnOnce(&mut SslStream<TcpStream>) -> Result<()>,
     ) -> Result<()> {
         ensure!(
-            ip.is_private() && matches!(mode, "stage" | "backup" | "data"),
+            ip.is_private() && matches!(mode, "stage" | "backup" | "data" | "p6" | "json"),
             "Invalid bridge transfer."
         );
         let port = OsRng.gen_range(35000u16..55000);
@@ -283,7 +288,10 @@ impl Board {
         progress: &mut dyn FnMut(u64) -> Result<()>,
     ) -> Result<()> {
         ensure!(
-            matches!((mode, size), ("backup", SIZE) | ("data", LENGTH)),
+            matches!(
+                (mode, size),
+                ("backup", SIZE) | ("data", LENGTH) | ("json", 1..=8_388_608)
+            ),
             "Invalid backup size."
         );
         let mut options = OpenOptions::new();
@@ -388,6 +396,33 @@ impl Board {
         self.stage_helper()
     }
 
+    fn unmount_helper(&mut self) -> Result<()> {
+        for suffix in ["/run", "/dev", "/sys", "/proc", ""] {
+            self.run(&format!("umount /tmp/trial{suffix}"))?;
+        }
+        self.run("rmdir /tmp/trial && echo 1 >/sys/block/zram0/reset")?;
+        Ok(())
+    }
+
+    // Inspect the installed system as data only. Never boot it or mount it
+    // as the transfer helper, even when its filesystem appears intact.
+    pub fn read_p6(&mut self, ip: Ipv4Addr, public: &[u8]) -> Result<Vec<u8>> {
+        self.upload_public(ip, public)?;
+        self.mount_helper()?;
+        let size = crate::disk::LIMIT;
+        let mut bytes = Vec::with_capacity(size as usize);
+        let activity = self.activity.clone();
+        self.channel(ip, "p6", |tls| {
+            receive_exact(tls, &mut bytes, size, &mut |n| {
+                activity.transfer("Reading partition 6 over TLS", n, size);
+                Ok(())
+            })
+        })?;
+        self.verify("/dev/mmcblk0p6", &digest(&bytes))?;
+        self.unmount_helper()?;
+        Ok(bytes)
+    }
+
     fn mount_private(&mut self, ip: Ipv4Addr, public: &[u8], private: &[u8]) -> Result<String> {
         ensure!(
             !private.is_empty() && private != public,
@@ -405,10 +440,7 @@ impl Board {
         let hash = digest(private);
         self.verify("/tmp/bridge.sq", &hash)?;
         self.activity.done("Private image checksum verified");
-        for suffix in ["/run", "/dev", "/sys", "/proc", ""] {
-            self.run(&format!("umount /tmp/trial{suffix}"))?;
-        }
-        self.run("rmdir /tmp/trial && echo 1 >/sys/block/zram0/reset")?;
+        self.unmount_helper()?;
         self.mount_received(private.len(), &hash)
     }
 
@@ -447,16 +479,19 @@ impl Board {
         &mut self,
         ip: Ipv4Addr,
         public: &[u8],
-        custom: &[u8],
-        original: &[u8],
+        job: &crate::disk::Plan,
     ) -> Result<String> {
-        ensure!(custom.len() == original.len(), "Mismatched recovery range.");
-        let build = self.mount_private(ip, public, custom)?;
+        job.check_range()?;
+        let build = self.mount_private(ip, public, &job.custom)?;
         self.mount_helper()?;
-        self.send_image(ip, original, "Sending the original system data over TLS")?;
+        self.send_image(
+            ip,
+            &job.original,
+            "Sending the original system data over TLS",
+        )?;
         self.activity
             .doing("Checking the recovery data checksum in RAM");
-        self.verify("/tmp/trial/run/original", &digest(original))?;
+        self.verify("/tmp/trial/run/original", &digest(&job.original))?;
         self.activity.done("Recovery data verified in RAM");
         Ok(build)
     }

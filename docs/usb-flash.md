@@ -1,10 +1,22 @@
 # SolioBridge installation and hardware tests on Bridge-MT V1.1
 
-[Desktop installer](../firmware/README.md#desktop-installer) · [Ethernet upgrade](#updating-p6-with-a-personalized-ethernet-build) · [Restore SONOFF](../firmware/README.md#restore-sonoff) · [UART wiring](#confirmed-u-boot-console-access) · [Partition map](#live-storage-inspection)
+[Desktop installer](install.md) · [Ethernet upgrade](#updating-p6-with-a-personalized-ethernet-build) · [Restore SONOFF](restore.md#restore-sonoff) · [UART wiring](#confirmed-u-boot-console-access) · [Partition map](#live-storage-inspection)
 
 ## Firmware readiness check
 
 The physical Bridge-MT V1.1 running SONOFF V1.1.0, SDK 197, booted the custom XZ SquashFS from the start of p6. The installer uses UART and wired Ethernet. **Leave the FLASH jumper open.** Preserve IPL, IPL_CUST, TF-A, OP-TEE, U-Boot, the signed kernel on p5 and the factory filesystem on p7. Recovery depends on them.
+
+Compatibility depends on the Bridge-MT U-Boot banner, exact boot command and arguments, authenticated Linux `6.1.111-rt42`, [480 MiB partition map](#live-storage-inspection), working p7 recovery and a complete [radio file set](#updating-p6-with-a-personalized-ethernet-build). The SDK build number and SONOFF version may vary. The installer bounds both nested kernel images by the bootloader read size, checks both header and payload CRCs and requires the 288-byte trailer. It reads the stock SquashFS length from p6 and limits extraction to that filesystem.
+
+### Offline stock firmware tests
+
+The Windows builder produced personalized images and verified recovery archives for V1.1.0, V1.2.0 and V1.3.0. The Linux tools checked the disk plans and staged the radio files for all three. For the two newer versions, the tests overlaid the [stock OTA p6 images](software.md#v120-package-observed-on-v11) on temporary copies of the V1.1.0 captures. The boot chain, p7 and p8 came from those captures. **Boot, radio operation, installation and restoration on V1.2.0 and V1.3.0 remain untested on hardware.**
+
+| Stock p6 version | SquashFS bytes used | Verified radio files |
+| --- | ---: | ---: |
+| V1.1.0 | 81,089,774 | 18 |
+| V1.2.0 | 83,620,390 | 19 |
+| V1.3.0 | 86,507,874 | 19, identical to V1.2.0 |
 
 ### Physical tests on stock V1.1.0, SDK build 197
 
@@ -59,7 +71,7 @@ In a **file-only simulation** with the same two releases and a copy of the captu
 
 **Physical stock restore**
 
-The operator confirmed installation and SONOFF restoration on the physical bridge with the [standalone Windows installer](../firmware/README.md#desktop-installer), as well as successful recovery from an interrupted installation. The interruption point and power conditions were not recorded. The earlier WSL-based installer also passed installation and restoration. [Upgrades](#updating-p6-with-a-personalized-ethernet-build) use a separate manual procedure.
+The operator confirmed installation and SONOFF restoration on the physical bridge with the [standalone Windows installer](install.md), as well as successful recovery from an interrupted installation. The interruption point and power conditions were not recorded. The earlier WSL-based installer also passed installation and restoration. [Upgrades](#updating-p6-with-a-personalized-ethernet-build) use a separate manual procedure.
 
 In a separate test after an orderly restart, the [Python recovery routines](../linux/bridge_flash.py) used p7 to save the unmounted p8. A separate copy passed `e2fsck -fn` and contained one paired device in the Zigbee2MQTT database. Recovery restored and verified four 16 MiB regions on p8 and the 49,954,816-byte prefix on p6. Before reboot, the SHA-256 of all 503,316,480 bytes matched the original stock capture. U-Boot authenticated the kernel. The bridge returned at a different DHCP address. Its Ethernet MAC matched the factory record bound to the stock capture, and `bridgemt.local` served the original SONOFF web app 2.6.0.12.
 
@@ -93,7 +105,7 @@ For a **first installation**, run `python linux/bridge_macs.py --port PORT STOCK
 
 Run `bash firmware/prepare.sh STOCK NEW IP`. For the same board at the same address, `bash firmware/prepare.sh STOCK NEW IP CURRENT` reuses the current access files. The [preparation script](../firmware/prepare.sh) verifies both stock reads, copies them to the new archive and checks the published bootstrap against its pinned SHA-256. It extracts the base, installs the gateway, dashboard and HTTPS code from this checkout, then repacks the XZ filesystem with [board-root.sh](../linux/board-root.sh). It checks the partition map, kernel CRCs and release before exiting. It never opens a serial port.
 
-The [radio packer](../linux/radio-pack.py) adds the stock `aic_load_fw`, `aic8800_fdrv` and `aic_btusb` modules for Linux `6.1.111-rt42` and 15 files from `/lib/firmware/aic8800D80/`. It extracts only the [listed radio files](../linux/radio-pack.json) from p6 in `NEW/first.img` and checks each digest. Use the same board's original V1.1.0 capture. Keep development kernel modules out of this build. The [Alpine packages](../firmware/README.md#requirements) supply only `hostapd`, `hostapd_cli` and `dnsmasq`.
+The [radio packer](../linux/radio-pack.py) adds the stock `aic_load_fw`, `aic8800_fdrv` and `aic_btusb` modules for Linux `6.1.111-rt42` and 15 (V1.1.0) or 16 (V1.2.0 and V1.3.0) files from `/lib/firmware/aic8800D80/`. It extracts only the [listed radio files](../linux/radio-pack.json) from p6 in `NEW/first.img` and checks each digest. Use the same board's original capture. The three modules match across all three releases. V1.2.0 changes ten firmware or configuration files and adds `fw_patch_8800d80_u02_ext1.bin`. A new set requires review of all files together before adding its hashes. Keep development kernel modules out of this build. The [Alpine packages](../firmware/README.md#requirements) supply only `hostapd`, `hostapd_cli` and `dnsmasq`.
 
 [Provisioning](../linux/ethernet_access.py) creates a self-signed certificate valid for 365 days and uses the board’s factory Ethernet and Wi-Fi addresses. For upgrades pass `CURRENT` to preserve the installed addresses and HTTPS identity. Use `NEW/access/eth0` and `NEW/access/wlan0` for separate DHCP reservations. The private key, certificate, MAC addresses and fingerprint of the original p8 filesystem UUID go into `NEW/release/root.squashfs`. The administrator chooses a password on the bridge. The image contains no default password or password verifier.
 
@@ -112,13 +124,13 @@ The [radio packer](../linux/radio-pack.py) adds the stock `aic_load_fw`, `aic880
 
 The physical test installed the basic root first, then upgraded it using the previous release as the starting state. The direct stock-to-Ethernet path uses the same disk checks and was exercised offline. The installer checks the complete current disk, writes only the new p6 prefix, verifies the entire disk against the expected result and reboots. Confirm `storage` is `p8` in the health response. For the built-in coordinator with local MQTT and `gateway` reporting `Running`, run `python tests/test_ethernet.py IP --access NEW/access --running`. For onboarding omit `--running`. See [browser access](../linux/README.md#browser-access-over-ethernet) for the URLs and certificate check.
 
-**To return to stock**, use [Restore SONOFF](../firmware/README.md#restore-sonoff) with the latest attempted personalized release archive or follow the [recovery CLI procedure](../linux/README.md#write-or-restore-p6). Restoring stock also replaces the current contents of p8. Keep the saved p8 snapshot private.
+**To return to stock**, use [Restore SONOFF](restore.md#restore-sonoff) with the latest attempted personalized release archive or follow the [recovery CLI procedure](../linux/README.md#write-or-restore-p6). Restoring stock also replaces the current contents of p8. Keep the saved p8 snapshot private.
 
 If a proposed release is shorter than the installed one, the installer refuses the upgrade. This protects the rollback range. Use the current archive to restore stock first. Stock startup can change the data partition. If the disk no longer matches, preserve the original archive, repeat the stock backup procedure for the changed disk and prepare a fresh release before trying another install. Never override a disk hash failure.
 
 ## Confirmed U-Boot console access
 
-Use the [shield-side solder points and CH340 wiring diagram](README.md#shield-side). Verify 3.3 V logic compatibility in both directions. Connect GND to GND, TX1 to CH340 RXD and RX1 to CH340 TXD. Leave adapter supply pins disconnected and power the board over USB-C.
+Use the [shield-side solder points and CH340 wiring diagram](hardware.md#shield-side). Verify 3.3 V logic compatibility in both directions. Connect GND to GND, TX1 to CH340 RXD and RX1 to CH340 TXD. Leave adapter supply pins disconnected and power the board over USB-C.
 
 At 115200 baud, 8N1 with no flow control, the launcher sends one Space as soon as `In:    serial` appears. This interrupted the zero-second countdown on U-Boot 2021.10, SDK 197, and produced the `SigmaStar #` prompt. Ethernet became available under Linux. Let the launcher handle the console during installation.
 
@@ -157,7 +169,7 @@ U-Boot identified MSC 0 as LYXSD SD NAND on a four-bit, 48 MHz bus. Linux report
 - **Before p1**, sector 632 contains U-Boot environment strings including `bootcmd` and `bootargs`. Keep the entire disk capture. Partition files alone omit this region.
 - **p1** contains separate U-Boot and OP-TEE device trees. Offline decompilation found a four-bit, 48 MHz MMC0 configuration in U-Boot. Its power and card-detect pads are both `0xffff`, while Linux specifies PAD16 and PAD15. Do not copy the Linux power settings into a replacement loader without board measurements.
 - **p5** contains two nested legacy images. Both header and payload CRCs passed. The outer payload spans 3,855,108 bytes. The ARM64 header at byte 64 reports 3,854,756 payload bytes, with load and entry addresses of `0x20200000`. XZ data begins at byte 128. Preserve the 288-byte trailer beginning with `SSTARSBT`. Its complete format is unverified.
-- **Stock p6** uses SquashFS 4.0 with XZ, 128 KiB blocks, 6,180 inodes and 81,089,774 bytes used. The default boot arguments select `init=/linuxrc` and `console=null`. **p7** reports 13,807,740 bytes used. Keep these read-only boot filesystems separate from application data.
+- **V1.1.0 stock p6** uses SquashFS 4.0 with XZ, 128 KiB blocks, 6,180 inodes and 81,089,774 bytes used. The default boot arguments select `init=/linuxrc` and `console=null`. **p7** reports 13,807,740 bytes used. Keep these read-only boot filesystems separate from application data.
 
 ### Partition 8
 
@@ -217,13 +229,13 @@ On SDK 197, `ufu 0` with a USB-C data cable exposed **GCREADER UBOOT USB Device*
 
 **Never initialize, format or copy files to this 512-byte device.** In the SDK's `boot/cmd/sstar/ufu/f_firmware_update.c`, SCSI READ(10) returns 512 zero bytes and the capacity handler reports zeros. This interface cannot supply a disk backup. U-Boot did not list mass-storage export (`ums`).
 
-With the shield facing up and Ethernet on the left, the [USB test pads](README.md#other-shield-side-markings) sit above the Ethernet socket. Look for DM and DP on the left, VBUS and GND on the right. The enumeration test used the USB-C socket.
+With the shield facing up and Ethernet on the left, the [USB test pads](hardware.md#other-shield-side-markings) sit above the Ethernet socket. Look for DM and DP on the left, VBUS and GND on the right. The enumeration test used the USB-C socket.
 
 ## FLASH pad measurements
 
-On the [component side](README.md#component-side), locate the empty switch footprint below SDO. Orient the FLSD chip to the left and FLASH lettering to the right. The measurements below call the upper-right silver pad A and the lower-left pad B.
+On the [component side](hardware.md#component-side), locate the empty switch footprint below SDO. Orient the FLSD chip to the left and FLASH lettering to the right. The measurements below call the upper-right silver pad A and the lower-left pad B.
 
-On the [shield side](README.md#shield-side), orient the Ethernet socket to the left above the blue capacitor. The leftmost gold pad in the 3V3, 1V8 and CPU row is 3V3. The single FLASH pad below that row connects to B.
+On the [shield side](hardware.md#shield-side), orient the Ethernet socket to the left above the blue capacitor. The leftmost gold pad in the 3V3, 1V8 and CPU row is 3V3. The single FLASH pad below that row connects to B.
 
 | Probe points | Resistance |
 | --- | ---: |

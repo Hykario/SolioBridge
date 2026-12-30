@@ -18,9 +18,9 @@ PUBLIC = Path(__file__).resolve().parents[1] / "firmware/root.squashfs"
 PUBLIC_SHA256 = "0901776ff29c6bb3a973154ba884b908d735cf4fa9e3cfc70ebdbb52799449fe"
 
 
-# Exact V1.1 unit, SDK 197. A firmware update requires a fresh review.
-VERSION = (
-    b"U-Boot 2021.10 (Sep 23 2026 - 03:13:58 +0000), Build: jenkins-Bridge-MT-SDK-197"
+BANNER = re.compile(
+    rb"U-Boot [0-9]{4}\.[0-9]{2} \([A-Za-z]{3} [ 0-9][0-9] [0-9]{4} - "
+    rb"[0-9]{2}:[0-9]{2}:[0-9]{2} [+-][0-9]{4}\), Build: jenkins-Bridge-MT-SDK-[0-9]{1,9}"
 )
 BOOTCMD = (
     "pwmled init 50 20 0; dcache on; fdisk -r 0:5 0x23000000 0 0x5000; "
@@ -147,7 +147,7 @@ class Console:
         """Interrupt one fresh boot. Recovery uses the second read-only root."""
         self.uart.reset_input_buffer()
         banner = self._read(rb"In:    serial", timeout, "fresh startup", waiting)
-        if VERSION not in banner.splitlines() or b"fdisk read" in banner:
+        if not any(map(BANNER.fullmatch, banner.splitlines())) or b"fdisk read" in banner:
             raise ValueError("Unexpected board version or missed boot window")
         self._send(b" ")
         self._read(rb"\nSigmaStar # ", 8, "autoboot interrupt")
@@ -213,6 +213,8 @@ class Console:
         self.quiet_console()
         run("mount -t sysfs sysfs /sys")
         run("grep -q '^/dev/root / squashfs ro,' /proc/mounts")
+        if run("uname -r") != "6.1.111-rt42":
+            raise ValueError("Kernel does not match the Bridge-MT radio drivers")
         for node, expected in (
             ("mmcblk0/size", "983040"),
             ("mmcblk0/mmcblk0p6/start", "60559"),

@@ -33,7 +33,7 @@ pub enum Mode {
 }
 pub enum Success {
     Installed(Ipv4Addr, String),
-    Restored,
+    Restored(Option<PathBuf>),
 }
 pub enum Action {
     Busy,
@@ -42,7 +42,7 @@ pub enum Action {
     Tap(u64),
     Ready(Sender<()>),
     Retry(Sender<()>),
-    Restore(Sender<()>),
+    Archive(Sender<PathBuf>),
 }
 pub struct Step {
     pub index: usize,
@@ -104,7 +104,7 @@ pub fn public_error(e: &anyhow::Error, step: usize, restore: bool) -> String {
         return msg.to_string();
     }
     match (restore,step) {
-        (true,0)=>"Select this bridge’s latest installation folder. Both stock images, checksums and private release must be intact.",
+        (true,0)=>"Select a complete backup for this bridge. Both stock images, checksums and private release must be intact.",
         (false,0)=>"Check the installer checksum and free space on the PC.",
         (_,1)=>"Check the CH340 connection, TX and RX, board version and Ethernet. Close other serial tools and reconnect USB-C only at the prompt.",
         (true,2)=>"The unmounted data partition could not be matched to the selected archive.",
@@ -219,13 +219,13 @@ impl Job {
     fn busy(&mut self, index: usize, title: &str, message: &str) -> Result<()> {
         self.show(index, title, message, Action::Busy)
     }
-    fn prompt(
+    fn prompt<T>(
         &mut self,
         index: usize,
         title: &str,
         message: &str,
-        action: fn(Sender<()>) -> Action,
-    ) -> Result<()> {
+        action: fn(Sender<T>) -> Action,
+    ) -> Result<T> {
         let (tx, rx) = mpsc::channel();
         self.show(index, title, message, action(tx))?;
         let limit = Instant::now() + Duration::from_secs(600);
@@ -236,9 +236,10 @@ impl Job {
                 Notice("The 10-minute confirmation window expired. Nothing was written.")
             );
             match rx.recv_timeout(Duration::from_millis(150)) {
-                Ok(()) => {
+                Ok(answer) => {
                     ensure!(Instant::now() < limit);
-                    return self.control.check();
+                    self.control.check()?;
+                    return Ok(answer);
                 }
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => anyhow::bail!("Window closed"),
@@ -322,6 +323,10 @@ impl Job {
             }
             self.control.check()
         })?;
+        activity.doing("Reading the stock firmware version and checking radio files");
+        let original = builder::prepare(&folder, &capture)?;
+        let version = original.version.clone();
+        activity.done("Saved the stock firmware details and verified the radio files");
         self.busy(
             3,
             "Reading factory identity",
@@ -341,7 +346,7 @@ impl Job {
             "Preparing the wireless drivers, voice prompts and a unique HTTPS certificate.",
         )?;
         activity.doing("Building and verifying the private firmware image on this PC");
-        builder::build(&folder, &public, &capture, ip)?;
+        builder::build(&folder, &public, &capture, ip, original)?;
         activity.done("Private firmware image built");
         activity.doing("Comparing the new release with both SONOFF backups");
         let job = disk::plan(&release)?;
@@ -367,7 +372,7 @@ impl Job {
         bundle::save_tools(&release)?;
         activity.done("Recovery tools saved with the private backup");
         activity.doing("Saving the complete backup in Documents");
-        let saved = backups::publish(&folder, &destination, now)
+        let saved = backups::publish(&folder, &destination, now, &version)
             .map_err(|_| Notice("Could not save the backup in Documents. Keep the staging folder shown below. Check free space and folder permissions."))?;
         let release = saved.join("release");
         let access = release.join("access");
@@ -397,7 +402,7 @@ impl Job {
             "Restarting into maintenance and staging the tested firmware and recovery files.",
         )?;
         let address = board.maintenance()?;
-        ensure!(board.stage(address, &public, &job.custom, &job.original)? == build);
+        ensure!(board.stage(address, &public, &job)? == build);
         activity.done("Staged firmware matches the tested build");
         self.busy(
             5,
@@ -428,6 +433,30 @@ impl Job {
         Ok(Success::Installed(address, fingerprint))
     }
 
+    fn change_archive(
+        &mut self,
+        activity: &Reporter,
+        identity: &str,
+    ) -> Result<(PathBuf, Vec<u8>, disk::Plan)> {
+        let mut reason = "Changes beyond this backup’s firmware could not be verified as a larger SolioBridge update. Choose the folder from this bridge’s latest attempted write. Keep power connected.";
+        loop {
+            let path = self.prompt(2, "Choose another backup", reason, Action::Archive)?;
+            self.busy(
+                2,
+                "Checking the new backup",
+                "Verifying both disk copies and the private firmware.",
+            )?;
+            match recovery(&path, activity) {
+                Ok(candidate) if candidate.2.identity == identity => {
+                    let _ = self.events.send(Event::Folder(path));
+                    return Ok(candidate);
+                }
+                Ok(_) => reason = "This backup belongs to a different data volume. Keep power connected and choose a backup for this bridge.",
+                Err(_) => reason = "Could not verify this folder. Select a complete private backup with at least 362 MiB free on its drive. Keep power connected.",
+            }
+        }
+    }
+
     fn restore(&mut self, archive: &Path) -> Result<Success> {
         self.busy(
             0,
@@ -435,7 +464,7 @@ impl Job {
             "Checking both full disk copies, recovery files and the personalized firmware.",
         )?;
         let activity = Reporter::new(self.events.clone());
-        let (folder, public, job) = recovery(archive, &activity)?;
+        let (mut folder, mut public, mut job) = recovery(archive, &activity)?;
         let _ = self.events.send(Event::Folder(archive.to_owned()));
         let mut board = self.connect(true)?;
         self.busy(
@@ -444,16 +473,30 @@ impl Job {
             "Checking the identity of the unmounted data partition.",
         )?;
         let ip = board.prepare()?;
-        disk::check_volume(&mut board, &job.identity)?;
+        loop {
+            disk::check_volume(&mut board, &job.identity)?;
+            if disk::covers_p6(&mut board, ip, &public, &folder, &mut job).map_err(|_| {
+                Notice("Could not verify partition 6. Check Ethernet, the serial connection and the backup files.")
+            })? {
+                break;
+            }
+            (folder, public, job) = self.change_archive(&activity, &job.identity)?;
+        }
         self.busy(
             3,
             "Loading recovery in RAM",
             "Staging the original system over encrypted Ethernet.",
         )?;
-        board.stage(ip, &public, &job.custom, &job.original)?;
+        board.stage(ip, &public, &job)?;
         self.busy(4,"Saving your current data","Backing up partition 8 and rehearsing the restore without writing. This takes several minutes.")?;
         let saved = disk::rehearse_restore(&mut board, ip, &folder, &job)?;
-        self.prompt(5,"Restore original SONOFF?","Your settings backup and rollback checks passed. Restoring replaces SolioBridge and current settings with the original disk contents. The Zigbee radio keeps its state. Confirm within ten minutes.",Action::Restore)?;
+        self.busy(
+            5,
+            "Saving the SolioBridge backup",
+            "Checking the saved gateway settings and Zigbee2MQTT files.",
+        )?;
+        let json = disk::save_dashboard_backup(&mut board, ip, &saved, &job.identity)
+            .map_err(|_| Notice("Could not verify the SolioBridge JSON backup. No flash writes started. Keep the data snapshot and check the gateway and coordinator files."))?;
         self.control.lock()?;
         self.busy(6,"Restoring SONOFF","Keep power connected. Rechecking your backups, restoring partitions 8 and 6, then verifying all 480 MiB. This may take ten minutes.")?;
         disk::finish_restore(&mut board, ip, &folder, &job, &saved)?;
@@ -464,7 +507,7 @@ impl Job {
             "All 480 MiB matched the original backup. Checking kernel authentication.",
         )?;
         board.restart(None)?;
-        Ok(Success::Restored)
+        Ok(Success::Restored(json))
     }
 }
 
@@ -520,18 +563,40 @@ mod tests {
         assert!(worker.join().unwrap().is_err());
     }
     #[test]
-    fn disconnected_approval_window_stops_restore() {
+    fn invalid_replacement_reprompts_and_cancellation_stays_read_only() {
         let (events, rx) = mpsc::channel();
+        let control = Control::default();
         let mut job = Job {
             events,
             port: String::new(),
-            control: Control::default(),
-            index: 5,
+            control: control.clone(),
+            index: 2,
         };
-        drop(rx);
-        assert!(job.prompt(5, "", "", Action::Restore).is_err());
-        assert!(!job.control.locked());
+        let worker = thread::spawn(move || job.change_archive(&Reporter::default(), "unit"));
+        let next_folder = || loop {
+            match rx.recv_timeout(Duration::from_secs(5)).unwrap() {
+                Event::Progress(Step {
+                    index: 2,
+                    action: Action::Archive(tx),
+                    ..
+                }) => break tx,
+                Event::Progress(Step {
+                    index: 2,
+                    action: Action::Busy,
+                    ..
+                }) => {}
+                _ => panic!("unexpected progress before a valid archive"),
+            }
+        };
+        let invalid = tempfile::tempdir().unwrap();
+        next_folder().send(invalid.path().to_owned()).unwrap();
+        let retry = next_folder();
+        assert!(control.cancel());
+        assert!(worker.join().unwrap().is_err());
+        assert!(retry.send(invalid.path().to_owned()).is_err());
+        assert!(!control.locked());
     }
+
     #[test]
     fn only_allowlisted_messages_reach_ui() {
         for n in 0..8 {

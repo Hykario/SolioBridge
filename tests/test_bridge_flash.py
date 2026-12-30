@@ -40,9 +40,9 @@ class Fixture(unittest.TestCase):
         with first.open("xb") as image:
             image.seek(P5)
             kernel = uimage(b"\xfd7zXZ\0" + bytes(3854750), 22, 0x20200000, 3)
-            image.write(uimage(kernel + bytes(288), 2, 0, 0))
+            image.write(uimage(kernel + b"SSTARSBT" + bytes(280), 2, 0, 0))
             image.seek(P6)
-            image.write(superblock(6180, 81089774) + b"z" * (len(CUSTOM) - 96))
+            image.write(superblock(6466, 83620390) + b"z" * (len(CUSTOM) - 96))
             image.write(b"unchanged tail")
             image.truncate(SIZE)
         self.old = first.read_bytes()

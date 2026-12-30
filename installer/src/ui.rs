@@ -39,11 +39,19 @@ const RESTORE: [&str; 8] = [
     "Verify identity",
     "Load recovery",
     "Save current data",
-    "Confirm restore",
+    "Save backup JSON",
     "Restore SONOFF",
     "Verify reboot",
 ];
 const ICON: &[u8] = include_bytes!("../../docs/assets/icon.png");
+fn choose_archive() -> Option<PathBuf> {
+    let mut dialog = rfd::FileDialog::new().set_title("Select a complete backup for this bridge");
+    if let Ok(path) = backups::directory() {
+        dialog = dialog.set_directory(path);
+    }
+    dialog.pick_folder()
+}
+
 fn text(s: impl Into<String>, size: f32, color: Color32) -> RichText {
     RichText::new(s).size(size).color(color)
 }
@@ -324,16 +332,13 @@ impl App {
                 Ok(Event::Progress(step)) => {
                     if matches!(
                         step.action,
-                        Action::Ready(_) | Action::Retry(_) | Action::Restore(_) | Action::Power
+                        Action::Ready(_) | Action::Retry(_) | Action::Archive(_) | Action::Power
                     ) {
                         ask_attention(ctx);
                     }
                     if self.step.as_ref().is_none_or(|s| s.title != step.title) {
                         self.since = Instant::now();
-                        if matches!(
-                            step.action,
-                            Action::Busy | Action::Power | Action::Restore(_)
-                        ) {
+                        if matches!(step.action, Action::Busy | Action::Power) {
                             self.activity.current = None;
                         }
                     }
@@ -448,15 +453,21 @@ impl App {
                     );
                 }
                 ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
-                    ui.label(text("Stock 1.1.0   /   SDK 197", 13., muted));
+                    ui.label(text("Stock firmware check", 13., muted));
                     ui.add_space(4.);
-                    ui.label(text("SONOFF Bridge-MT V1.1", 14., WHITE));
+                    ui.label(text("SONOFF Bridge-MT", 14., WHITE));
                 });
             });
     }
     fn setup(&mut self, ui: &mut Ui) {
         let compact = ui.available_height() < 580.;
-        let gap = if compact { 8. } else { 14. };
+        // Leave room for a second line in the versioned backup path.
+        let gap = match (compact, self.restore) {
+            (true, true) => 4.,
+            (true, false) => 8.,
+            (false, true) => 10.,
+            (false, false) => 14.,
+        };
         ui.spacing_mut().interact_size.y = 24.;
         if compact {
             ui.spacing_mut().item_spacing.y = 4.;
@@ -496,7 +507,7 @@ impl App {
         });
         ui.add_space(gap);
         if self.restore {
-            section(ui,"Restore original SONOFF","Check that the selected backup belongs to this bridge. We’ll save the current settings and check recovery before asking you to confirm.");
+            section(ui,"Restore original SONOFF","Choose a complete backup for this bridge. After an interrupted write, use its latest folder. We’ll save your settings first.");
         } else {
             section(ui,"Connect your bridge","Start with an unmodified SONOFF bridge and wired Ethernet with DHCP. Wait for the power prompt before connecting USB-C.");
         }
@@ -548,12 +559,7 @@ impl App {
                 )
                 .clicked()
                 {
-                    let mut dialog =
-                        rfd::FileDialog::new().set_title("Select the latest installation folder");
-                    if let Ok(path) = backups::directory() {
-                        dialog = dialog.set_directory(path);
-                    }
-                    if let Some(folder) = dialog.pick_folder() {
+                    if let Some(folder) = choose_archive() {
                         self.archive = Some(folder);
                     }
                 }
@@ -588,7 +594,7 @@ impl App {
         ui.separator();
         ui.add_space(gap * 0.5);
         if self.restore {
-            ui.label(text("Checking recovery does not erase the bridge. You’ll confirm the restore separately.",15.,TEXT));
+            ui.label(text("Starting recovery replaces SolioBridge and current settings after all checks pass.",15.,TEXT));
         } else {
             ui.label(text("Private backups go to Documents › SolioBridge. If Documents syncs to the cloud, your backups will sync too.", 14., TEXT));
             ui.checkbox(&mut self.consent,text("Replace the SONOFF system on partition 6 after both backups and all tests pass.",15.,INK));
@@ -599,7 +605,7 @@ impl App {
             if button(
                 ui,
                 if self.restore {
-                    "Check recovery"
+                    "Start SONOFF restore"
                 } else {
                     "Install SolioBridge"
                 },
@@ -638,10 +644,28 @@ impl App {
             note(ui, &step.message);
             ui.add_space(12.);
         }
+        let mut submitted = false;
         let choice = match &step.action {
+            Action::Archive(tx) => {
+                if let Some(path) = &self.archive {
+                    ui.add(Label::new(text(path.display().to_string(), 14., TEXT)).wrap());
+                }
+                if ui
+                    .add_enabled_ui(!self.control.cancelled(), |ui| {
+                        button(ui, "Change folder", BLUE)
+                    })
+                    .inner
+                    .clicked()
+                {
+                    if let Some(path) = choose_archive() {
+                        submitted = tx.send(path.clone()).is_ok();
+                        self.archive = Some(path);
+                    }
+                }
+                None
+            }
             Action::Ready(tx) => Some((tx, "Ready to tap", BLUE)),
             Action::Retry(tx) => Some((tx, "Try another 60 seconds", BLUE)),
-            Action::Restore(tx) => Some((tx, "Erase SolioBridge and restore SONOFF", RED)),
             Action::Tap(t) => {
                 ui.label(
                     text(format!("{t} s"), 52., BLUE).family(FontFamily::Name("Semibold".into())),
@@ -674,22 +698,29 @@ impl App {
             }
         };
         if let Some((tx, label, color)) = choice {
-            let clicked = ui
+            submitted = ui
                 .add_enabled_ui(!self.control.cancelled(), |ui| button(ui, label, color))
                 .inner
-                .clicked();
+                .clicked()
+                && tx.send(()).is_ok();
+        }
+        if choice.is_some() || matches!(step.action, Action::Archive(_)) {
             ui.add_space(8.);
+            let timeout = if matches!(step.action, Action::Archive(_)) {
+                "Choose a folder within"
+            } else {
+                "Confirmation expires in"
+            };
             ui.label(text(
                 format!(
-                    "Confirmation expires in {}:{:02}",
+                    "{timeout} {}:{:02}",
                     600_u64.saturating_sub(elapsed) / 60,
                     600_u64.saturating_sub(elapsed) % 60
                 ),
                 14.,
                 TEXT,
             ));
-            if clicked {
-                let _ = tx.send(());
+            if submitted {
                 step.action = Action::Busy;
                 step.title = "Checking the bridge".into();
                 step.message = "Keep the bridge connected.".into();
@@ -741,8 +772,18 @@ impl App {
                 }
                 ui.label(text(format!("https://{ip}/"), 15., BLUE));
             }
-            Ok(Success::Restored) => {
+            Ok(Success::Restored(json)) => {
                 section(ui,"SONOFF restored","All 480 MiB matched the original backup and the authenticated factory kernel started. Allow time for startup, then check the SONOFF console. The DHCP address can change.");
+                if let Some(path) = json {
+                    ui.label(text("SolioBridge backup saved", 15., GREEN));
+                    ui.add(
+                        Label::new(text(path.display().to_string(), 14., INK))
+                            .wrap()
+                            .selectable(true),
+                    );
+                } else {
+                    note(ui, "No SolioBridge settings were present to export.");
+                }
                 if button(ui, "Open SONOFF console", BLUE).clicked() {
                     ui.ctx()
                         .open_url(OpenUrl::new_tab("http://bridgemt.local/"));
@@ -853,13 +894,13 @@ impl eframe::App for App {
                     });
             });
         Window::new("Requirements").open(&mut self.help).collapsible(false).resizable(false).default_width(430.).show(ctx,|ui|{
-            note(ui,"Use a SONOFF Bridge-MT V1.1 on stock 1.1.0, SDK 197. Connect a 3.3 V CH340 and wired Ethernet with DHCP. Use stable USB-C power.");
+            note(ui,"Use a SONOFF Bridge-MT with its original firmware. Connect a 3.3 V CH340 and wired Ethernet with DHCP. Use stable USB-C power.");
             ui.add_space(9.);
             note(ui,"The installer builds the firmware on this PC. Installation and recovery work over your local network without Internet access.");
             ui.add_space(9.);
             note(ui,"Allow 3 GiB of free space for installation. If Documents and your local app data are on different drives, allow 3 GiB on each.");
             ui.add_space(9.);
-            note(ui,"For recovery, keep the complete folder from the latest installation attempt on this bridge and at least 362 MiB free on the same drive.");
+            note(ui,"Use a complete backup from this bridge with at least 362 MiB free on the same drive. After an interrupted write, use the latest folder.");
         });
     }
 }
@@ -1035,7 +1076,7 @@ mod tests {
             if restore {
                 assert!(!app.enabled());
                 app.archive = Some(PathBuf::from(
-                    r"C:\Users\Example\Documents\SolioBridge\backups_2026-12-28_20-21-19",
+                    r"C:\Users\Example\Documents\SolioBridge\backups_2026-12-28_20-21-19_SONOFF-V1.2.0",
                 ));
                 assert!(app.enabled());
             }
@@ -1074,11 +1115,12 @@ mod tests {
         let ctx = Context::default();
         let mut app = App::new(&ctx, false);
         let (tx, rx) = mpsc::channel();
+        let (archive_tx, archive_rx) = mpsc::channel();
         for action in [
+            Action::Archive(archive_tx),
             Action::Ready(tx.clone()),
             Action::Tap(60),
             Action::Retry(tx.clone()),
-            Action::Restore(tx.clone()),
         ] {
             app.step = Some(Step {
                 index: 4,
@@ -1090,6 +1132,7 @@ mod tests {
                 CentralPanel::default().show(ctx, |ui| app.running(ui));
             });
             assert!(rx.try_recv().is_err());
+            assert!(archive_rx.try_recv().is_err());
         }
     }
 }

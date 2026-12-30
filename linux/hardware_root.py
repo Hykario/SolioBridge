@@ -60,7 +60,7 @@ def install(root):
         )) * 2 for i in range(9600)))
     build = hashlib.sha256()
     build.update((root / "opt/soliobridge.png").read_bytes())
-    for name in ("board-init", "bridge-hardware.sh", "hardware-dhcp.sh", "manager.cjs",
+    for name in ("board-init", "bridge-hardware.sh", "hardware-dhcp.sh", "manager.cjs", "gateway-settings.cjs",
                  "lan-status.cjs", "hardware-apks.json", "hardware_root.py", "hardware_tree.py",
                  "hardware-config.sh", "package-lock.json"):
         build.update((HERE / name).read_bytes())

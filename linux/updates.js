@@ -3,9 +3,11 @@ window.deUpdates = {
   "Checks GitHub on request. Installation requires a PC, UART, Ethernet and the private recovery archive.":
     "Prüft GitHub auf Anfrage. Für die Installation brauchst du einen PC, UART, Ethernet und das private Wiederherstellungsarchiv.",
   "Checking releases…": "Releases werden geprüft…",
+  "GitHub request limit reached. Try again at {time} (local time).": "GitHub-Anfragelimit erreicht. Versuche es um {time} Uhr (Ortszeit) erneut.",
+  "You can check for updates again.": "Du kannst wieder nach Updates suchen.",
   "No newer compatible stable releases found.": "Keine neuere kompatible stabile Version gefunden.",
   "An update failed signature or compatibility checks.": "Die Signatur- oder Kompatibilitätsprüfung einer Aktualisierung ist fehlgeschlagen.",
-  "Could not check releases. Check the clock and Internet connection.": "Prüfung fehlgeschlagen. Prüfe die Uhrzeit und die Internetverbindung.",
+  "Could not check GitHub Releases. Try again later.": "GitHub-Releases konnten nicht geprüft werden. Versuche es später erneut.",
   "Prepare upgrade": "Aktualisierung vorbereiten",
   "Save the signed approval file for your PC? The bridge will remain unchanged.":
     "Die signierte Freigabedatei für deinen PC speichern? Die Bridge bleibt unverändert.",
@@ -24,6 +26,7 @@ window.deUpdates = {
   const status = section.querySelector('[role="status"]');
   const list = section.querySelector(".actions");
   const show = (text) => { status.textContent = window.tr(text); };
+  let retryTimer;
   button.onclick = async () => {
     button.disabled = true;
     list.replaceChildren();
@@ -33,6 +36,19 @@ window.deUpdates = {
         method: "POST", redirect: "error", mode: "same-origin", signal: AbortSignal.timeout(22000),
         headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "check" }),
       });
+      if (response.status === 429) {
+        const { retryAfter } = await response.json();
+        if (!Number.isSafeInteger(retryAfter) || retryAfter < 1 || retryAfter > 86400) throw Error();
+        const time = new Date(Date.now() + retryAfter * 1000).toLocaleTimeString(document.documentElement.lang);
+        status.textContent = window.tr("GitHub request limit reached. Try again at {time} (local time).")
+          .replace("{time}", time);
+        retryTimer = setTimeout(() => {
+          retryTimer = undefined;
+          button.disabled = false;
+          show("You can check for updates again.");
+        }, retryAfter * 1000);
+        return;
+      }
       if (!response.ok) throw Error();
       const { state, releases } = await response.json();
       if (state === "rejected") show("An update failed signature or compatibility checks.");
@@ -53,7 +69,7 @@ window.deUpdates = {
         };
         list.append(prepare);
       }
-    } catch { show("Could not check releases. Check the clock and Internet connection."); }
-    finally { button.disabled = false; }
+    } catch { show("Could not check GitHub Releases. Try again later."); }
+    finally { if (!retryTimer) button.disabled = false; }
   };
 })();

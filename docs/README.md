@@ -1,58 +1,32 @@
 # SolioBridge documentation
 
-These guides cover the **SONOFF Bridge Max Turbo (Bridge-MT V1.1)** running stock firmware V1.1.0, SDK 197. Check the [board and storage layout](usb-flash.md#live-storage-inspection) before installing. Keep disk images, credentials, diagnostic logs and recovery archives private.
+**[Install SolioBridge on Windows →](install.md)** · [Wiring diagram](hardware/uart-wiring.svg) · [Installer troubleshooting](restore.md) · [Release notes](release-1.0.1.md)
 
-| Task | Guide |
+## Use your bridge
+
+Open [soliobridge.local](https://soliobridge.local/) on the same network. If the name doesn't work, find `soliobridge` on your router and open `https://<bridge-ip>/`. Before signing in, compare the certificate’s SHA-256 fingerprint with `release/access/fingerprint.txt` in your Windows backup folder. **Stop if they differ.**
+
+| Task | Where to go |
 | --- | --- |
-| Choose a release | [SolioBridge 1.0.0 features, downloads and limitations](release-1.0.0.md) |
-| Install or upgrade | [Desktop installer](../firmware/README.md#desktop-installer) · [Manual installation and upgrade](usb-flash.md#updating-p6-with-a-personalized-ethernet-build) |
-| Operate the bridge | [First password](../linux/README.md#first-password) · [Wi-Fi and Bluetooth](../linux/README.md#wi-fi-and-bluetooth) · [Static IP and DHCP](../linux/README.md#ipv4-settings) · [Zigbee coordinator](software.md#serial-compatibility) · [Light and sound](../linux/README.md#light-button-and-speaker) · [Factory reset](../linux/README.md#physical-factory-reset) |
-| Configure the dashboard | [Local name, WPA3 and clock](../linux/network.md) · [BTHome and Matter](../linux/sensors.md) · [Encrypted Zigbee backup and diagnostics](../linux/README.md#backup-and-restore) |
-| Maintain SolioBridge | [p8 cache and recovery tests](../linux/recovery.md) · [Signed GitHub updates](../linux/recovery.md#signed-github-updates) |
-| Check or recover | [Physical tests](usb-flash.md#firmware-readiness-check) · [Backup coverage](software.md#what-is-backed-up) · [Restore SONOFF in the app](../firmware/README.md#restore-sonoff) · [Recovery CLI](../linux/README.md#write-or-restore-p6) |
-| Identify hardware | [UART wiring](#shield-side) · [Component side](#component-side) · [Specifications and radios](software.md) · [Partition map](usb-flash.md#live-storage-inspection) |
-| Understand updates | [Stock firmware packages](software.md#stock-firmware-updates) · [Boot authentication](usb-flash.md#secure-boot-status) · [Kernel constraints](usb-flash.md#replacing-the-kernel-on-p5) |
-| Develop | [Offline tests](../tests/README.md) · [Component sources](components.md) · [Licenses and redistribution](../licensing/README.md) · [Linux lab](../linux/README.md) · [Roadmap](roadmap.md) |
+| [Set your first password](../linux/README.md#first-password) | **Start setup** on the sign-in page |
+| [Pair Zigbee devices](../linux/README.md#storage-and-zigbee2mqtt) | **Overview → Open Zigbee2MQTT → Permit join** |
+| [Set up Wi-Fi](../linux/README.md#wi-fi-and-bluetooth) or [change the IP address](../linux/README.md#ipv4-settings) | **Bridge → Network** |
+| [Change the local name or clock](../linux/network.md) | **Bridge → General** |
+| [Adjust the light or speaker](../linux/README.md#light-button-and-speaker) | **Bridge → Lights & sound** |
+| [Connect BTHome sensors](../linux/sensors.md) | **Integrations → Bluetooth** |
+| [Test MQTT](../linux/README.md#finding-settings) | **Integrations → MQTT broker → Test connection** |
+| [Save or restore Zigbee settings](../linux/README.md#backup-and-restore) | **System → Backup & restore** |
+| [Check for updates](../linux/recovery.md#signed-github-updates) | **System → Updates**. Install from a PC using your private archive. |
 
-## Shield side
+## Get back online
 
-With the Ethernet socket on the left and the blue capacitor below it, find the three gold UART pads just to the right of the metal shield. Leave the shield in place. **Disconnect both devices from power before soldering.** Check that the CH340 uses 3.3 V logic in both directions. Use a level shifter if needed.
+- **Lost the network?** Reconnect Ethernet or use the [Wi-Fi setup network](../linux/README.md#wi-fi-and-bluetooth).
+- **Forgot your password?** A [physical factory reset](../linux/README.md#physical-factory-reset) erases settings and keeps SolioBridge installed.
+- **Want the original firmware?** [Restore SONOFF](restore.md#restore-sonoff) with a complete backup from this bridge. After an interrupted write, use the latest folder.
 
-[![Bridge-MT V1.1 solder points from top to bottom. Connect GND to CH340 GND, RX1 to TXD and TX1 to RXD for installation and recovery.](hardware/uart-wiring.svg)](hardware/uart-wiring.svg)
+## Technical guides
 
-The diagram shows the board orientation and signal directions. Match the printed labels on your adapter because its pin order can vary. The [SONOFF board photos](https://fccid.io/2APN5-BRIDGEMT/Internal-Photos/Internal-Photos-9818961) show the actual solder points.
-
-| Pad, top to bottom | [Installer and recovery](usb-flash.md#confirmed-u-boot-console-access) | Listen only |
-| --- | --- | --- |
-| GND | CH340 GND | CH340 GND |
-| RX1 | CH340 TXD | Leave open |
-| TX1 | CH340 RXD | CH340 RXD |
-
-**Power the board through USB-C. Leave the CH340 supply pins and FLASH jumper disconnected.**
-
-### CH340 listening test
-
-TX1 measured 3.3 V and carried boot messages at 115200 baud, 8N1 with no flow control. For passive listening, connect only GND and TX1 as shown in the table above. Leave RX1 and CH340 TXD disconnected. The [desktop installer](../firmware/README.md#solder-the-uart-wires) needs all three wires.
-
-### Other shield-side markings
-
-| Marking | Meaning |
-| --- | --- |
-| BLE_RX / BLE_TX | Bluetooth serial labels. Continuity to the opposite side is unverified. |
-| DM / DP, VBUS / GND | [USB data, power and ground](usb-flash.md#confirmed-usb-c-update-mode). |
-| 3V3 / 1V8 | Supply rails. Check serial logic levels separately. |
-| CPU / CORE / DDR, VRTC, VDD / GND | Processor, memory, clock and supply test points. Exact voltages unverified. |
-| TMS / TCK | Debug signals. Target unknown. |
-| SPK + / − | Speaker connector polarity. |
-| FLASH | Measured 0 Ω to [component-side pad B](usb-flash.md#flash-pad-measurements). |
-
-## Component side
-
-Keep Ethernet on the left with USB-C below it. The serial labels alone do not identify which device drives each line.
-
-| Location | Pad order | Evidence |
-| --- | --- | --- |
-| Above MG24, upper right | Left RX, right TX | Possible coordinator connection. [Linux ttyS8](software.md#serial-compatibility) works, but these pads remain unverified. |
-| Above lower-right chip | Top TX, bottom RX | Possible Bluetooth connection. |
-| Near Ethernet | SCK, SDO | Clock and data-out labels. Bus and target unknown. |
-| Below SDO | FLASH | [Empty switch footprint and measurements](usb-flash.md#flash-pad-measurements). |
+- **Hardware** · [Board and serial pads](hardware.md) · [Radios and peripherals](software.md) · [Partition map](usb-flash.md#live-storage-inspection) · [Boot security](usb-flash.md#secure-boot-status)
+- **Firmware** · [Build the installer](../firmware/README.md#run-or-package-the-installer) · [Manual setup](../firmware/README.md#manual-installation-and-upgrades) · [Upgrade](usb-flash.md#updating-p6-with-a-personalized-ethernet-build) · [Command-line recovery](../linux/README.md#write-or-restore-p6)
+- **Testing** · [Offline tests](../tests/README.md) · [Virtual lab](../linux/README.md#zigbee2mqtt-gateway) · [Hardware results](usb-flash.md#firmware-readiness-check) · [Recovery experiments](../linux/recovery.md)
+- **Project** · [Components](components.md) · [Licenses and sources](../licensing/README.md) · [Packaging](../ci/README.md) · [Roadmap](roadmap.md)

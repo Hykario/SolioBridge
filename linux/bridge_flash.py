@@ -10,7 +10,7 @@ import stat
 
 import bridge_data as data
 from bridge_backup import RUN, channel, stage_file, stage_helper
-from bridge_clone import OFFSET, SIZE, check_kernel, check_layout, squashfs
+from bridge_clone import OFFSET, SIZE, check_kernel, check_layout, stock_size
 from bridge_trial import Console, health, load_image, load_public, open_port
 from verify_backup import verify
 
@@ -67,8 +67,9 @@ def plan(folder, previous=None, *, current_data=None):
         disk.seek(0)
         outside = hashlib.sha256(disk.read(OFFSET))
         original = disk.read(len(custom))
-        if len(original) != len(custom) or squashfs(original) != (6180, 81089774):
+        if len(original) != len(custom):
             raise ValueError("Unexpected stock p6")
+        stock_size(original)
         modified = outside.copy()
         modified.update(custom)
         untouched = outside.copy()

@@ -1,4 +1,4 @@
-//! Offline checks for the measured Bridge-MT V1.1 layout (SDK 197).
+//! Offline checks for the measured Bridge-MT disk layout.
 //! Images are regular files. This module never opens a physical disk.
 
 use anyhow::{ensure, Result};
@@ -11,7 +11,7 @@ pub const SIZE: u64 = 983_040 * 512;
 pub const LENGTH: u64 = 609_274 * 512;
 pub(super) const START: u64 = 372_884 * 512;
 pub(crate) const OFFSET: u64 = 60_559 * 512;
-const LIMIT: u64 = 262_337 * 512;
+pub(crate) const LIMIT: u64 = 262_337 * 512;
 pub(crate) const PUBLIC: &str = "0901776ff29c6bb3a973154ba884b908d735cf4fa9e3cfc70ebdbb52799449fe";
 
 pub(crate) fn digest(data: &[u8]) -> String {
@@ -152,11 +152,23 @@ pub(super) fn layout(disk: &mut (impl Read + Seek)) -> Result<()> {
 /// Check both uImage wrappers for corruption. Authentication is still performed by U-Boot.
 pub(super) fn kernel(disk: &mut (impl Read + Seek)) -> Result<()> {
     disk.seek(SeekFrom::Start(39417 * 512))?;
-    let mut image = vec![0; 64 + 3_855_108];
+    // bootcmd loads 0x5000 sectors. Check the outer length before allocating,
+    // then require the nested image and the complete 288-byte signed trailer.
+    let mut image = vec![0; 64];
     disk.read_exact(&mut image)?;
-    for (pos, size, addr, cpu, codec) in
-        [(0, 3_855_108, 0, 2, 0), (64, 3_854_756, 0x2020_0000, 22, 3)]
-    {
+    let outer = u32::from_be_bytes(image[12..16].try_into().unwrap()) as usize;
+    ensure!(
+        (64 + 6 + 288..=0x5000 * 512 - 64).contains(&outer),
+        "Invalid p5 length."
+    );
+    image.resize(64 + outer, 0);
+    disk.read_exact(&mut image[64..])?;
+    let inner = outer - 64 - 288;
+    ensure!(
+        &image[128 + inner..136 + inner] == b"SSTARSBT",
+        "Missing signed kernel trailer."
+    );
+    for (pos, size, addr, cpu, codec) in [(0, outer, 0, 2, 0), (64, inner, 0x2020_0000, 22, 3)] {
         let mut header = [0; 64];
         header.copy_from_slice(&image[pos..pos + 64]);
         let word = |at: usize| u32::from_be_bytes(header[at..at + 4].try_into().unwrap());
@@ -209,6 +221,16 @@ pub(super) fn squashfs(data: &[u8]) -> Result<(u32, u64)> {
         u32::from_le_bytes(data[4..8].try_into().unwrap()),
         u64::from_le_bytes(data[40..48].try_into().unwrap()),
     ))
+}
+
+/// Bound the filesystem reader to p6, independently of the stock release.
+pub(super) fn stock_size(data: &[u8]) -> Result<usize> {
+    let (inodes, used) = squashfs(data)?;
+    ensure!(
+        (97..=LIMIT).contains(&used) && inodes != 0 && u64::from(inodes) <= used,
+        "Invalid stock p6 filesystem size or inode count."
+    );
+    Ok(used as usize)
 }
 
 pub(super) fn replacement(path: &Path) -> Result<Vec<u8>> {

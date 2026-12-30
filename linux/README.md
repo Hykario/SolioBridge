@@ -1,10 +1,10 @@
 # SolioBridge for ARM64 Linux
 
-[Installation overview](../firmware/README.md) · [Storage and rollback](#write-or-restore-p6) · [Browser access](#browser-access-over-ethernet) · [Virtual lab](#zigbee2mqtt-gateway) · [Hardware reference](../docs/README.md)
+[Install on Windows](../docs/install.md) · [Restore SONOFF](../docs/restore.md#restore-sonoff) · [Storage and rollback](#write-or-restore-p6) · [Browser access](#browser-access-over-ethernet) · [Virtual lab](#zigbee2mqtt-gateway) · [Hardware reference](../docs/hardware.md)
 
 ## Installing on Bridge-MT V1.1
 
-This procedure keeps SONOFF's authenticated Linux 6.1.111-rt42 kernel and device tree on p5. It replaces only the start of p6 with an ARM64 Alpine system. The [measured V1.1 layout and boot settings](../docs/usb-flash.md#firmware-readiness-check) apply to stock V1.1.0, SDK build 197, with a 480 MiB SD NAND. Stop if the version or layout differs. The p7 factory filesystem is the separate maintenance system.
+This procedure keeps SONOFF's authenticated Linux 6.1.111-rt42 kernel and device tree on p5. It replaces only the start of p6 with an ARM64 Alpine system. The [measured V1.1 layout and boot settings](../docs/usb-flash.md#firmware-readiness-check) and a matching radio file set are required across stock releases. V1.1.0 was tested on hardware. V1.2.0 and V1.3.0 were tested offline. The p7 factory filesystem is the separate maintenance system.
 
 Use the [bidirectional 3.3 V UART connections](../docs/usb-flash.md#confirmed-u-boot-console-access), reliable USB-C power and a trusted wired network with DHCP. Leave the FLASH pads open. Keep the CH340 (USB ID `1A86:7523`) attached to the PC across reboots. Close other serial tools. See [release prerequisites](../firmware/README.md#requirements) for host setup. Commands below run from the project root. Replace `PORT` with your CH340 port and `<leased-ip>` with the current DHCP address.
 
@@ -14,7 +14,7 @@ For a first installation use the [bundled image](../firmware/README.md) on an un
 
 1. Run `python linux/bridge_trial.py --published --port PORT` and power-cycle the bridge **only when prompted**. The launcher waits for the U-Boot banner, checks the saved boot command, changes the console and init for one boot, and runs the unchanged kernel authentication and boot sequence. It never saves the environment.
 2. The bridge receives the pinned public root on a temporary TCP listener. The launcher verifies SHA-256 over UART before mounting it from [zram](https://docs.kernel.org/admin-guide/blockdev/zram.html). The custom startup runs under chroot. Check `http://<leased-ip>:8082/health` for `bridge-mt-c405809beee0`, broker `Online` and gateway `Setup ready`. **Keep power connected for backup.**
-3. Run `python linux/bridge_backup.py --published --port PORT <leased-ip>`. Each of the two 503,316,480-byte reads uses a separate TLS session with a fresh key sent over UART. Wait for successful exit after `Partition map and both kernel CRCs passed.` Keep the entire private folder, including both raw images, the checksum manifest and the exact tested root in `release/`. Keep a second private copy on separate storage.
+3. Run `python linux/bridge_backup.py --published --port PORT <leased-ip>`. Each of the two 503,316,480-byte reads uses a separate TLS session with a fresh key sent over UART. Wait for successful exit after `Partition map and both kernel CRCs passed.` Keep the entire private folder, including both raw images, `stock-version.txt`, the checksum manifest and the exact tested root in `release/`. Keep a second private copy on separate storage.
 4. To enable the dashboard and Zigbee2MQTT, continue with the [Ethernet build and RAM test](../docs/usb-flash.md#updating-p6-with-a-personalized-ethernet-build). Installing the basic root alone leaves both web apps on loopback.
 
 ### Write or restore p6

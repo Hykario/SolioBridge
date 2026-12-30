@@ -5,6 +5,7 @@ import hashlib
 import io
 import ntpath
 import os
+import re
 from pathlib import Path, PureWindowsPath
 import shutil
 import stat
@@ -76,14 +77,21 @@ def check_layout(disk):
 
 def check_kernel(disk):
     disk.seek(LOGICAL[0][0] * SECTOR)
-    image = disk.read(64 + 3855108)
-    if len(image) != 64 + 3855108:
+    header = disk.read(64)
+    if len(header) != 64:
         raise ValueError("Short p5 read")
-    # Stock 1.1.0 wraps the ARM64 kernel in a second legacy uImage.
+    outer = struct.unpack_from(">I", header, 12)[0]
+    # The checked U-Boot command loads 0x5000 sectors from p5.
+    if not 64 + 6 + 288 <= outer <= 0x5000 * SECTOR - 64:
+        raise ValueError("Invalid p5 length")
+    image = header + disk.read(outer)
+    if len(image) != 64 + outer or image[-288:-280] != b"SSTARSBT":
+        raise ValueError("Short p5 read or missing signed kernel trailer")
+    # The outer uImage wraps an ARM64 uImage and a 288-byte trailer.
     # CRCs check corruption only. Authentication stays with the original bootloader.
     for offset, size, address, arch, comp in (
-        (0, 3855108, 0, 2, 0),
-        (64, 3854756, 0x20200000, 22, 3),
+        (0, outer, 0, 2, 0),
+        (64, outer - 64 - 288, 0x20200000, 22, 3),
     ):
         header = image[offset : offset + 64]
         magic, crc, _, length, load, entry, dcrc, system, cpu, kind, codec = (
@@ -109,6 +117,34 @@ def squashfs(header):
     if (magic, block, codec, log, major, minor) != (b"hsqs", 131072, 4, 17, 4, 0):
         raise ValueError("Expected XZ SquashFS 4.0 with 128 KiB blocks")
     return inodes, used
+
+
+def stock_version(profile):
+    # This file is shell input on the device. Never evaluate it on the host.
+    prefix = "export CUBE_VERSION="
+    values = [
+        line.strip().removeprefix(prefix)
+        for line in profile.splitlines() if line.strip().startswith(prefix)
+    ]
+    if len(values) != 1:
+        return "unknown"
+    value = values[0]
+    if len(value) >= 2 and value[0] in ("'", '"') and value[-1] == value[0]:
+        value = value[1:-1]
+    match = re.fullmatch(r"[vV]?([0-9]{1,8}(?:\.[0-9]{1,8}){1,3})", value)
+    return "V" + match[1] if match else "unknown"
+
+
+def save_version(folder, version, digest):
+    with (folder / "stock-version.txt").open("x", encoding="ascii") as out:
+        out.write(f"SONOFF Bridge-MT\nStock firmware {version}\nDisk SHA-256 {digest}\n")
+
+
+def stock_size(header):
+    inodes, used = squashfs(header)
+    if not (96 < used <= LIMIT and 0 < inodes <= used):
+        raise ValueError("Invalid stock p6 filesystem size or inode count")
+    return used
 
 
 def replacement(path):
@@ -176,8 +212,7 @@ def build(first, second, output, root=ROOT):
         check_layout(source)
         check_kernel(source)
         source.seek(OFFSET)
-        if squashfs(source.read(96)) != (6180, 81089774):
-            raise ValueError("Unexpected stock p6 superblock")
+        stock_size(source.read(96))
         # Only the temporary file is opened for writing. Publish a checked
         # file without overwriting even a destination created during the copy.
         with tempfile.TemporaryDirectory(dir=output.parent) as tmp:

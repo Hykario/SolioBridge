@@ -33,7 +33,7 @@ class UART:
         self.sent = []
         self.args = trial.BOOTARGS
         self.cmd = trial.BOOTCMD
-        self.version = trial.VERSION
+        self.version = b"U-Boot 2021.10 (Sep 23 2026 - 03:13:58 +0000), Build: jenkins-Bridge-MT-SDK-197"
         self.auth = "[U-Boot] Authenticate pass!"
         self.root = 6
         self.change = False
@@ -107,6 +107,18 @@ class Boot(unittest.TestCase):
             )
             self.assertIn("init=/bin/sh", uart.args)
             self.assertNotIn(b"saveenv", b"".join(uart.sent))
+
+    def test_later_bridge_sdk_uses_the_same_checks(self):
+        uart = UART()
+        uart.version = uart.version.replace(b"Sep 23", b"Dec  2").replace(b"197", b"209")
+        trial.Console(uart).boot()
+        self.assertIn(b"run bootcmd\r", uart.sent)
+        for bad in (uart.version + b"-other", uart.version.replace(b"Bridge-MT", b"Other")):
+            wrong = UART()
+            wrong.version = bad
+            with self.assertRaises(ValueError):
+                trial.Console(wrong).boot()
+            self.assertEqual(wrong.sent, [])
 
     def test_unexpected_identity_or_environment_stops_before_boot(self):
         for name, value in (
@@ -187,14 +199,14 @@ class Trial(unittest.TestCase):
                 trial.load_image(path)
 
     def test_geometry_and_zram_before_network(self):
-        for offset in range(5):
-            values = ["983040", "60559", "262337", "0"]
-            if offset < 4:
+        for offset in range(6):
+            values = ["6.1.111-rt42", "983040", "60559", "262337", "0"]
+            if offset < 5:
                 values[offset] = "unexpected"
             with patch.object(
                 self.board, "shell", side_effect=["", "CHECKED", "", ""] + values + [""] * 5 + [IP]
             ) as run:
-                if offset < 4:
+                if offset < 5:
                     with self.assertRaises(ValueError):
                         self.board.prepare()
                     self.assertNotIn("udhcpc", str(run.call_args_list))
