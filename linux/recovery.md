@@ -56,7 +56,11 @@ The guest then wrote the candidate to synthetic p7. The normal recovery check re
 
 **Offline check with a V1.1 backup.** A copy in memory combined the 50,900,992-byte SolioBridge p6 image with the verified post-cleanup p8 snapshot. Zeroing p7 broke the [restore plan](bridge_flash.py) checksum for the area outside the p6 image. Copying p7 from the second verified stock read restored that checksum. Rolling back six p8 extents and the p6 prefix reproduced the original SHA-256 across all 503,316,480 bytes. This check used no physical writer.
 
-The guest test excludes physical boot authentication, Ethernet transfer and private data. The installer requires **original p7 bytes**. It cannot repair p7 from a backup while running from that partition. Before any replacement, demonstrate independent boot, access to factory addresses and complete recovery using a spare bridge’s own archive. Prove that the original p7 can be restored while unmounted. Repeat the upgrade and full stock recovery with the replacement in place. There is no physical p7 writer.
+**Physical RAM rehearsal on Bridge-MT V1.1, SDK 197.** The authenticated p5 kernel started a maintenance shell on read-only SolioBridge p6. Factory p7 stayed unmounted. With the SD NAND set read-only, the test checked the installed p6 prefix, the p8 identity and a fresh unmounted p8 capture against the full disk. The candidate shell ran in a chroot on zram. After a reset, the blank RAM disk received all 25,577,472 p7 bytes from this bridge’s verified backup over encrypted Ethernet. The readback matched. The archived tools running from RAM read both original factory MACs with p8 mounted read-only and journal replay disabled.
+
+The on-board reconstruction stopped before it confirmed the complete disk hash. A host rehearsal with the same capture, a blank p7 and ten changed p8 extents reproduced the original 503,316,480-byte disk. After reboot, the installed build, HTTPS identity, persistent storage, Zigbee2MQTT and local MQTT were available again.
+
+The installer requires **original p7 bytes**. It cannot repair p7 from a backup while running from that partition. The RAM rehearsal still requires a working p6 and leaves the physical p7 untouched. Before any replacement, prove boot without either filesystem and restore the original p7 while unmounted on a spare bridge. Repeat the upgrade and full stock recovery with the replacement in place. There is no physical p7 writer.
 
 ## Dashboard updates
 
