@@ -10,7 +10,7 @@ Use an isolated network and a spare bridge with verified backups for disruptive 
 
 1. **[BTHome sensors](../linux/sensors.md#receive-bthome-v2-readings)** — Compare physical sensor readings and units with the dashboard and MQTT after reboot. Verify that bindkeys stay out of logs, dashboard exports, diagnostics and MQTT.
 2. **[p8 cache cleanup](../linux/recovery.md#downloaded-ota-cache-on-p8)** — Repeat with a paired Zigbee device. After a cold boot, check both factory MACs and a fresh MQTT event from that device. Verify a physical SONOFF restore from the installer backup after cleanup.
-3. **[Independent recovery](../linux/recovery.md#standalone-recovery-candidate)** — Complete the full disk readback in RAM on the bridge. Booting from p6 with p7 unmounted and reading both factory addresses from archived tools passed. Before considering a replacement, prove boot without p6 or p7, restoration of unmounted p7 and full upgrade and recovery on spare hardware.
+3. **[Independent recovery](../linux/recovery.md#standalone-recovery-candidate)** — The physical p6 boot, factory address checks and full stock readback in RAM passed with p7 unmounted. Before considering a replacement, prove boot without p6 or p7, restoration of unmounted p7 and full upgrade and recovery on spare hardware.
 
 ### Network and dashboard
 
