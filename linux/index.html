@@ -1,909 +1,36 @@
 <!doctype html>
 <html lang="en">
   <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Overview · SolioBridge</title>
-    <link rel="icon" href="/soliobridge.png" type="image/png" sizes="192x192" />
-    <link rel="preload" href="/inter.woff2" as="font" type="font/woff2" crossorigin />
-    <style>
-      @font-face {
-        font-family: Inter;
-        src: url(/inter.woff2) format("woff2");
-        font-weight: 100 900;
-        font-display: swap;
-      }
-      :root {
-        color-scheme: light;
-        --bg: #fff;
-        --rail: #f6f8fc;
-        --ink: #17233c;
-        --dim: #586a85;
-        --border: #e3e8f1;
-        --accent: #3156db;
-        --wash: #edf1ff;
-        --hover: #eef0f4;
-        --ok: #088456;
-        --warn: #a05a0c;
-        --plot: #3367ee;
-        --dot: #c6cedb;
-      }
-      :root.dark {
-        color-scheme: dark;
-        --bg: #182232;
-        --rail: #1d2b40;
-        --ink: #edeff4;
-        --dim: #acbbcf;
-        --border: #303e54;
-        --accent: #92b2ff;
-        --wash: #1b2c51;
-        --hover: #242931;
-        --ok: #54d9a0;
-        --warn: #ffc075;
-        --plot: #7ba0ff;
-        --dot: #424854;
-      }
-      * {
-        box-sizing: border-box;
-      }
-      body {
-        margin: 0;
-        background: var(--canvas);
-        color: var(--ink);
-        font:
-          14px/1.5 "Segoe UI Variable", "Segoe UI", Inter,
-          sans-serif;
-        letter-spacing: -0.015em;
-        font-variant-numeric: tabular-nums;
-      }
-      [hidden],
-      html.board .lab-only,
-      html:not(.board) .board-only,
-      html.setup nav,
-      html.setup #theme,
-      html.setup .managed-only,
-      output:empty {
-        display: none !important;
-      }
-      a,
-      button,
-      input,
-      select {
-        font: inherit;
-        letter-spacing: inherit;
-        color: inherit;
-      }
-      button,
-      a {
-        font-weight: 520;
-        cursor: pointer;
-        text-decoration: none;
-      }
-      button,
-      a,
-      .row,
-      .line,
-      header,
-      .actions {
-        display: flex;
-        align-items: center;
-        gap: 9px;
-      }
-      button,
-      a {
-        border-radius: 10px;
-        justify-content: center;
-        padding: 8px 13px;
-        background: var(--bg);
-        border: 1px solid var(--border);
-        font-size: 13px;
-        min-height: 36px;
-      }
-      button:hover,
-      a:hover {
-        background: var(--hover);
-      }
-      button:disabled {
-        opacity: 0.5;
-        cursor: default;
-      }
-      .primary {
-        color: white;
-        background: #375be4;
-        border-color: #2454d0;
-        box-shadow:
-          inset 0 1px #ffffff26,
-          0 1px 2px #122c6122;
-      }
-      .primary:hover {
-        background: #1b49c3;
-      }
-      :focus-visible {
-        outline: 3px solid var(--plot);
-        outline-offset: 3px;
-      }
-      svg.icon {
-        display: block;
-        width: 18px;
-        height: 18px;
-        flex: none;
-        fill: none;
-        stroke: currentColor;
-        stroke-width: 1.75;
-        stroke-linecap: round;
-        stroke-linejoin: round;
-      }
-      .skip {
-        position: fixed;
-        top: -100px;
-        left: 8px;
-        z-index: 10;
-      }
-      .skip:focus {
-        top: 8px;
-      }
-      /* Application rail and page header */
-      :root {
-        --sidebar: 250px;
-        --canvas: #f4f6fb;
-        --banner: linear-gradient(110deg, #e1eaff, #d6e9ff 72%, #deeeff);
-      }
-      :root.dark {
-        --canvas: #0e1420;
-        --banner: linear-gradient(110deg, #233959, #1d304b);
-      }
-      h1, h2, p { margin: 0; }
-      h1 { font-size: 28px; font-weight: 680; letter-spacing: -.04em; }
-      h2 { font-size: 17px; font-weight: 640; letter-spacing: -.025em; }
-      small, p, dt, .muted, .meta { color: var(--dim); }
-      small, .meta { font-size: 13px; }
-      header, .row { justify-content: space-between; }
-      main { margin-left: var(--sidebar); padding: 0 4vw 32px; }
-      .wrap { max-width: 1070px; margin: auto; }
-      [data-view] { scroll-margin-top: 350px; }
-      header { min-height: 88px; }
-      header button, aside button, aside a, .quick, .simple, .brand {
-        background: transparent;
-        border: 0;
-        padding: 0;
-        color: inherit;
-        text-align: left;
-        font-size: 14px;
-      }
-      .simple { color: var(--accent); font-size: 13px; }
-      .simple:hover, header button:hover, aside a:hover { color: var(--accent); background: transparent; }
-      aside {
-        position: fixed;
-        inset: 0 auto 0 0;
-        width: var(--sidebar);
-        display: flex;
-        flex-direction: column;
-        background: var(--bg);
-        border-right: 1px solid var(--border);
-        padding: 24px 16px 16px;
-        overflow: auto;
-        z-index: 4;
-      }
-      .brand { display: flex; padding: 0 9px 22px; align-items: center; gap: 10px; font-size: 19px; font-weight: 700; letter-spacing: -.04em; }
-      .mark { display:block; flex:none; }
-      .search { display: flex; margin: 0 0 14px; align-items: center; border: 1px solid var(--border); padding: 0 10px; border-radius: 10px; gap: 9px; color: var(--dim); }
-      .search:focus-within { outline: 2px solid var(--accent); }
-      #search { background: transparent; color: var(--ink); margin: 0; padding: 8px 0; font-size: 13px; border: none; outline: none; min-width: 0; }
-      .search kbd { border: 1px solid var(--border); padding: 1px 5px; background: var(--rail); border-radius: 5px; }
-      nav button {
-        width: 100%; justify-content: flex-start; margin: 0 0 3px; padding: 8px 13px; gap: 13px;
-        min-height: 39px; border-radius: 10px; font-weight: 490; color: var(--dim);
-      }
-      nav button:hover, .quick:hover { background: var(--rail); color: var(--accent); }
-      button.selected { background: var(--wash); color: var(--accent); font-weight: 630; }
-      .cap { text-transform: uppercase; letter-spacing: .12em; color: var(--dim); font-size: 10px; font-weight: 650; margin: 19px 14px 8px; }
-      nav section:not(:has(button:not([hidden]))) { display:none; }
-      .bottom { margin-top:auto; padding-top: 20px; }
-      .bottom a, .bottom button { font-size: 13px; min-height: 36px; padding: 0 6px; color: var(--dim); }
-      .bottom .row { flex-wrap: wrap; gap: 2px; }
-      .identity { display:flex; align-items:center; gap:10px; border:1px solid var(--border); border-radius:13px; margin-top:7px; padding:12px; }
-      .identity small { display:block; font-size:12px; overflow-wrap:anywhere; }
-      .identity b { font-size:13px; font-weight:600; }
-      #menu, #closeMenu, #scrim { display:none; }
-      .headTools { display:flex; align-items:center; gap:22px; }
-      .headTools button { font-size:13px; font-weight:550; color: var(--dim); }
-      .headTools .selected { color: var(--accent); padding-inline: 8px; }
-      .hero {
-        display:flex; align-items:center; gap:16px; position:relative; isolation:isolate; overflow:hidden;
-        background:var(--banner); border-radius:19px; padding:18px 30px 18px 20px; min-height:122px;
-        border:1px solid color-mix(in srgb,var(--accent) 10%,transparent);
-      }
-      .hero:before {
-        content:""; position:absolute; inset:0; z-index:-1;
-        background:repeating-radial-gradient(circle at 8% 50%,transparent 0 20px,#fff6 21px 22px,transparent 23px 32px);
-        mask-image:linear-gradient(90deg,black,transparent 27%);
-      }
-      .dark .hero:before { opacity:.25; }
-      .device { width:126px; height:98px; margin:-9px 0; }
-      .hero h2 { font-size:23px; letter-spacing:-.04em; }
-      .hero small { display:block; margin-top:4px; }
-      #clock { margin-left:auto; justify-content:flex-start; background:transparent; border:0; text-align:left; gap:12px; }
-      #clock span { max-width:240px; overflow-wrap:anywhere; }
-      #clock .icon { color:var(--accent); }
-      #clock:hover { background:var(--wash); }
-      #reboot { width:42px; min-height:42px; padding:0; flex:none; border-radius:50%; }
-      #reboot:disabled { color:var(--dim); background:var(--bg); border-color:var(--border); box-shadow:none; cursor:not-allowed; opacity:.8; }
-      #rebootReason { max-width:32ch; line-height:1.35; }
-      #ramWarning {
-        padding:12px 16px; margin-top:14px; border-radius:12px; font-size:13px;
-        background:color-mix(in srgb,var(--warn) 8%,var(--bg)); color:var(--ink);
-      }
-      #ramWarning strong { color:var(--warn); margin-right:6px; }
-      #phase { color: var(--ok); display:flex; align-items:center; font-size:13px; font-weight:600; gap:8px; }
-      #phase.warn { color:var(--warn); }
-      #phase:before,.indicator:before { content:""; width:7px; height:7px; flex:none; border-radius:50%; background:currentColor; }
-      .grid { display:grid; grid-template-columns:minmax(320px,.83fr) minmax(390px,1.17fr); gap:18px; margin-top:18px; }
-      .card, #save, #network .lab-only, #network section, #bthome, #matter, #localNetwork {
-        margin-top:18px; background:var(--bg); padding:22px 24px; border-radius:18px;
-        border:1px solid var(--border); box-shadow:0 2px 6px #18356903; min-width:0;
-      }
-      .grid .card { margin:0; padding-block:19px 11px; }
-      .grid h2 { margin-bottom:10px; }
-      .grid .row h2 { margin-bottom:0; }
-      .grid .row { margin-bottom:10px; }
-      .quick { width:100%; min-height:53px; gap:12px; font-weight:520; padding:7px 0; justify-content:flex-start; border-radius:0; }
-      .quick+.quick { border-top:1px solid var(--border); }
-      .quick>span:nth-child(2) { flex:1; }
-      .quick small { text-align:right; max-width:43%; overflow-wrap:anywhere; }
-      .quick>.icon { width:15px; color:var(--dim); }
-      #overview .quick { margin:0; }
-      #overview .quick small { margin:0; }
-      #overview .backup-card { padding-bottom:22px; }
-      #overview .backup-card .actions { margin-top:auto; }
-      #overview .backup-card .primary { padding:9px 16px; }
-      #overview .tag { margin:0; }
-      #overview .props small { margin:0 0 2px; }
-      #overview .connections .quick { min-height:46px; }
-      .tile { display:grid; place-items:center; width:31px; height:31px; border-radius:10px; flex:none; color:var(--accent); background:var(--wash); }
-      .green { color:#00806e; background:#dff7f0; }
-      .purple { color:#7941b6; background:#f1eafe; }
-      .gold { color:#aa620e; background:#fff2dc; }
-      .dark .green { color:#64d9bf; background:#153837; }
-      .dark .purple { color:#c5a5ff; background:#32294c; }
-      .dark .gold { color:var(--warn); background:#3e3022; }
-      .props { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; margin:5px 0 7px; border-radius:11px; background:var(--rail); padding:13px 15px; font-size:13px; font-weight:560; }
-      .props span { display:block; overflow-wrap:anywhere; }
-      .props small { display:block; font-size:12px; font-weight:430; margin-bottom:2px; }
-      .tag { color:var(--dim); display:flex; align-items:center; gap:6px; font-size:12px; }
-      .tag .icon { width:15px; }
-      .backup-card { display:flex; flex-direction:column; }
-      .backup-card p { margin:6px 0 20px; max-width:52ch; }
-      .actions { flex-wrap:wrap; }
-      .actions svg.icon { width:16px; }
-      #controls .row { gap:14px; flex-wrap:wrap; }
-      #controls .row .actions { margin-top:0; }
-      .return { margin:15px 0 -7px; }
-      .return .icon { transform:rotate(180deg); width:15px; }
-      .card .sub { line-height:1.55; }
-      #diagnostics, #shutdown, #localNetwork .actions, #localNetwork dl { margin-top:18px; }
-      .update-panel .actions:empty, .update-panel [role="status"]:empty { display:none; }
-      #zigbeeUpdates { margin-top:16px; border-top:1px solid var(--border); padding-top:14px; }
-      #packageReview { width:min(440px,92vw); border:1px solid var(--border); border-radius:18px; padding:24px; background:var(--bg); color:var(--ink); }
-      #packageReview::backdrop { background:#091a3e80; }
-      #packageReview .actions { justify-content:flex-end; }
-      #packageName { overflow-wrap:anywhere; }
-      #languageRow label { margin-top:0; }
-      #backupPage details { margin-top:16px; }
-      #backupPage summary { cursor:pointer; color:var(--accent); }
-      #backupPage dt { overflow-wrap:anywhere; }
-      .foot { display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; color:var(--dim); font-size:12px; margin:19px 4px; gap:10px; }
-      .foot .icon { width:15px; }
-      .foot span { overflow-wrap:anywhere; }
-      #sensors .row { margin-top:12px; }
-      #sensors .row small { display:block; }
-      #matterSelect { display:flex; flex-wrap:wrap; align-items:flex-end; gap:10px; }
-      #matterSelect label { flex:1 1 270px; }
-      #matterSelect button { min-height:40px; }
-      #matterDevices .row { border-top:1px solid var(--border); padding-top:12px; }
-      #matterDevices .sub { margin:0; color:var(--ink); }
-      #matterDevices small:not(:empty) { display:block; margin-top:3px; font-size:12px; }
-      #matterState { margin-top:14px; }
-      #matterCode { width:fit-content; max-width:100%; font-size:22px; user-select:all; }
-      #matter .actions:not(:has(> :not([hidden]))) { display:none; }
-
-      dl {
-        margin: 0;
-        display: grid;
-        grid-template-columns: auto auto;
-        gap: 12px;
-        font-size: 13px;
-      }
-      dd {
-        margin: 0;
-        text-align: right;
-        font-weight: 520;
-        overflow-wrap: anywhere;
-      }
-      #facts {
-        padding-right: 4px;
-      }
-      #facts dd:first-of-type,
-      code,
-      .mono,
-      time {
-        font-family: ui-monospace, Consolas, monospace;
-        letter-spacing: 0;
-      }
-      .stats {
-        display: grid;
-        grid-auto-flow: column;
-        grid-auto-columns: minmax(0, 1fr);
-        margin: 18px 0 11px;
-        border: 1px solid var(--border);
-        border-radius: 10px;
-      }
-      article {
-        min-width: 0;
-        padding: 19px 22px;
-      }
-      article + article {
-        border-left: 1px solid var(--border);
-      }
-      article .line {
-        font-size: 13px;
-        color: var(--dim);
-        font-weight: 500;
-        gap: 8px;
-      }
-      article b {
-        display: block;
-        font-weight: 590;
-        font-size: 26px;
-        letter-spacing: -0.8px;
-        line-height: 1.3;
-        margin: 10px 0 3px;
-      }
-      article b span:not(#chipCelsius) {
-        font-size: 15px;
-        color: var(--dim);
-        letter-spacing: -0.25px;
-        font-weight: 480;
-      }
-      .track {
-        height: 5px;
-        background: var(--hover);
-        margin-top: 16px;
-        overflow: hidden;
-        border-radius: 2px;
-      }
-      .track i {
-        display: block;
-        height: 100%;
-        background: var(--plot);
-      }
-      .track.empty {
-        background: repeating-linear-gradient(
-          115deg,
-          var(--border),
-          var(--border) 2px,
-          transparent 2px,
-          transparent 5px
-        );
-      }
-      .statsfoot {
-        display: flex;
-        gap: 6px 16px;
-        flex-wrap: wrap;
-        font-size: 12px;
-        color: var(--dim);
-      }
-      .actions {
-        flex-wrap: wrap;
-      }
-      .actions button {
-        min-height: 34px;
-        padding: 6px 11px;
-      }
-      .indicator {
-        display: inline-flex;
-        align-items: center;
-        font-size: 12px;
-        color: var(--ok);
-        gap: 6px;
-      }
-      .indicator.paused {
-        color: var(--dim);
-      }
-      .tools {
-        display: flex;
-        gap: 10px;
-        margin-top: 18px;
-      }
-      .tools input {
-        max-width: 360px;
-      }
-      table {
-        width: 100%;
-        border-collapse: collapse;
-        text-align: left;
-        table-layout: fixed;
-        margin-top: 14px;
-        font-size: 13px;
-      }
-      th {
-        font-weight: 500;
-        color: var(--dim);
-        background: var(--rail);
-        font-size: 12px;
-      }
-      th,
-      td {
-        padding: 11px 14px;
-        vertical-align: top;
-        overflow-wrap: anywhere;
-      }
-      td {
-        border-bottom: 1px solid var(--border);
-      }
-      th:first-child {
-        width: 112px;
-        border-radius: 5px 0 0 5px;
-      }
-      th:nth-child(2) {
-        width: 100px;
-      }
-      th:last-child {
-        border-radius: 0 5px 5px 0;
-      }
-      time {
-        color: var(--dim);
-      }
-      td:nth-child(2) {
-        color: var(--accent);
-        font-weight: 520;
-      }
-      label {
-        display: block;
-        margin-top: 20px;
-        font-size: 13px;
-        font-weight: 550;
-      }
-      input:not([type="checkbox"], [type="range"]),
-      select,
-      code {
-        width: 100%;
-        display: block;
-        background: var(--bg);
-        border: 1px solid var(--border);
-        padding: 10px 12px;
-        border-radius: 6px;
-        margin-top: 6px;
-        font-size: 14px;
-        font-weight: 420;
-      }
-      input[type="checkbox"] {
-        accent-color: #295adc;
-        width: 16px;
-        height: 16px;
-        margin: 0 9px 2px 0;
-        vertical-align: middle;
-      }
-      .fields {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: 18px;
-      }
-      .sub,
-      form small,
-      #updates small {
-        display: block;
-        font-size: 13px;
-        margin-top: 7px;
-      }
-      hr {
-        border: none;
-        border-top: 1px solid var(--border);
-        margin: 26px 0;
-      }
-      #save p {
-        margin-bottom: 16px;
-      }
-      #network dl,
-      .card dl,
-      .card .actions,
-      #shutdown {
-        margin-top: 18px;
-      }
-      .panel-color {
-        display: inline-block;
-        width: 10px;
-        height: 10px;
-        border-radius: 50%;
-        border: 1px solid var(--border);
-        margin-right: 7px;
-      }
-      #panel { container-type:inline-size; }
-      #panel .card { padding-block:0; }
-      #panel h2 { font-size:15px; }
-      #panel small { display:block; font-size:12.5px; margin-top:2px; }
-      .panel-row { display:flex; align-items:center; gap:14px; padding:14px 0; min-height:78px; }
-      .panel-row + .panel-row, #resetHelp { border-top:1px solid var(--border); }
-      .panel-row .tile { width:37px; height:37px; }
-      .panel-row .line { gap:14px; margin-right:auto; }
-      .panel-row button { min-width:164px; font-size:12.5px; }
-      .panel-row button .icon, #resetHelp .icon { width:15px; height:15px; }
-      .panel-row .radio-toggle { min-width:44px; min-height:44px; justify-content:flex-end; }
-      #cycle { margin-right:12px; }
-      .panel-volume { display:flex; align-items:center; gap:14px; width:39%; margin-right:10px; }
-      #volume { flex:1; min-width:0; margin:0; height:44px; accent-color:var(--accent); cursor:pointer; }
-      @media (forced-colors:none) {
-        #volume {
-          appearance:none; --fill:#5269eb;
-          background:linear-gradient(to right, var(--fill) var(--level), var(--dot) var(--level)) center / 100% 6px no-repeat;
-        }
-        #volume::-webkit-slider-thumb {
-          appearance:none; width:22px; height:22px; border-radius:50%;
-          background:white; border:3px solid var(--fill);
-        }
-        #volume::-moz-range-track { background:transparent; }
-        #volume::-moz-range-thumb {
-          width:16px; height:16px; border-radius:50%;
-          background:white; border:3px solid var(--fill);
-        }
-      }
-      #volume:disabled { opacity:.5; cursor:default; }
-      #level { min-width:48px; text-align:right; font-weight:620; }
-      #panel .panel-guide { padding-top:16px; }
-      .panel-guide h2 .icon { color:var(--accent); }
-      .panel-guide > p { font-size:13px; margin:8px 0 15px; }
-      #resetNotice { color:var(--warn); font-weight:600; margin-top:16px; }
-      #resetHelp { font-size:13px; }
-      #resetHelp summary { padding:13px 0; font-weight:500; color:var(--dim); }
-      #resetHelp div { padding-bottom:15px; }
-      @container (max-width:640px) {
-        .panel-row { gap:9px; }
-        .panel-row .line { gap:10px; }
-        .panel-row button { min-width:0; padding:7px 9px; font-size:12px; }
-        .panel-row:has(.panel-volume) { flex-wrap:wrap; gap:5px; }
-        .panel-volume { order:1; width:100%; margin:0; }
-        #cycle { margin-right:0; }
-      }
-      @container (max-width:480px) {
-        .panel-row:has(#cycle) { flex-wrap:wrap; gap:0; }
-        #cycle { order:1; width:100%; justify-content:flex-start; padding:0 0 0 47px; border:0; color:var(--accent); }
-        .panel-guide .row { flex-wrap:wrap; gap:3px 8px; }
-      }
-      @container (max-width:400px) {
-        .panel-row .tile, #beep .icon { display:none; }
-        #cycle { padding:0; }
-        #panel small { font-size:11.5px; }
-        #beep { padding:6px; font-size:11.5px; }
-      }
-      .ipv4 {
-        margin-top: 16px;
-        border: 1px solid var(--border);
-        border-radius: 9px;
-        font-size: 13px;
-      }
-      .ipv4 summary {
-        padding: 12px 15px;
-        font-weight: 570;
-        border-radius: inherit;
-      }
-      .ipv4 summary, #resetHelp summary {
-        cursor: pointer;
-        display: flex;
-        align-items: center;
-        gap: 8px;
-      }
-      .ipv4 summary::-webkit-details-marker, #resetHelp summary::-webkit-details-marker { display: none; }
-      .ipv4 summary::after, #resetHelp summary::after {
-        content: "";
-        flex:none;
-        width: 7px;
-        height: 7px;
-        margin: 0 2px 3px 4px;
-        border-right: 1.5px solid currentColor;
-        border-bottom: 1.5px solid currentColor;
-        transform: rotate(45deg);
-      }
-      .ipv4[open] summary::after, #resetHelp[open] summary::after { transform: rotate(225deg); margin-bottom: -3px; }
-      .ipv4 summary:hover, #resetHelp summary:hover { background: var(--rail); }
-      .ipv4 summary span { color: var(--dim); margin-left: auto; font-size: 12px; font-weight: 480; }
-      .ipv4[open] summary { border-bottom: 1px solid var(--border); border-radius: 9px 9px 0 0; }
-      .ipv4 .editor { padding: 0 15px 15px; }
-      .ipv4 label { margin-top: 14px; }
-      #network .ipv4 .fields { grid-template-columns: repeat(auto-fit, minmax(min(224px, 100%), 1fr)); gap: 0 16px; }
-      .ipv4 .actions { margin-top: 14px; }
-      .ipv4 input[aria-invalid="true"] { border-color: var(--warn); }
-      .ipv4 .preview { margin-top: 14px; overflow-wrap: anywhere; color: var(--ink); }
-      .ipv4 .preview.invalid { color: var(--warn); }
-      #ipv4Pending {
-        max-width: 730px;
-        margin-bottom: 22px;
-        padding: 16px;
-        border-radius: 9px;
-        background: var(--wash);
-        overflow-wrap: anywhere;
-      }
-      #ipv4Pending p { color: var(--ink); }
-      #ipv4Pending .actions { margin-top: 12px; }
-      #ipv4Seconds { font-weight: 630; color: var(--accent); }
-      :is(#network, [data-view="bluetooth"]) h2,
-      .radio-toggle {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-      }
-      :is(#network, [data-view="bluetooth"]) h2 .icon {
-        color: var(--dim);
-        width: 20px;
-        height: 20px;
-      }
-      .radio-toggle {
-        margin: 0;
-        min-height: 36px;
-        cursor: pointer;
-      }
-      .radio-toggle input[type="checkbox"] {
-        appearance: none;
-        width: 38px;
-        height: 22px;
-        margin: 0;
-        padding: 3px;
-        border-radius: 12px;
-        background: var(--dim);
-        cursor: pointer;
-      }
-      .radio-toggle input:checked { background: #295adc; }
-      .radio-toggle input:disabled { opacity: 0.45; cursor: default; }
-      .radio-toggle input::before {
-        content: "";
-        display: block;
-        width: 16px;
-        height: 16px;
-        background: #fff;
-        border-radius: 50%;
-      }
-      .radio-toggle input:checked::before { transform: translateX(16px); }
-      @media (forced-colors: active) {
-        .radio-toggle input[type="checkbox"] { appearance: auto; }
-        .radio-toggle input::before { display: none; }
-      }
-      :is(#radios, [data-view="bluetooth"], #localNetwork, #matterPage) .row { gap: 12px; }
-      :is(#radios, [data-view="bluetooth"], #localNetwork, #matterPage) .actions { margin-top: 16px; }
-      :is(#radios, [data-view="bluetooth"], #localNetwork, #matterPage) .fields { grid-template-columns: repeat(auto-fit, minmax(min(224px, 100%), 1fr)); gap: 0 16px; }
-      :is(#radios, [data-view="bluetooth"], #localNetwork, #matterPage) label, :is(#radios, [data-view="bluetooth"], #localNetwork, #matterPage) select { min-width: 0; max-width: 100%; }
-      :is(#radios, [data-view="bluetooth"], #localNetwork, #matterPage) .indicator { display: flex; font-size: 13px; }
-      :is(#radios, [data-view="bluetooth"], #localNetwork, #matterPage) .indicator:before { flex-shrink: 0; }
-      :is(#radios, [data-view="bluetooth"], #localNetwork, #matterPage) .sub, #btDevices { overflow-wrap: anywhere; }
-      :is(#radios, [data-view="bluetooth"], #localNetwork, #matterPage) .error { color: var(--warn); }
-      #apNotice {
-        padding: 14px 16px;
-        margin-top: 15px;
-        background: var(--wash);
-        color: var(--ink);
-        border-radius: 8px;
-      }
-      #wifiChoice { align-items: end; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; }
-      #wifiScan { min-height: 42px; }
-      #btDevices { padding: 0; margin: 15px 0 0; font-size: 13px; }
-      #btDevices:empty { display: none; }
-      #btDevices li { padding: 10px 0; border-top: 1px solid var(--border); flex-wrap: nowrap; }
-      #btDevices small { margin: 2px 0 0; font-size: 12px; }
-      #btDevices .muted { white-space: nowrap; }
-      #btDevices bdi { font-weight: 550; }
-      code {
-        background: var(--rail);
-        margin-bottom: 16px;
-      }
-      #shutdown,
-      #stop:hover {
-        color: #c74232;
-      }
-      .dark #shutdown,
-      .dark #stop:hover {
-        color: #ff9087;
-      }
-      #message {
-        position: fixed;
-        bottom: 18px;
-        right: 20px;
-        background: var(--ink);
-        color: var(--bg);
-        border-radius: 7px;
-        max-width: min(420px, 90vw);
-        padding: 13px 17px;
-        box-shadow: 0 6px 22px #0002;
-      }
-      /* Keep the same navigation on small screens in a collapsible rail. */
-      @media (max-height: 830px) {
-        aside { padding-top:16px; }
-        .brand { padding-bottom:14px; }
-        nav button { min-height:36px; margin-bottom:2px; padding-block:6px; }
-        .cap { margin-top:12px; margin-bottom:5px; }
-        .bottom { padding-top:10px; }
-      }
-      @media (max-width: 1220px) {
-        :root { --sidebar:218px; }
-        main { padding-inline:23px; }
-        aside { padding-inline:12px; }
-        .grid { gap:14px; }
-        .grid .card { padding:18px 17px; }
-        .hero { padding-inline:18px; gap:9px; }
-        .device { width:104px; }
-        .quick { gap:8px; }
-        .stats article { padding:14px; }
-      }
-      @media (max-width: 1030px) {
-        aside { display:none; }
-        #menu, #closeMenu { display:flex; min-width:32px; }
-        #closeMenu { margin-left:auto; }
-        .menu-open aside { display:flex; width:min(280px,90vw); }
-        .menu-open #scrim { display:block; position:fixed; inset:0; z-index:3; background:#0d183d66; }
-        body.menu-open { overflow:hidden; }
-        header { min-height:76px; }
-        main { margin-left:0; }
-      }
-      html.setup main { margin:0 auto; max-width:650px; }
-      @media (max-width: 810px) {
-        .grid { grid-template-columns: minmax(0,1fr); }
-        .maintenance { order:1; }
-        .stats { grid-auto-flow:row; grid-template-columns:repeat(2,minmax(0,1fr)); }
-        .stats:has(#temp[hidden]) #disk { grid-column:1 / -1; }
-        article:nth-child(3) { border-left:0; }
-        article:nth-child(n+3) { border-top:1px solid var(--border); }
-        #clock { display:none; }
-        #reboot { margin-left:auto; }
-        .hero { min-height:105px; }
-        .hero h2 { font-size:20px; }
-        .fields { grid-template-columns:minmax(0,1fr); gap:0; }
-        #activity .row, #save .row { flex-wrap:wrap; }
-        .row, h2, label, .line, dt, dd, input, select { min-width:0; }
-        #events span { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
-        #events { min-width:32px; }
-        .headTools { gap:10px; }
-        .headTools .mark { width:26px; height:26px; }
-        h1 { font-size:23px; }
-      }
-      @media (max-width: 560px) {
-        main { padding-inline:13px; }
-        .hero { padding:14px 11px; min-height:95px; gap:8px; }
-        .device { width:67px; height:72px; }
-        .hero h2 { font-size:17px; }
-        .hero small { font-size:11px; }
-        #reboot { min-height:34px; width:34px; }
-        header { min-height:72px; }
-        h1 { font-size:20px; line-height:1.16; overflow-wrap:anywhere; }
-        h2 { font-size:16px; }
-        .quick, .actions button { font-size:13px; }
-        .quick small, .props, #phase { font-size:12px; }
-        .props { padding:12px 10px; grid-template-columns:1.15fr 1fr .75fr; }
-        .props small { font-size:11px; }
-        .card, #save, #network .lab-only, #network section, #bthome, #matter, #localNetwork { padding:17px 15px; }
-        .card, #save, #network .lab-only, #network section, #bthome, #matter, #localNetwork, .grid { margin-top:14px; }
-        .card .row { flex-wrap:wrap; }
-        #languageRow { gap:10px; }
-        #phase { max-width:100px; line-height:1.25; overflow-wrap:anywhere; }
-        .actions { gap:7px; }
-        .actions button { min-height:40px; }
-        th, td { padding:10px 4px; font-size:12px; }
-        th:first-child { width:72px; }
-        th:nth-child(2) { width:58px; }
-        .stats article { padding:11px; }
-        article b { font-size:22px; }
-        dl { grid-template-columns:minmax(0, 1fr) minmax(0, 1fr); }
-        input:not([type="checkbox"]), select { font-size:16px; }
-        #search { font-size:16px; }
-      }
-      @media (max-width:360px) {
-        .hero .device, .tag { display:none; }
-        .hero { padding-inline:18px; }
-        .headTools { gap:6px; }
-      }
-      #credentials, #languageRow { max-width: 640px; }
-      #credentials .actions { margin-top: 18px; }
-      #credentials input { width: 100%; }
-      #languageRow select { width: auto; min-width: 135px; }
-      html[lang=de] :is(button, .primary, nav button, dt, h1, h2, label) {
-        white-space: normal; overflow-wrap: anywhere; min-width: 0;
-      }
-      html[lang=de] .actions { flex-wrap: wrap; }
-      #securityPage {
-          .card .row{flex-wrap:nowrap; gap:15px}
-          .box{display:flex;align-items:center;gap:15px;min-width:0}
-          .box>div{min-width:0}
-          .box .tile{width:42px;height:42px;border-radius:13px}
-          .tile .icon{width:21px;height:21px}
-          .box p,.intro{font-size:13px;margin-top:3px}
-          #ssh .radio-toggle{flex:none;gap:12px}
-          #ssh .radio-toggle input{border:0}
-          #ssh .radio-toggle input:checked{background:var(--accent)}
-          #ssh .radio-toggle input:before{display:block}
-          #sshStatus{color:var(--dim)}
-          #sshStatus.live{color:var(--ok)}
-          h3{margin:0;font-size:15px;font-weight:625;letter-spacing:-.02em}
-          #panelBody{border-top:1px solid var(--border);margin-top:20px;padding-top:21px}
-          #connect{margin-bottom:22px;border-bottom:1px solid var(--border);padding-bottom:19px}
-          #cmd{background:var(--rail);border:1px solid var(--border);border-radius:11px;margin:12px 0;padding:8px 10px 8px 16px}
-          #cmd code{font:14px/1.6 Consolas,monospace;overflow-wrap:anywhere;letter-spacing:0;border:none;padding:0;background:transparent;margin:0}
-          #cmd button,.edit{flex:none}
-          #cmd .icon{width:15px;height:15px}
-          #host{font-size:13px;color:var(--dim)}
-          #host summary{cursor:pointer;width:fit-content}
-          #host code,.mono{font:12px/1.5 Consolas,monospace;overflow-wrap:anywhere}
-          #host p{margin-top:7px}
-          .methods{border:1px solid var(--border);border-radius:13px;margin-top:15px}
-          .methods>.row{padding:15px 17px}
-          .methods>.row+.row,.keyrow{border-top:1px solid var(--border)}
-          .methods .box>.icon{color:var(--dim);margin-left:2px}
-          .methods b,.keyrow b{font-weight:600}
-          .methods .box{gap:13px}
-          .keyrow{padding:12px 17px 12px 50px;background:var(--rail)}
-          .keyrow small{display:block;font-size:12px;overflow-wrap:anywhere}
-          .keyrow>div{min-width:0}
-          .danger{color:#bd3449}
-          #draftbar{margin-top:20px}
-          #draftbar .actions{margin:0;flex:none}
-          .chip{display:inline-flex;align-items:center;gap:6px;color:var(--ok);font-size:12px;font-weight:550;margin-left:10px}
-          .chip:before{content:'';width:6px;height:6px;background:currentColor;border-radius:10px}
-          dialog{background:var(--bg);color:var(--ink);border:none;box-shadow:0 12px 55px #06183f24;border-radius:18px;padding:24px;width:min(460px,94vw);max-height:92dvh}
-          dialog::backdrop{background:#091a3e62}
-          dialog .actions {justify-content:flex-end;margin-top:23px}
-          dialog p{margin-top:9px;font-size:13px}
-          textarea {background:var(--bg);border:1px solid var(--border);color:var(--ink);margin-top:6px;font:13px/1.6 Consolas,monospace;resize:vertical;border-radius:7px;padding:12px;width:100%}
-          @media(max-width:650px){
-           .card .row{gap:9px}
-           .box{gap:10px}
-           .box .tile{width:34px;height:34px;border-radius:10px}
-           #ssh .radio-toggle{gap:7px}
-           .card .box p{font-size:12px}
-           .card h2{font-size:16px}
-           #sshStatus{font-size:12px}
-           .methods>.row{padding:13px 10px}
-           .methods .box>.icon{display:none}
-           .methods .row button,#cmd button{padding:7px 9px;font-size:12px;min-height:34px}
-           #cmd{padding:10px;gap:7px}
-           #cmd code{font-size:12px}
-           #cmd button span{display:none}
-           #cmd button{min-width:35px}
-           #draftbar{flex-direction:column;align-items:start}
-           #draftbar .actions{width:100%;justify-content:end}
-           .keyrow{padding:12px}
-           .chip{display:none}
-           .card>.row:first-child{align-items:flex-start}
-           .card>.row:first-child .box{align-items:flex-start}
-           #ssh>.row:first-child .box p{margin-right:-62px;margin-top:12px}
-           #ssh>.row:first-child h2{margin-top:5px}
-           #ssh>.row:first-child .box .tile{margin-top:0}
-           #admin .box{align-items:center}
-           #admin .box p{display:none}
-           #admin button{font-size:12px;padding:6px 9px}
-           #panelBody{padding-top:16px;margin-top:16px}
-           .edit{max-width:110px}
-           .methods .edit{flex-wrap:wrap;justify-content:flex-end;gap:3px}
-          }
-          #ssh[data-state=setup] #sshStatus {color:var(--warn)}
-          #ssh[data-state=setup] #sshToggle {background:#ae6615}
-          #ssh[data-state=setup] #sshToggle:before {transform:translateX(8px)}
-          #sshError:empty{display:none}
-          #keys b{overflow-wrap:anywhere}
-      }
-      .dark #securityPage .danger { color: #ffa5a8; }
-      .dark #ssh .radio-toggle input:checked { background:#375be4; }
-    </style>
+    <link rel="icon" href="/soliobridge.png" type="image/png" sizes="192x192">
+    <link rel="preload" href="/inter.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="/dashboard.css">
+    <link rel="stylesheet" href="/settings.css">
+    <link rel="stylesheet" href="/responsive.css">
   </head>
   <body>
-    <a
-      class="skip"
-      href="#content"
-      onclick="event.preventDefault();document.getElementById('content').focus()"
-      >Skip to content</a
-    >
+    <a class="skip" href="#content">Skip to content</a>
     <svg width="0" height="0" aria-hidden="true" style="position:absolute">
       <defs>
         <path id="i-sliders" d="M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10M7 6a2 2 0 1 0 4 0 2 2 0 1 0-4 0M13 12a2 2 0 1 0 4 0 2 2 0 1 0-4 0M7 18a2 2 0 1 0 4 0 2 2 0 1 0-4 0"/>
         <path id="i-home" d="M3 10 12 3l9 7v10H15v-7H9v7H3z"/>
-        <path id="i-box" d="m3 7 9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10"/>
         <path id="i-mesh" d="M9 5a3 3 0 1 0 6 0 3 3 0 1 0-6 0M2 18a3 3 0 1 0 6 0 3 3 0 1 0-6 0M16 18a3 3 0 1 0 6 0 3 3 0 1 0-6 0M10 8l-4 7M14 8l4 7M8 18h8"/>
         <path id="i-mqtt" d="M8 8a6 6 0 0 0 0 8m8 0a6 6 0 0 0 0-8M5 5a10 10 0 0 0 0 14m14 0a10 10 0 0 0 0-14M10 12a2 2 0 1 0 4 0 2 2 0 1 0-4 0"/>
         <path id="i-bt" d="m6 6 12 11-6 5V2l6 5L6 18"/>
         <path id="i-matter" d="M12 3v10l9 5M3 18l9-5M2 14l6-3V4m8 0v7l6 3M6 21l6-4 6 4"/>
+        <path id="i-qr" d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h3v3h-3zM21 14v4M14 21h4m3 0h.01"/>
+        <path id="i-zigbee" d="M5 4h14L5 20h14M4 12h16"/>
+        <path id="i-dimmable" d="M8 3h8l4 10H4zM12 13v8M7 21h10M17 13v4"/>
+        <path id="i-color" d="M13 21a9 9 0 1 1 8-9c0 3-2 4-5 3-2-.5-3 1-2 3 .6 1.5.4 3-1 3ZM8 9h.4m3.3-3h.4m4 3h.4M6.5 13h.4"/>
+        <path id="i-contact" d="M4 21h16M6 21V3h12v18M6 3l8 3v15m-3-9h.01"/>
+        <path id="i-occupancy" d="M8 12a4 4 0 1 1 8 0 4 4 0 1 1-8 0ZM5 6a9 9 0 0 0 0 12m14-12a9 9 0 0 1 0 12"/>
+        <path id="i-illuminance" d="M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0ZM12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"/>
+        <path id="i-temperature" d="M9 14V5a3 3 0 1 1 6 0v9a5 5 0 1 1-6 0ZM12 9v9"/>
+        <path id="i-humidity" d="M12 2c-2 4-7 9-7 13a7 7 0 0 0 14 0c0-4-5-9-7-13Z"/>
+        <path id="i-switch" d="M8 3v5m8-5v5M5 8h14v4a7 7 0 0 1-14 0ZM12 19v3"/>
+        <path id="i-button" d="M4 12a8 8 0 1 1 16 0 8 8 0 1 1-16 0ZM9 12a3 3 0 1 1 6 0 3 3 0 1 1-6 0Z"/>
         <path id="i-log" d="M3 4h18v16H3zM7 9l3 3-3 3m6 0h4"/>
         <path id="i-cog" d="M10 2h4l.7 2.4 2 .9 2.3-1 2.4 3.5-1.6 2 .2 2.3 2 1.6-1.6 4-2.6-.1-1.7 1.4-.2 2.4-4.1.6-1.1-2.4-2.2-.6-2.2 1-2.9-3.1 1.4-2.4-.6-2.1L2 11l1-4 2.7-.1 1.6-1.6V3.9z M8.6 12a3.4 3.4 0 1 0 6.8 0 3.4 3.4 0 1 0-6.8 0"/>
         <path id="i-find" d="M3 10a7 7 0 1 0 14 0 7 7 0 1 0-14 0M15 15l6 6"/>
@@ -915,8 +42,8 @@
         <path id="i-lan" d="M3 5h18v14h-6v-3H9v3H3zM8 9v2m4-2v2m4-2v2"/>
         <path id="i-wifi" d="M2 9a15 15 0 0 1 20 0M5.5 13a10 10 0 0 1 13 0M9 17a5 5 0 0 1 6 0m-3 3h.1"/>
         <path id="i-lock" d="M5 10h14v11H5zM8 10V7a4 4 0 1 1 8 0v3M12 14v3"/>
-        <path id="i-down" d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>
         <path id="i-restore" d="M3 5v6h6M3 11a9 9 0 1 1 2 7M12 7v5l4 2"/>
+        <path id="i-scan" d="M3 12a9 9 0 1 0 3-6L3 9m0-5v5h5"/>
         <path id="i-shield" d="M12 2l8 3v6q0 7-8 11-8-4-8-11V5zM8 12l3 3 5-6"/>
         <path id="i-close" d="M6 6l12 12M6 18 18 6"/>
         <path id="i-globe" d="M2 12a10 10 0 1 0 20 0 10 10 0 1 0-20 0M2 12h20M12 2q-8 10 0 20 8-10 0-20Z"/>
@@ -925,7 +52,6 @@
         <path id="i-light" d="M9 18v-2a7 7 0 1 1 6 0v2zm1 3h4"/>
         <path id="i-up" d="M12 17V4m-5 5 5-5 5 5M4 16v4h16v-4"/>
         <path id="i-pulse" d="M2 12h5l3-9 4 18 3-9h5"/>
-        <path id="i-info" d="M2 12a10 10 0 1 0 20 0 10 10 0 1 0-20 0M12 11v5m0-9v.4"/>
         <path id="i-moon" d="M20 15a9 9 0 0 1-11-11 9 9 0 1 0 11 11Z"/>
         <path id="i-out" d="M10 4H4v16h6M9 12h12m-5-5 5 5-5 5"/>
         <path id="i-ext" d="M6 18 18 6M6 6h12v12"/>
@@ -937,10 +63,10 @@
     </svg>
     <div id="scrim"></div>
     <aside id="rail" class="managed-only">
-      <div class="brand"><img class="mark" src="/soliobridge.png" width="36" height="36" alt="" />SolioBridge
+      <div class="brand"><img class="mark" src="/soliobridge.png" width="36" height="36" alt="">SolioBridge
         <button id="closeMenu" aria-label="Close menu"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-close"/></svg></button>
       </div>
-      <label class="search"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-find"/></svg><input type="search" id="search" placeholder="Search settings" aria-label="Search settings" autocomplete="off"/><kbd>/</kbd></label>
+      <label class="search"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-find"/></svg><input type="search" id="search" placeholder="Search settings" aria-label="Search settings" autocomplete="off"><kbd>/</kbd></label>
       <nav aria-label="Device">
         <button data-tab="overview" data-terms="home status"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-home"/></svg>Overview</button>
         <section>
@@ -948,29 +74,26 @@
           <button data-tab="general" data-terms="language date time clock timezone zone ntp local name host hostname mdns"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-sliders"/></svg>General</button>
           <button data-tab="network" data-terms="ethernet wifi wi-fi wpa2 wpa3 ssid password ipv4 ipv6 dhcp static dns mac"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-globe"/></svg>Network</button>
           <button data-tab="panel" class="board-only" data-terms="led rgb speaker mute volume button reset panel beep voice ip address"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-light"/></svg>Lights &amp; sound</button>
-          <button data-tab="security" class="board-only" data-terms="password administrator sign in ssh dropbear shell terminal keys"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-shield"/></svg>Security</button>
+          <button data-tab="security" class="board-only" data-terms="password administrator sign in ssh root login dropbear shell terminal keys ed25519 ecdsa p-384"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-shield"/></svg>Security</button>
         </section>
         <section>
           <div class="cap">Integrations</div>
           <button data-tab="gateway" data-terms="gateway zigbee z2m topic discovery home assistant radio coordinator update sbu"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-mesh"/></svg>Zigbee2MQTT</button>
           <button data-tab="mqtt" data-terms="mosquitto server test connection password username"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-mqtt"/></svg>MQTT broker</button>
           <button data-tab="bluetooth" class="board-only" data-terms="bthome sensors bindkey ble scan"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-bt"/></svg>Bluetooth</button>
-          <button data-tab="matter" class="board-only" data-terms="pair commission controller share switch button temperature humidity"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-matter"/></svg>Matter</button>
+          <button data-tab="matter" class="board-only" data-terms="pair commission controller qr code share switch button temperature humidity light dimmer color contact occupancy illuminance lux"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-matter"/></svg>Matter</button>
         </section>
         <section>
           <div class="cap">System</div>
           <button data-tab="backup" data-terms="zigbee2mqtt z2m backup download export import files"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-restore"/></svg>Backup &amp; restore</button>
           <button data-tab="diagnostics" data-terms="logs activity events resource memory cpu temperature report storage"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-pulse"/></svg>Diagnostics</button>
-          <button data-tab="updates" data-terms="firmware build version releases github image slot board offline package sbu update"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-up"/></svg>Updates</button>
+          <button data-tab="updates" data-terms="firmware build version releases github image slot board offline package sbu update automatic schedule time"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-up"/></svg>Updates</button>
         </section>
         <p id="noMatch" hidden>No matching settings</p>
       </nav>
       <div class="bottom">
-        <div class="row">
-          <button id="theme"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-moon"/></svg><span id="themeText">Dark mode</span></button>
-          <a class="board-only" href="/bridge-logout"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-out"/></svg>Sign out</a>
-        </div>
-        <div class="identity"><span class="tile"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-box"/></svg></span><div><b>Bridge-MT V1.1</b><small id="localName" translate="no">—</small></div></div>
+        <label class="radio-toggle"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-moon"/></svg>Dark mode<input type="checkbox" role="switch" id="theme"></label>
+        <a class="board-only" href="/bridge-logout"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-out"/></svg>Sign out</a>
       </div>
     </aside>
     <main id="content" tabindex="-1">
@@ -981,8 +104,7 @@
           </div>
           <div class="headTools managed-only">
             <button data-tab="activity" id="events"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-log"/></svg><span>Activity log</span></button>
-            <span role="status" id="phase" class="warn">Connecting</span>
-            <img class="mark" src="/soliobridge.png" width="32" height="32" alt="SolioBridge" />
+            <img class="mark" src="/soliobridge.png" width="32" height="32" alt="SolioBridge">
           </div>
         </header>
         <section id="ipv4Pending" class="managed-only board-only" hidden aria-labelledby="ipv4Title">
@@ -1007,15 +129,35 @@
 <image href="/soliobridge.png" x="-14" y="-14" width="28" height="28" transform="matrix(.95 .36 -.78 .48 77 40)" />
 <g fill="#4d6481"><path d="m105 76 11-7v6l-11 7Z"/><circle cx="123" cy="68" r="1.5"/><circle cx="128" cy="65" r="1.5"/></g>
 </svg>
-          <div><h2>Bridge Max Turbo</h2><small id="lab">ARM64</small><small id="rebootReason" class="board-only" role="status" hidden></small></div>
+          <div>
+            <h2>Bridge Max Turbo</h2>
+            <div class="line"><span role="status" id="phase" class="warn">Connecting</span><small id="lab"></small></div>
+            <small id="rebootReason" class="board-only" role="status" hidden></small>
+          </div>
           <button id="clock" class="board-only" data-go="general"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-clock"/></svg><span><b id="zone">—</b><small id="clockTime">—</small></span><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-arrow"/></svg></button>
           <button class="primary board-only" id="reboot" type="button" aria-label="Restart bridge" aria-describedby="rebootReason" title="Restart bridge" disabled><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-power"/></svg></button>
         </div>
         <p id="ramWarning" class="board-only managed-only" role="status" hidden>
           <strong>RAM trial</strong>
-          Saved Zigbee2MQTT data is unavailable. Leave onboarding untouched. Restart is disabled.
+          Changes expire on restart. Skip Zigbee2MQTT setup.
         </p>
-        <button id="back" class="managed-only return simple" data-go="overview" hidden><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-arrow"/></svg>Settings overview</button>
+        <button id="back" class="managed-only return simple" data-go="overview" hidden><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-arrow"/></svg>Overview</button>
+        <div id="controls" class="card" data-view="overview gateway" hidden>
+          <div class="row">
+            <h2 id="serviceTitle">Zigbee2MQTT</h2>
+            <div class="actions">
+              <a id="open" class="primary" target="_blank" rel="noopener" hidden>Open Zigbee2MQTT <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-ext"/></svg></a>
+              <span class="board-only" data-view="gateway" hidden>
+                <button type="button" id="updateZigbee" aria-label="Update Zigbee2MQTT" aria-controls="zigbeeUpdates" aria-expanded="false" hidden><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-up"/></svg>Update</button>
+              </span>
+              <button id="restart"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-restore"/></svg>Restart</button>
+            </div>
+            <label class="radio-toggle"><input type="checkbox" role="switch" id="service" aria-labelledby="serviceTitle" disabled></label>
+          </div>
+          <p id="gatewayError" class="sub board-only" role="status" hidden>
+            Check the Activity log or restore a matching backup.
+          </p>
+        </div>
         <div id="overview" data-view="overview" hidden>
           <div class="grid">
             <section class="card">
@@ -1043,15 +185,13 @@
             </button>
             </section>
             <section class="card connections">
-              <div class="row"><h2>Network</h2><button class="simple" data-go="network">All details</button></div>
+              <h2>Network</h2>
               <button class="quick" data-go="network">
               <span class="tile"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-lan"/></svg></span><span>Ethernet</span><small id="lanValue">—</small><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-arrow"/></svg>
             </button>
-              <div class="props">
-                <div><small>IPv4 address</small><span id="ipValue">—</span></div>
-                <div><small>Assignment</small><span id="ipMode">—</span></div>
-                <div><small>IPv6</small><span id="v6Value">—</span></div>
-              </div>
+              <button class="quick" data-go="network">
+              <span class="tile"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-globe"/></svg></span><span>IP address</span><small id="ipValue">—</small><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-arrow"/></svg>
+            </button>
               <button class="quick board-only" data-go="network">
               <span class="tile"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-wifi"/></svg></span><span>Wi-Fi</span><small id="wifiValue">—</small><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-arrow"/></svg>
             </button>
@@ -1070,31 +210,22 @@
               <button class="quick" data-go="diagnostics">
               <span class="tile green"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-pulse"/></svg></span><span>Diagnostics</span><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-arrow"/></svg>
             </button>
-              <button class="quick" data-go="gateway">
-              <span class="tile purple"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-info"/></svg></span><span>Zigbee2MQTT</span><small id="gatewayValue">—</small><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-arrow"/></svg>
+              <button class="quick" data-go="backup">
+              <span class="tile purple"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-restore"/></svg></span><span>Backup &amp; restore</span><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-arrow"/></svg>
             </button>
             </section>
-            <section class="card backup-card">
-              <div class="row"><h2>Backup &amp; restore</h2><span class="tag board-only"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-lock"/></svg>Encrypted</span></div>
-              <p class="board-only">Save gateway settings and Zigbee2MQTT data together. Restore the file on this bridge with its original coordinator.</p>
-              <p class="lab-only">Backups include the MQTT password in plain text. Keep them private.</p>
-              <div class="actions">
-                <button class="primary" data-go="backup"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-down"/></svg>Backup &amp; restore</button>
-              </div>
+            <section class="card board-only">
+              <h2>Integrations</h2>
+              <button class="quick" data-go="gateway">
+                <span class="tile purple"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-mesh"/></svg></span><span>Zigbee2MQTT</span><small id="gatewayValue">—</small><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-arrow"/></svg>
+              </button>
+              <button class="quick" data-go="mqtt">
+                <span class="tile green"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-mqtt"/></svg></span><span>MQTT broker</span><small id="brokerValue">—</small><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-arrow"/></svg>
+              </button>
+              <button class="quick" data-go="matter">
+                <span class="tile"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-matter"/></svg></span><span>Matter</span><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-arrow"/></svg>
+              </button>
             </section>
-          </div>
-        </div>
-        <div id="controls" class="card" data-view="overview gateway" hidden>
-          <div class="row">
-            <div><h2>Service controls</h2><small id="version">Zigbee2MQTT</small></div>
-            <div class="actions">
-              <a id="open" class="primary" target="_blank" rel="noopener" hidden>Open Zigbee2MQTT <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-ext"/></svg></a>
-              <span class="board-only" data-view="gateway" hidden>
-                <button type="button" id="updateZigbee" aria-controls="zigbeeUpdates" aria-expanded="false" hidden><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-up"/></svg>Update Zigbee2MQTT</button>
-              </span>
-              <button id="restart"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-restore"/></svg>Restart</button>
-              <button id="stop">Stop</button>
-            </div>
           </div>
         </div>
         <div id="general" data-view="general" hidden>
@@ -1140,17 +271,17 @@
             <section class="card panel-guide">
               <div class="row">
                 <h2 class="line"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m9 9 12 4-5 2 5 5-1 1-5-5-2 5zM4 4l2 2m4-4v3M2 10h3m10-6-2 2m-9 9 2-2"/></svg>Device button</h2>
-                <small><span id="panelCount"></span> <span>button presses since startup</span></small>
               </div>
-              <p>To toggle the status light, hold for 2 seconds and release before 5 seconds.</p>
+              <p>Hold for 2 seconds to toggle the light. Release before 5 seconds.</p>
               <details id="resetHelp">
-                <summary><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-restore"/></svg>Factory reset with the physical button</summary>
+                <summary><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-restore"/></svg>Factory reset</summary>
                 <div>
-                  <p>Reset erases SolioBridge settings, Wi-Fi credentials, SSH access, dashboard access, Zigbee2MQTT files and MQTT data.
-                    It preserves firmware, original SONOFF files, the Zigbee coordinator and hardware addresses.</p>
-                  <p class="sub">Hold the button past the amber warning at 5 seconds. When the light flashes red at 10 seconds,
-                    release and tap once within 15 seconds to confirm. Let the timer expire to cancel.</p>
-                  <p class="sub">After reset, select Start setup in your browser. Tap the button when the light flashes blue, then choose your new password.</p>
+                  <p class="danger">Erases all SolioBridge settings, sign-ins, Zigbee2MQTT and MQTT data.</p>
+                  <ol>
+                    <li>Hold for 10 seconds. Release when the light flashes red.</li>
+                    <li>Tap within 15 seconds to reset. Wait to cancel.</li>
+                    <li>After reset, open the dashboard and select Start setup.</li>
+                  </ol>
                 </div>
               </details>
             </section>
@@ -1158,55 +289,64 @@
         </div>
         <div data-view="security" id="securityPage" class="board-only" hidden>
           <section class="card" id="admin">
-           <div class="row"><div class="box"><span class="tile"><svg class="icon"><use href="#i-shield"/></svg></span><div><h2>Administrator password</h2><p>Used for the dashboard and Zigbee2MQTT.</p></div></div><button id="adminBtn" aria-controls="adminEditor" aria-expanded="false">Change</button></div>
+           <div class="row"><div class="box"><span class="tile"><svg class="icon"><use href="#i-shield"/></svg></span><h2>Administrator password</h2></div><button id="adminBtn" aria-controls="adminEditor" aria-expanded="false">Change</button></div>
           <div id="adminEditor" hidden>
-          <p class="sub">Use 15–128 characters. Changing your password signs everyone out of both web apps.</p>
+          <p class="sub">Signs everyone out of the dashboard and Zigbee2MQTT.</p>
           <form id="credentials" method="post" action="/password">
           <input type="hidden" name="username" value="SolioBridge" autocomplete="username">
           <label>Current password<input type="password" name="current" autocomplete="current-password" maxlength="128" required></label>
           <div class="fields">
-          <label>New password<input type="password" name="password" minlength="15" maxlength="128" autocomplete="new-password" required></label>
+          <label>New password (15–128 characters)<input type="password" name="password" minlength="15" maxlength="128" autocomplete="new-password" required></label>
           <label>Repeat password<input type="password" name="confirm" minlength="15" maxlength="128" autocomplete="new-password" required></label>
           </div>
           <div class="actions"><button class="primary">Change password</button></div>
           </form></div>
           </section>
           <section class="card" id="ssh" hidden>
-           <div class="row"><div class="box"><span class="tile"><svg class="icon"><use href="#terminal"/></svg></span><div><h2>SSH access</h2><p id="sshSubtitle"></p></div></div>
-           <label class="radio-toggle"><span id="sshStatus"></span><input id="sshToggle" type="checkbox" role="switch" aria-label="SSH access"></label></div>
+           <div class="row"><div class="box"><span class="tile"><svg class="icon"><use href="#terminal"/></svg></span><h2 id="sshTitle">SSH access</h2></div>
+           <label class="radio-toggle"><span id="sshStatus"></span><input id="sshToggle" type="checkbox" role="switch" aria-labelledby="sshTitle" aria-describedby="sshStatus"></label></div>
            <div id="panelBody" hidden>
+            <p class="sub" id="sshWaiting" hidden>Check the network and port 22.</p>
             <div id="connect" hidden>
              <h3>Connect from a terminal</h3>
-             <div id="cmd" class="row"><code id="command">ssh solio@soliobridge.local</code><button id="copy" aria-label="Copy command"><svg class="icon"><use href="#copyIcon"/></svg><span>Copy</span></button></div>
-             <details id="host"><summary>Verify the bridge fingerprint</summary><p>On your first connection, check that the Ed25519 fingerprint matches the one below.</p><code id="hostfp"></code></details>
+             <div class="row ssh-command" data-user="solio"><code id="command"></code><button aria-label="Copy solio command"><svg class="icon"><use href="#copyIcon"/></svg><span>Copy</span></button></div>
+             <div class="row ssh-command" data-user="root" id="rootCommand" hidden><code></code><button aria-label="Copy root command"><svg class="icon"><use href="#copyIcon"/></svg><span>Copy</span></button></div>
+             <details id="host"><summary>Verify the bridge fingerprint</summary><p>Compare this fingerprint on your first connection.</p><code id="hostfp"></code></details>
             </div>
             <h3>Sign-in methods</h3>
-            <p class="intro" id="hint"></p>
             <div class="methods">
-             <div class="row"><div class="box"><svg class="icon"><use href="#key"/></svg><div><b>Public keys</b><span id="hasKey" class="chip">Enabled</span><p id="keyDesc"></p></div></div><button class="edit" id="keyBtn">Add key</button></div>
+             <div class="row"><div class="box"><svg class="icon"><use href="#key"/></svg><div><b>Public keys</b><span id="hasKey" class="chip">Enabled</span></div></div><button class="edit" id="keyBtn">Add key</button></div>
              <div id="keys"></div>
-             <div class="row"><div class="box"><svg class="icon"><use href="#lock"/></svg><div><b>SSH password</b><span id="hasPwd" class="chip">Enabled</span><p id="passDesc"></p></div></div><div class="line edit"><button id="passBtn">Set password</button><button id="rmPass" class="simple danger">Remove</button></div></div>
+             <div class="row"><div class="box"><svg class="icon"><use href="#lock"/></svg><div><b>SSH password</b><span id="hasPwd" class="chip">Enabled</span></div></div><div class="actions edit"><button id="passBtn">Set password</button><button id="rmPass" class="danger">Remove</button></div></div>
+             <div class="row">
+              <div class="box"><svg class="icon"><use href="#i-shield"/></svg><div>
+               <b id="sshRootTitle">Allow root login</b>
+               <p class="sub danger" id="sshRootWarning">Anyone with SSH access gets full control of the bridge.</p>
+              </div></div>
+              <label class="radio-toggle"><input id="sshRoot" type="checkbox" role="switch" aria-labelledby="sshRootTitle" aria-describedby="sshRootWarning"></label>
+             </div>
             </div>
-            <div id="draftbar" class="row"><small id="draftInfo"></small><div class="actions"><button id="cancel">Done</button><button id="enable" class="primary">Enable SSH</button></div></div>
+            <div id="draftbar" class="row"><small id="draftInfo">Add a key or set a password.</small><div class="actions"><button id="cancel">Done</button><button id="enable" class="primary">Enable SSH</button></div></div>
            </div>
           </section>
           <dialog id="modal" aria-labelledby="modalHeading"><form id="modalForm" method="dialog" autocomplete="off">
            <h2 id="modalHeading"></h2><p id="modalText"></p>
            <div id="passwordBox" hidden>
-            <label>New SSH password<input id="sshPassword" minlength="15" type="password" maxlength="128" autocomplete="new-password" placeholder="15–128 characters"></label>
+            <label>New password (15–128 characters)<input id="sshPassword" minlength="15" type="password" maxlength="128" autocomplete="new-password"></label>
             <label>Repeat password<input id="sshConfirm" type="password" maxlength="128" autocomplete="new-password"></label>
            </div>
            <div id="keyBox" hidden>
             <label>Key name<input id="keyName" maxlength="48" placeholder="Work laptop"></label>
-            <label>Ed25519 public key<textarea id="keyData" maxlength="512" rows="3" placeholder="ssh-ed25519 AAAA…" spellcheck="false"></textarea></label>
+            <label>Public key (Ed25519 or ECDSA P-384)<textarea id="keyData" maxlength="512" rows="3" spellcheck="false"></textarea></label>
            </div>
            <p id="sshError" class="danger" role="alert"></p>
            <div class="actions"><button id="close" type="button">Cancel</button><button id="submit" class="primary">Save</button></div>
           </form></dialog>
         </div>
         <template id="ipv4Editor">
-          <summary>IPv4 settings<span></span></summary>
+          <summary>Network details<span></span></summary>
           <div class="editor">
+            <dl></dl>
             <label>Address assignment
               <select data-ip="mode">
                 <option value="dhcp">Automatic (DHCP)</option>
@@ -1214,56 +354,49 @@
               </select>
             </label>
             <div class="fields" hidden>
-              <label>IPv4 address<input data-ip="address" inputmode="decimal" placeholder="192.168.1.40" maxlength="15" /></label>
-              <label>Prefix length or mask<input data-ip="prefix" inputmode="decimal" placeholder="24" maxlength="15" /></label>
-              <label>Gateway (optional)<input data-ip="gateway" inputmode="decimal" placeholder="192.168.1.1" maxlength="15" /></label>
-              <label>DNS servers (optional)<input data-ip="dns" placeholder="192.168.1.1, 192.168.1.2" maxlength="32" /></label>
+              <label>IPv4 address<input data-ip="address" inputmode="decimal" placeholder="192.168.1.40" maxlength="15"></label>
+              <label>Prefix length or mask<input data-ip="prefix" inputmode="decimal" placeholder="24" maxlength="15"></label>
+              <label>Gateway (optional)<input data-ip="gateway" inputmode="decimal" placeholder="192.168.1.1" maxlength="15"></label>
+              <label>DNS servers (optional)<input data-ip="dns" placeholder="192.168.1.1, 192.168.1.2" maxlength="32"></label>
             </div>
             <p class="preview" role="status"></p>
-            <p class="sub">Open SolioBridge at the new address and confirm within 90 seconds. Otherwise the previous settings return automatically.</p>
+            <p class="sub">Confirm at the new address within 90 seconds or changes revert.</p>
             <div class="actions">
-              <button data-ip="apply" type="button" class="primary">Apply IPv4 settings</button>
               <button data-ip="cancel" type="button">Cancel</button>
+              <button data-ip="apply" type="button" class="primary">Apply</button>
             </div>
           </div>
         </template>
         <form id="wifiLogin" method="post" autocomplete="off"></form>
         <form novalidate id="settings" data-view="gateway mqtt network" hidden>
           <div class="card" id="gateway" data-view="gateway" hidden>
-            <h2>Coordinator mode</h2>
-            <label
+            <h2>Settings</h2>
+            <label class="lab-only"
               >Service<select name="mode">
                 <option value="setup" id="setupMode">Zigbee2MQTT setup</option>
                 <option value="standalone">Standalone Zigbee2MQTT</option>
-                <option value="reopen" id="reopenMode" hidden>Reopen Zigbee2MQTT setup</option>
                 <option id="tcp" value="tcp">Network coordinator · TCP</option>
               </select></label
             >
-            <p class="sub" id="detail"></p>
-            <label>Ember serial port<input name="port" required /></label>
-            <small class="lab-only">115200 baud · No physical Zigbee radio attached</small>
-            <small class="board-only">115200 baud · Built-in MG24 radio on /dev/ttyS8</small>
-            <div id="discovery">
-              <label>Base topic<input name="topic" required /></label>
-              <label><input name="ha" type="checkbox" />Home Assistant discovery</label>
-            </div>
+            <label class="radio-toggle setting" id="discovery">Home Assistant discovery<input name="ha" type="checkbox" role="switch"></label>
             <button type="button" class="simple" data-go="mqtt">MQTT broker</button>
+            <details class="advanced">
+              <summary>Advanced</summary>
+              <div class="editor fields">
+                <label id="topicRow">Base topic<input name="topic" required></label>
+                <label>Serial port<input name="port" required></label>
+              </div>
+            </details>
           </div>
           <div class="card" id="mqtt" data-view="mqtt" hidden>
-            <h2>MQTT broker</h2>
-            <label><input name="local" type="checkbox" />Run Mosquitto on this gateway</label>
-            <p id="localhint" class="sub"></p>
+            <label class="radio-toggle setting">Local broker<input name="local" type="checkbox" role="switch"></label>
             <div id="external">
-              <label
-                >Server URL<input name="server" placeholder="mqtts://broker.example:8883" required
-              /></label>
+              <label>Server URL<input name="server" placeholder="mqtts://broker.example:8883" required></label>
               <div class="fields">
-                <label>Username<input name="user" autocomplete="username" /></label>
-                <label
-                  >Password<input name="password" type="password" autocomplete="current-password"
-                /></label>
+                <label>Username<input name="user" autocomplete="username"></label>
+                <label>Password<input name="password" type="password" autocomplete="current-password"></label>
               </div>
-              <label id="clearRow" hidden><input name="clear" type="checkbox" />Clear saved password</label>
+              <label id="clearRow" class="radio-toggle setting" hidden>Clear saved password<input name="clear" type="checkbox" role="switch"></label>
             </div>
           </div>
           <div id="network" data-view="network" hidden>
@@ -1280,9 +413,8 @@
               </div>
               <dl>
                 <dt>IPv4 address</dt><dd id="wiredAddress"></dd>
-                <dt>DNS server</dt><dd id="wiredDNS"></dd>
               </dl>
-              <details id="eth0IPv4" class="ipv4" hidden></details>
+              <details id="eth0IPv4" class="advanced" hidden></details>
               </section>
               <div id="radios" hidden>
                 <section aria-labelledby="wifiHeading">
@@ -1294,17 +426,17 @@
                       </svg>
                       Wi-Fi
                     </h2>
-                    <label class="radio-toggle managed-only">
-                      <span id="wifiToggle" aria-hidden="true">Off</span>
-                      <input type="checkbox" role="switch" id="wifiEnabled" aria-label="Enable Wi-Fi" />
-                    </label>
+                    <div class="line radio-state">
+                      <span class="indicator" id="wifiStatus" role="status"></span>
+                      <label class="radio-toggle managed-only">
+                        <input type="checkbox" role="switch" id="wifiEnabled" aria-label="Enable Wi-Fi">
+                      </label>
+                    </div>
                   </div>
-                  <p class="sub indicator" id="wifiStatus" role="status"></p>
                   <p class="sub error" id="wifiError" role="alert" hidden></p>
                   <p class="sub" id="apNotice" hidden>
-                    <strong>Open setup network · <bdi id="apName"></bdi></strong><br />
-                    With Ethernet and Wi-Fi disconnected, the bridge hosts this network at 192.168.4.1.
-                    Connecting to a router closes the setup network. Reopen SolioBridge at its new address.
+                    <strong>Open setup network · <bdi id="apName"></bdi></strong><br>
+                    Setup closes when Wi-Fi connects. Reopen SolioBridge at its new address.
                   </p>
                   <div id="wifiNetworks" hidden>
                     <dl id="wifiDetails">
@@ -1319,17 +451,14 @@
                         </select>
                       </label>
                       <button id="wifiScan" type="button" aria-label="Scan Wi-Fi networks">
-                        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
-                          <path d="M3 12a9 9 0 1 0 3-6L3 9m0-5v5h5" />
-                        </svg>
-                        Scan
+                        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-scan"/></svg>Scan
                       </button>
                     </div>
                     <p class="sub" id="wifiHint"></p>
                     <div class="fields" id="wifiManual" hidden>
                       <label>Network name (SSID)
                         <input id="wifiHidden" form="wifiLogin" maxlength="32" autocapitalize="off"
-                          spellcheck="false" autocomplete="off" dir="auto" />
+                          spellcheck="false" autocomplete="off" dir="auto">
                       </label>
                       <label>Security
                         <select id="wifiSecurity" form="wifiLogin">
@@ -1339,21 +468,20 @@
                     </div>
                     <label id="wifiSecret" hidden>Wi-Fi password
                       <input id="wifiPassword" form="wifiLogin" type="password" maxlength="64"
-                        autocomplete="off" autocapitalize="off" spellcheck="false" />
+                        autocomplete="off" autocapitalize="off" spellcheck="false">
                     </label>
                     <div class="actions">
                       <button class="primary" id="wifiConnect" type="submit" form="wifiLogin" disabled>Connect</button>
-                      <button id="wifiForget" class="managed-only" type="button" hidden>Forget network</button>
+                      <button id="wifiForget" class="managed-only danger" type="button" hidden>Forget network</button>
                     </div>
                     <p class="sub" id="wifiResult" role="status" hidden></p>
                   </div>
-                  <details id="wlan0IPv4" class="ipv4 managed-only" hidden></details>
+                  <details id="wlan0IPv4" class="advanced managed-only" hidden></details>
                 </section>
               </div>
             </div>
             <div class="lab-only">
             <h2>Virtual Ethernet</h2>
-            <p class="sub">QEMU subnet 10.0.2.0/24 · Gateway 10.0.2.2</p>
             <label
               >IPv4 assignment<select name="network">
                 <option value="dhcp">Automatic · DHCP</option>
@@ -1361,21 +489,18 @@
               </select></label
             >
             <div id="static">
-              <label>Guest address<input name="address" /></label
-              ><small>Use 10.0.2.15 or 10.0.2.20–254. Management keeps .15 as an alias.</small
-              ><label>DNS server<input name="dns" /></label>
+              <label>Guest address<input name="address"></label
+              ><small>10.0.2.15 or 10.0.2.20–254</small
+              ><label>DNS server<input name="dns"></label>
             </div>
             <p class="sub">
-              Network changes take effect after a VM restart. Saving restarts the selected service.
+              Restart the VM to apply network changes.
             </p>
             </div>
           </div>
-          <div id="save">
-            <p class="board-only" id="saveStorage"></p>
-            <div class="row">
-              <button id="test" type="button">Test connection</button
-              ><button id="apply" class="primary">Save &amp; restart</button>
-            </div>
+          <div class="actions" id="save">
+            <button id="test" type="button">Test connection</button>
+            <button id="apply" class="primary">Save &amp; restart</button>
           </div>
         </form>
         <div data-view="bluetooth" class="card managed-only board-only" hidden>
@@ -1387,81 +512,103 @@
                       </svg>
                       Bluetooth
                     </h2>
-                    <label class="radio-toggle">
-                      <span id="btToggle" aria-hidden="true">Off</span>
-                      <input type="checkbox" role="switch" id="btEnabled" aria-label="Enable Bluetooth" />
-                    </label>
+                    <div class="line radio-state">
+                      <span class="indicator" id="btStatus" role="status"></span>
+                      <label class="radio-toggle">
+                        <input type="checkbox" role="switch" id="btEnabled" aria-label="Enable Bluetooth">
+                      </label>
+                    </div>
                   </div>
-                  <p class="sub indicator" id="btStatus" role="status"></p>
                   <p class="sub error" id="btError" role="alert" hidden></p>
                   <div id="btDiscovery" hidden>
                     <div class="actions">
-                      <button id="btScan" type="button">Scan for BLE devices</button>
-                      <span class="muted" id="btCount"></span>
+                      <button id="btScan" type="button" aria-label="Scan Bluetooth devices">
+                        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-scan"/></svg>Scan
+                      </button>
                     </div>
                     <ul id="btDevices" aria-label="Nearby Bluetooth Low Energy devices"></ul>
                   </div>
                 </section>
                 <div id="sensors" class="managed-only"></div>
         </div>
-        <div data-view="matter" id="matterPage" class="managed-only board-only" hidden>
+        <fieldset data-view="matter" id="matterPage" class="managed-only board-only" aria-labelledby="matterHeading" hidden>
           <section id="matter" aria-labelledby="matterHeading">
-            <h2 class="line" id="matterHeading"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-matter"/></svg>Local Matter bridge</h2>
-            <p class="sub">Experimental. Share up to 16 Zigbee switches, smart buttons or temperature and humidity readings with a Matter controller.</p>
-            <div id="matterSelect" hidden>
-              <label>Select a switch, button or sensor reading<select id="matterOptions"></select></label>
-              <button type="button" class="primary" id="matterAdd">Add to Matter</button>
-            </div>
-            <div id="matterDevices" hidden></div>
-            <p id="matterState" class="sub" role="status">Waiting for data</p>
-            <code id="matterCode" hidden></code>
-            <div class="actions">
-              <button type="button" class="primary" id="matterPair" hidden>Pair controller</button>
-              <button type="button" id="matterCancel" hidden>Cancel pairing</button>
+            <div class="matter-head">
+              <span class="tile"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-matter"/></svg></span>
+              <div>
+                <h2 id="matterHeading">Local Matter bridge</h2>
+                <span id="matterState" role="status">Waiting for data</span>
+              </div>
+              <button type="button" class="primary" id="matterPair" hidden><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-qr"/></svg>Pair controller</button>
               <button type="button" id="matterRetry" hidden>Retry Matter</button>
+            </div>
+            <div id="matterList" hidden>
+              <div class="matter-tools">
+                <label class="search"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-find"/></svg><input type="search" id="matterSearch" aria-label="Find a device or reading" placeholder="Find a device or reading" autocomplete="off"></label>
+                <div id="matterFilters" role="group" aria-label="Sharing status">
+                  <button type="button" aria-pressed="true">All</button>
+                  <button type="button" aria-pressed="false">Shared</button>
+                  <button type="button" aria-pressed="false">Available</button>
+                </div>
+              </div>
+              <div class="matter-columns" aria-hidden="true"><span>Device or reading</span><span class="matter-origin">Source</span><span>Share</span></div>
+              <template id="matterRow">
+                <div class="matter-row">
+                  <div class="line">
+                    <span class="tile"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use/></svg></span>
+                    <div><bdi></bdi><span class="matter-type"></span><small role="status" hidden></small></div>
+                  </div>
+                  <span class="matter-origin"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use/></svg></span>
+                  <label class="radio-toggle"><input type="checkbox" role="switch"></label>
+                </div>
+              </template>
+              <div id="matterDevices"></div>
+              <p id="matterEmpty" role="status" hidden>No matching devices</p>
+              <div class="row matter-pages">
+                <small id="matterRange" role="status"></small>
+                <div class="line">
+                  <button type="button" id="matterPrev" aria-label="Previous page"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-arrow"/></svg></button>
+                  <button type="button" id="matterNext" aria-label="Next page"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-arrow"/></svg></button>
+                </div>
+              </div>
+            </div>
+            <div id="matterPairing" hidden>
+              <canvas id="matterQr" width="232" height="232" role="img" aria-label="Matter pairing QR code"></canvas>
+              <small>Manual pairing code</small>
+              <code id="matterCode"></code>
+            </div>
+            <div class="actions">
+              <button type="button" id="matterCancel" hidden>Cancel pairing</button>
               <button type="button" data-go="gateway" hidden>Zigbee2MQTT</button>
               <button type="button" data-go="bluetooth" hidden>Bluetooth</button>
               <button type="button" data-go="mqtt" hidden>MQTT broker</button>
               <button type="button" data-go="updates" hidden>Updates</button>
               <button type="button" data-go="network" hidden>Network</button>
             </div>
+            <p id="matterHint" hidden>Controller must support Matter developer devices.</p>
           </section>
-        </div>
+        </fieldset>
         <div id="backupPage" data-view="backup" class="card" hidden>
-          <h2>Backup and restore</h2>
-          <p class="sub board-only" id="systemStorage"></p>
-          <p class="sub board-only">
-            The encrypted backup includes gateway settings and the saved MG24 network, devices and keys.
-            Zigbee2MQTT pauses briefly. Restore on this bridge with its original HTTPS key.
-            Keep the file private. Wi-Fi, Bluetooth, SSH, administrator access and retained messages are excluded.
-          </p>
-          <p class="sub lab-only">
-            Backups include the MQTT password in plain text. Keep them private. Zigbee device data and network
-            keys stay on the disk.
-          </p>
-          <details class="board-only">
-            <summary>View Zigbee2MQTT files</summary>
-            <dl>
-              <dt>configuration.yaml</dt><dd>Configuration</dd>
-              <dt>database.db</dt><dd>Device database</dd>
-              <dt>coordinator_backup.json</dt><dd>Coordinator backup</dd>
-              <dt>state.json</dt><dd>Last known states (if present)</dd>
-            </dl>
-          </details>
+          <h2 class="board-only">Encrypted backup</h2>
+          <p class="sub board-only">Restore on this bridge only. Zigbee2MQTT pauses briefly.</p>
+          <p class="sub lab-only">Includes your MQTT password in plain text. Keep the file private.</p>
           <div class="actions">
             <button id="backup" class="primary">Download backup</button><button id="restore">Restore file</button
-            ><input id="upload" type="file" accept=".json" hidden />
+            ><input id="upload" type="file" accept=".json" hidden>
           </div>
+          <details class="board-only advanced">
+            <summary>Backup contents</summary>
+            <div class="editor"><dl>
+              <dt>Included</dt><dd>Gateway settings, Zigbee network, devices and keys</dd>
+              <dt>Excluded</dt><dd>Network, Bluetooth, Matter, access, panel, schedules and retained MQTT messages</dd>
+            </dl></div>
+          </details>
         </div>
         <div data-view="diagnostics" hidden>
-          <section class="card">
-            <h2>Gateway info</h2>
-            <dl id="facts"></dl>
-          </section>
           <div class="card">
             <div class="row">
               <h2>Resources</h2>
-              <small id="sample"></small>
+              <button id="diagnostics" class="board-only">Download diagnostics</button>
             </div>
             <div class="stats" id="stats">
               <article id="cpu">
@@ -1499,40 +646,26 @@
                     <path d="M9 14V5a3 3 0 0 1 6 0v9a5 5 0 1 1-6 0 M12 10v7" /></svg
                   >Chip temperature
                 </div>
-                <b><span id="chipCelsius"></span><span id="chipUnit"> °C</span></b><small>SigmaStar SSD2355</small>
+                <b><span id="chipCelsius"></span><span id="chipUnit"> °C</span></b>
               </article>
             </div>
-            <div class="statsfoot" id="foot"></div>
+            <details>
+              <summary>Gateway info</summary>
+              <dl id="facts"></dl>
+            </details>
           </div>
-          <section class="card board-only">
-            <h2>Diagnostics</h2>
-            <p class="sub">Download software versions, service status and recent event categories. Device names, addresses and raw messages are omitted.</p>
-            <button id="diagnostics">Download diagnostics</button>
-          </section>
         </div>
         <div id="activity" class="card" data-view="diagnostics activity" hidden>
           <div class="row">
-            <div class="line">
-              <h2 id="logtitle">Recent activity</h2>
-              <span class="indicator" id="live">Live</span>
-            </div>
-            <div class="actions">
-              <button id="pause">Pause</button
-              ><button id="more">
-                View all logs
-                <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
-                  <path d="M6 18 18 6M6 6h12v12" />
-                </svg>
-              </button>
-            </div>
+            <h2 id="logtitle">Recent activity</h2>
+            <label class="radio-toggle">Live<input type="checkbox" role="switch" id="live" checked></label>
           </div>
           <div class="tools" hidden id="tools">
             <input
               type="search"
               aria-label="Filter logs"
               id="filter"
-              placeholder="Filter by time, source or message…"
-            />
+              placeholder="Filter by time, source or message…">
           </div>
           <table aria-label="Service events">
             <thead>
@@ -1544,12 +677,13 @@
             </thead>
             <tbody id="logs"></tbody>
           </table>
+          <button id="more">View all logs<svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-arrow"/></svg></button>
         </div>
         <div class="card" id="updates" data-view="updates" hidden>
           <h2 class="board-only">Bridge firmware</h2>
           <h2 class="lab-only">Image management</h2>
           <dl>
-            <dt class="board-only">Board</dt><dd class="board-only">Bridge-MT V1.1</dd>
+            <dt class="board-only">Zigbee2MQTT</dt><dd class="board-only" id="zigbeeVersion"></dd>
             <dt class="lab-only">Active slot</dt>
             <dd class="lab-only" id="slot"></dd>
             <dt class="board-only">SolioBridge</dt>
@@ -1561,13 +695,19 @@
           <small>Build and boot the alternate slot</small><code id="upgrade"></code>
           <small>Boot the previous slot</small><code id="rollback"></code>
           <small>Start the active image</small><code id="reuse"></code>
-          <button id="shutdown">Power off VM</button>
+          <button class="danger" id="shutdown">Power off VM</button>
           </div>
         </div>
-        <footer class="foot managed-only">
-          <span class="line"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-shield"/></svg>Local access only</span>
-          <span id="subtitle">Connecting…</span>
-        </footer>
+        <dialog id="confirmation" aria-labelledby="confirmTitle" aria-describedby="confirmText">
+          <form method="dialog">
+            <h2 id="confirmTitle"></h2>
+            <p id="confirmText"></p>
+            <div class="actions">
+              <button id="cancelAction" value="cancel" autofocus>Cancel</button>
+              <button id="confirmAction" value="accept"></button>
+            </div>
+          </form>
+        </dialog>
       </div>
     </main>
     <output id="message" aria-live="polite"></output>
@@ -1576,934 +716,9 @@
     <script src="/updates.js"></script>
     <script src="/network-ui.js"></script>
     <script src="/sensors.js"></script>
-    <script>
-      const $ = (id) => document.getElementById(id),
-        form = $("settings"),
-        field = (k) => form.elements.namedItem(k);
-      const base = Number(location.port) - 1,
-        wired = location.protocol === "https:" && !location.port,
-        setupHost = wired && location.hostname === "192.168.4.1";
-      let board = wired,
-        setupOnly = setupHost,
-        state,
-        busy = false,
-        restarting = false,
-        paused = false,
-        notice;
-      const put = (id, t) => ($(id).textContent = t);
-      $("language").value = document.documentElement.lang;
-      $("language").onchange = () => window.setLanguage($("language").value);
-      function profile(isBoard) {
-        board = isBoard;
-        document.documentElement.classList.toggle("board", board);
-        document.documentElement.classList.toggle("setup", setupOnly);
-        if (board) $("tcp")?.remove();
-        $("save").hidden = board && tab === "network";
-        put("diskLabel", board ? "App data" : "Data disk");
-        $("open").href = board
-          ? "https://" + location.hostname + ":8080/"
-          : "http://" + location.hostname + ":" + base + "/";
-      }
-      function message(t) {
-        clearTimeout(notice);
-        put("message", t);
-        notice = setTimeout(() => put("message", ""), 6500);
-      }
-      function theme(dark) {
-        document.documentElement.classList.toggle("dark", dark);
-        put("themeText", dark ? "Light mode" : "Dark mode");
-        localStorage.setItem("theme", dark ? "dark" : "light");
-      }
-      theme(localStorage.getItem("theme") === "dark");
-      $("theme").onclick = () => theme(!document.documentElement.classList.contains("dark"));
-      function options() {
-        const local = field("local").checked,
-          mode = field("mode").value;
-        $("external").hidden = local;
-        $("discovery").hidden = mode === "tcp";
-        $("static").hidden = field("network").value === "dhcp";
-        put(
-          "localhint",
-          local
-            ? board
-              ? "Private to this bridge · 127.0.0.1:1883"
-              : "Anonymous MQTT on host loopback · 127.0.0.1:" + (base + 3)
-            : "Use mqtts:// for encrypted connections.",
-        );
-        put(
-          "detail",
-          {
-            setup: !board
-              ? "Open Zigbee2MQTT from Overview to inspect setup. Choose standalone to use your broker settings."
-              : $("reopenMode").hidden
-                ? "Save to open Zigbee2MQTT setup. After successful setup, restarts use the native configuration."
-                : "Zigbee2MQTT is configured. Saving keeps your existing network and applies only changed settings.",
-            reopen: "Saving will reopen Zigbee2MQTT setup.",
-            standalone: board
-              ? "Saving applies the serial port and MQTT settings. Starting the radio may change the Zigbee network."
-              : "Starts Zigbee2MQTT with the saved broker. The lab has no radio, so startup will retry three times.",
-            tcp:
-              "One TCP client at 127.0.0.1:" +
-              (base + 4) +
-              ". Zigbee2MQTT stops while the serial socket is active.",
-          }[mode],
-        );
-      }
-      form.onchange = options;
-
-      let tab = "overview",
-        entries = [],
-        online = false,
-        lastScan = 0,
-        radioBusy = false,
-        wifiList = "",
-        bleList = "";
-      const links = { eth0: "Ethernet", wlan0: "Wi-Fi" };
-      const linkIP = (device) => device === "eth0" ? state.address :
-        state.radio.wifi.connected ? state.radio.wifi.ip : "";
-      function ipv4Number(raw) {
-        const parts = raw.split(".");
-        if (parts.length !== 4 || parts.some(p => !/^(0|[1-9]\d{0,2})$/.test(p) || +p > 255)) return null;
-        return parts.reduce((n, octet) => n * 256 + Number(octet), 0);
-      }
-      function usableIP(raw) {
-        return ipv4Number(raw) !== null && Number(raw.split(".")[0]) < 224 &&
-          !/^(0|127|169\.254|192\.168\.4)\./.test(raw);
-      }
-      function prefixLength(raw) {
-        if (/^([1-9]|[12]\d|30)$/.test(raw)) return Number(raw);
-        const bits = ipv4Number(raw)?.toString(2).padStart(32, "0");
-        return /^1{1,30}0+$/.test(bits) ? bits.indexOf("0") : 0;
-      }
-      function checkStatic(c) {
-        const hosts = 2 ** (32 - c.prefix);
-        const valid = value => usableIP(value) && ![0, hosts - 1].includes(ipv4Number(value) % hosts);
-        if (!c.prefix) return ["prefix", "Use a prefix from 1 to 30 or a matching subnet mask."];
-        if (!valid(c.address)) return ["address", "Choose a usable IPv4 host outside the 192.168.4.0/24 setup subnet."];
-        if (c.address === linkIP(c.device === "eth0" ? "wlan0" : "eth0"))
-          return ["address", "Ethernet and Wi-Fi need different addresses."];
-        if (c.gateway && (!valid(c.gateway) || c.address === c.gateway ||
-          Math.floor(ipv4Number(c.address) / hosts) !== Math.floor(ipv4Number(c.gateway) / hosts)))
-          return ["gateway", "Use a different host on the same subnet for the gateway."];
-        const dns = c.dns.split(/[ ,]+/);
-        if (c.dns && (dns.length > 2 || !dns.every(usableIP)))
-          return ["dns", "Enter one or two DNS addresses separated by a comma or space."];
-      }
-      let trial;
-      function countdown() {
-        if (!trial) return;
-        const seconds = Math.max(0, Math.ceil((trial.deadline - Date.now()) / 1000));
-        put("ipv4Seconds", seconds ? seconds + " s to confirm" : "Confirmation expired");
-        $("ipv4Confirm").disabled = !seconds || !online || radioBusy;
-        if (!seconds) {
-          $("ipv4Link").hidden = $("ipv4Confirm").hidden = true;
-          put("ipv4Message", "Reconnect using the previous settings if you did not confirm the change.");
-        }
-      }
-      setInterval(countdown, 1000);
-      function showTrial(device, address, seconds, active) {
-        trial = { device, deadline: Date.now() + seconds * 1000, active };
-        $("ipv4Pending").hidden = false;
-        put("ipv4Title", "Verify " + links[device] + " settings");
-        const here = active && location.hostname === address;
-        put("ipv4Message", here ? "You reached SolioBridge at " + address + ". Confirm to keep this address." :
-          (address ? "Open the new address in another tab and sign in to check it." :
-            "Check your router for the new DHCP address and sign in there.") +
-          " Without confirmation the previous settings return automatically.");
-        const link = $("ipv4Link");
-        link.hidden = here || !address || !usableIP(address);
-        if (!link.hidden) {
-          link.href = "https://" + address + "/#network";
-          link.textContent = "Open " + address + " ↗";
-        }
-        $("ipv4Confirm").hidden = !active;
-        countdown();
-      }
-      $("ipv4Confirm").onclick = () => {
-        if (trial?.active && trial.deadline > Date.now() && state.radio.ipv4.pending?.device === trial.device)
-          radioAction({ action: "ipv4-confirm", device: trial.device });
-      };
-      const editors = {};
-      function ipv4Editor(device) {
-        const root = $(device + "IPv4");
-        root.append($("ipv4Editor").content.cloneNode(true));
-        const fields = {};
-        for (const control of root.querySelectorAll("[data-ip]")) {
-          const key = control.dataset.ip;
-          fields[key] = control;
-          control.id = device + "-" + key;
-          control.autocomplete = "off";
-        }
-        const preview = root.querySelector(".preview");
-        const summary = root.querySelector("summary");
-        summary.setAttribute("aria-label", links[device] + " IPv4 settings");
-        let dirty = false, previous;
-        function update(config, locked) {
-          const current = config?.[device];
-          root.hidden = !current;
-          if (!current) return;
-          const connected = device === "eth0" ? state.radio.lan : state.radio.wifi.connected || state.radio.wifi.associated;
-          const key = JSON.stringify(current);
-          if (!dirty && previous !== key) {
-            previous = key;
-            fields.mode.value = current.mode;
-            fields.address.value = current.address || linkIP(device) || "";
-            fields.prefix.value = current.prefix || "24";
-            fields.gateway.value = current.gateway || "";
-            fields.dns.value = current.dns || "";
-          }
-          const mode = fields.mode.value, fixed = mode === "static";
-          const label = (m) => m === "static" ? "Static" : "DHCP";
-          summary.querySelector("span").textContent = mode === current.mode ?
-            (fixed ? "Static" : current.fallback ? "Temporary DHCP" : "Automatic · DHCP") : label(current.mode) + " → " + label(mode);
-          root.querySelector(".fields").hidden = !fixed;
-          const body = { action: "ipv4", device, mode };
-          if (fixed) {
-            for (const key of ["address", "gateway", "dns"]) body[key] = fields[key].value.trim();
-            body.prefix = prefixLength(fields.prefix.value.trim());
-          }
-          const invalid = fixed && checkStatic(body);
-          for (const input of root.querySelectorAll("input"))
-            input.setAttribute("aria-invalid", String(invalid?.[0] === input.dataset.ip));
-          const changed = current.fallback || mode !== current.mode || (fixed && ["address", "prefix", "gateway", "dns"]
-            .some(k => body[k] !== (current[k] || "")));
-          const hint = !connected ? "Connect " + links[device] + " before changing its address." :
-            locked ? "Finish verifying the current change first." :
-            invalid ? invalid[1] : fixed ? "SolioBridge will be at https://" + body.address + "/. Choose an unused address." :
-            current.fallback ? "The saved static address is unavailable. Apply and confirm to keep DHCP." :
-            "Your router assigns the address and DNS servers. The address may change.";
-          if (preview.textContent !== hint) preview.textContent = hint;
-          preview.classList.toggle("invalid", !!invalid && connected && !locked);
-          fields.apply.disabled = locked || radioBusy || !connected || !changed || !!invalid;
-          return body;
-        }
-        const redraw = () => update(state.radio.ipv4, !!trial);
-        root.oninput = () => { dirty = true; redraw(); };
-        fields.cancel.onclick = () => {
-          dirty = false;
-          previous = null;
-          root.open = false;
-          redraw();
-        };
-        fields.apply.onclick = async () => {
-          const body = redraw();
-          if (fields.apply.disabled || !online || setupOnly) return;
-          showTrial(device, body.address || "", 90);
-          $("ipv4Pending").scrollIntoView({ block: "nearest" });
-          fields.apply.disabled = true;
-          const accepted = await radioAction(body);
-          if (accepted === false) {
-            trial = null;
-            $("ipv4Pending").hidden = true;
-            redraw();
-          } else {
-            dirty = false;
-            previous = null;
-            root.open = false;
-          }
-        };
-        return update;
-      }
-      function renderIPv4(config) {
-        if (setupOnly) return;
-        const pending = config?.pending;
-        if (pending) {
-          const device = pending.device, fixed = config[device].mode === "static";
-          const ip = linkIP(device), target = fixed ? config[device].address : ip;
-          showTrial(device, target, pending.seconds, !!target && usableIP(target) && target === ip);
-        } else if (trial?.active !== undefined || trial?.deadline <= Date.now()) {
-          trial = null;
-          $("ipv4Pending").hidden = true;
-        }
-        for (const device of Object.keys(links))
-          (editors[device] ??= ipv4Editor(device))(config, !!trial);
-      }
-      function wifiChoice() {
-        const choice = $("wifiSsid").selectedOptions[0];
-        if (choice?.value === "manual")
-          return { ssid: $("wifiHidden").value, security: $("wifiSecurity").value };
-        return { ssid: choice?.dataset.ssid, security: choice?.dataset.security };
-      }
-      function wifiFields() {
-        const manual = $("wifiSsid").value === "manual",
-          { security } = wifiChoice(),
-          secret = ["WPA2", "WPA3"].includes(security);
-        $("wifiManual").hidden = !manual;
-        $("wifiHidden").required = manual;
-        $("wifiSecret").hidden = !secret || (setupOnly && radioBusy);
-        $("wifiPassword").required = secret;
-        if (!secret) $("wifiPassword").value = "";
-        $("wifiConnect").disabled = radioBusy || !(secret || security === "Open");
-      }
-      function networks(w) {
-        const select = $("wifiSsid"), list = JSON.stringify(w.networks);
-        if (list !== wifiList) {
-          wifiList = list;
-          const previous = select.value, selected = select.selectedOptions[0], seen = new Set();
-          const choices = [new Option("Choose a network", "")];
-          for (const n of [...w.networks].sort((a, b) => b.signal - a.signal)) {
-            const id = JSON.stringify([n.ssid, n.security]);
-            if (!n.ssid || seen.has(id)) continue;
-            seen.add(id);
-            const signal = Number.isFinite(n.signal) ? " · " + n.signal + " dBm" : "";
-            const option = new Option(n.ssid + " · " + n.security + signal, id);
-            option.dataset.ssid = n.ssid;
-            option.dataset.security = n.security;
-            option.disabled = !["WPA2", "WPA3", "Open"].includes(n.security);
-            choices.push(option);
-          }
-          // A scan can briefly miss an AP. Don't erase the user's selection
-          // or the password they are typing when the next results arrive.
-          if (selected?.dataset.ssid && !seen.has(previous)) {
-            seen.add(previous);
-            choices.push(selected);
-          }
-          choices.push(new Option("Other network…", "manual"));
-          select.replaceChildren(...choices);
-          select.value = previous === "manual" || seen.has(previous) ? previous : "";
-          if (previous !== select.value) $("wifiPassword").value = "";
-        }
-        const choice = wifiChoice();
-        const network = w.networks.find((n) => n.ssid === choice.ssid && n.security === choice.security);
-        const changeIP = state.radio.ipv4?.wlan0?.mode === "static" && choice.ssid && choice.ssid !== w.saved;
-        put("wifiHint", changeIP ? "Switching networks resets Wi-Fi addressing to DHCP." :
-          w.scanning ? "Scanning for networks…" :
-          network ? network.security + (Number.isFinite(network.signal) ? " · " + network.signal + " dBm" : "") :
-          select.length === 2 ? "No networks found. Choose Other network to enter an SSID." :
-          "Networks refresh automatically.");
-        wifiFields();
-      }
-      function devices(bt) {
-        const list = JSON.stringify(bt.devices);
-        if (list === bleList) return;
-        bleList = list;
-        $("btDevices").replaceChildren();
-        for (const d of [...bt.devices].sort((a, b) => b.rssi - a.rssi)) {
-          const row = document.createElement("li"), info = document.createElement("div"),
-            name = document.createElement("bdi"), address = document.createElement("small"),
-            signal = document.createElement("span");
-          row.className = "row";
-          name.textContent = d.name || tr("Unnamed device");
-          address.className = "mono";
-          address.textContent = d.address;
-          signal.className = "muted";
-          signal.textContent = Number.isFinite(d.rssi) ? d.rssi + " dBm" : "—";
-          info.append(name, address);
-          row.append(info, signal);
-          $("btDevices").append(row);
-        }
-      }
-      function renderRadios(r) {
-        $("radios").hidden = $("lanStatus").hidden = !r;
-        renderIPv4(r?.ipv4);
-        if (!r) return;
-        if (!setupOnly) window.renderNetwork?.(r, radioAction);
-        const w = r.wifi, bt = r.bluetooth, ap = w.enabled && w.setup && !r.lan && !w.connected;
-        function status(id, text, active) {
-          if ($(id).textContent !== text) put(id, text);
-          $(id).classList.toggle("paused", !active);
-        }
-        status("lanStatus", r.lan ? "Cable connected" : "Cable disconnected", r.lan);
-        for (const [prefix, radio] of [["wifi", w], ["bt", bt]]) {
-          if (!radio) continue;
-          $(prefix + "Enabled").checked = radio.enabled;
-          $(prefix + "Enabled").disabled = radioBusy || !radio.available;
-          put(prefix + "Toggle", radio.enabled ? "On" : "Off");
-          $(prefix + "Error").hidden = !radio.error;
-          if ($(prefix + "Error").textContent !== (radio.error || "")) put(prefix + "Error", radio.error || "");
-        }
-        status("wifiStatus", !w.available ? "Wi-Fi unavailable" : !w.enabled ? "Wi-Fi disabled" :
-          w.connected ? "Connected" : ap ? "Setup network active" :
-          w.associated ? "Waiting for an IPv4 address" : "Not connected", w.connected);
-        $("apNotice").hidden = !ap;
-        put("apName", w.apName || "");
-        $("wifiNetworks").hidden = !w.available || !w.enabled;
-        const name = setupOnly ? "" : w.connected ? w.ssid : w.saved;
-        $("wifiDetails").hidden = !name && !w.ip;
-        $("wifiNameLabel").hidden = $("wifiName").hidden = !name;
-        put("wifiNameLabel", w.connected ? "Network" : "Saved network");
-        put("wifiName", name || "—");
-        put("wifiIP", w.ip || "—");
-        $("wifiIPLabel").hidden = $("wifiIP").hidden = !w.ip;
-        $("wifiScan").disabled = w.scanning || radioBusy;
-        $("wifiForget").hidden = !w.saved;
-        $("wifiForget").disabled = radioBusy;
-        if ($("wifiNetworks").hidden) $("wifiPassword").value = "";
-        else networks(w);
-        if (setupOnly) return scanWhenVisible();
-        status("btStatus", !bt.available ? "Bluetooth unavailable" : !bt.enabled ? "Bluetooth disabled" :
-          bt.scanning ? "Scanning for nearby devices…" : "Ready for Bluetooth Low Energy scans", bt.enabled && bt.available);
-        $("btDiscovery").hidden = !bt.enabled || !bt.available;
-        $("btEnabled").disabled = bt.scanning || radioBusy || !bt.available;
-        $("btScan").disabled = bt.scanning || radioBusy;
-        const count = bt.devices.length;
-        put("btCount", bt.scanning ? "" : count + (count === 1 ? " device" : " devices"));
-        devices(bt);
-        window.renderSensors?.(bt, state.sensors, radioAction);
-        scanWhenVisible();
-      }
-      function scanWhenVisible() {
-        const w = state?.radio?.wifi;
-        if (tab !== "network" || document.hidden || !online || busy || radioBusy || trial ||
-          !w?.available || !w.enabled || w.scanning || Date.now() - lastScan < 20000) return;
-        radioAction({ action: "scan" }, true);
-      }
-      async function radioAction(body, automatic = false) {
-        if (!online || !state?.radio || !wired) return message("Use the secure SolioBridge connection.");
-        if (radioBusy || (setupOnly && !["scan", "connect"].includes(body.action))) return;
-        if (body.action === "scan") lastScan = Date.now();
-        const joining = setupOnly && body.action === "connect";
-        if (joining) {
-          $("wifiPassword").value = "";
-          $("wifiSecret").hidden = true;
-          $("wifiResult").hidden = false;
-          put("wifiResult", "Joining Wi-Fi… If setup closes, reconnect to your router and open SolioBridge at its new IP address.");
-        }
-        if (!automatic) {
-          radioBusy = true;
-          updateRestart();
-          for (const control of document.querySelectorAll(':is(#radios,#localNetwork,[data-view="bluetooth"],#matterPage) :is(button,input,select)')) control.disabled = true;
-          message("Working…");
-        }
-        try {
-          const response = await fetch("/radio", {
-            method: "POST", redirect: "error", mode: "same-origin", signal: AbortSignal.timeout(30000),
-            headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
-          });
-          const result = await response.json();
-          if (!automatic) message(result);
-          if (joining && !response.ok) $("wifiResult").hidden = true;
-          if (response.ok && ["connect", "forget"].includes(body.action)) {
-            $("wifiSsid").value = "";
-            $("wifiHidden").value = $("wifiPassword").value = "";
-          }
-          return response.ok;
-        } catch {
-          if (!automatic) message("Connection interrupted. Check the bridge’s network address.");
-        } finally {
-          if (!automatic) {
-            radioBusy = false;
-            updateRestart();
-            for (const control of document.querySelectorAll(':is(#radios,#localNetwork,[data-view="bluetooth"],#matterPage) :is(button,input,select)')) control.disabled = false;
-            renderRadios(state.radio);
-            await refresh();
-          }
-        }
-      }
-      for (const id of ["wifiSsid", "wifiSecurity"]) $(id).onchange = () => {
-        $("wifiPassword").value = "";
-        $("wifiResult").hidden = true;
-        networks(state.radio.wifi);
-      };
-      $("wifiLogin").onsubmit = (e) => {
-        e.preventDefault();
-        if (tab !== "network" || $("wifiNetworks").hidden || $("wifiConnect").disabled) return;
-        const { ssid, security } = wifiChoice();
-        if (!ssid || new TextEncoder().encode(ssid).length > 32) return message("Use an SSID of 1–32 bytes.");
-        const password = security === "Open" ? "" : $("wifiPassword").value;
-        const bytes = new TextEncoder().encode(password).length;
-        if (security !== "Open" && (bytes < 8 || bytes > 63) &&
-          !(security === "WPA2" && /^[\da-f]{64}$/i.test(password))) {
-          $("wifiPassword").focus();
-          return message(security === "WPA2" ? "Use 8–63 bytes or 64 hexadecimal digits." : "Use 8–63 bytes.");
-        }
-        radioAction({ action: "connect", ssid, password, security });
-      };
-      $("wifiEnabled").onchange = () => radioAction({ action: "wifi", enabled: $("wifiEnabled").checked });
-      $("btEnabled").onchange = () => radioAction({ action: "bluetooth", enabled: $("btEnabled").checked });
-      $("wifiScan").onclick = () => radioAction({ action: "scan" });
-      $("btScan").onclick = () => radioAction({ action: "ble-scan" });
-      $("wifiForget").onclick = () => {
-        const notice = state.radio.ipv4?.wlan0?.mode === "static" ? " Wi-Fi will return to DHCP." : "";
-        if (confirm(tr("Forget the saved Wi-Fi network and disconnect from it?") + tr(notice))) radioAction({ action: "forget" });
-      };
-      document.addEventListener("visibilitychange", scanWhenVisible);
-      const tabs = [...document.querySelectorAll("[data-tab]")];
-      const navItems = tabs.filter(button => button.closest("nav"));
-      const permitted = button => (board || !button.classList.contains("board-only")) &&
-        (!setupOnly || button.dataset.tab === "network");
-      const narrow = matchMedia("(max-width: 1030px)");
-      function menu(open) {
-        open = open && narrow.matches && !setupOnly;
-        document.body.classList.toggle("menu-open", open);
-        $("menu").setAttribute("aria-expanded", String(open));
-        $("content").inert = open;
-        if (open) $("closeMenu").focus();
-      }
-      function filterSettings() {
-        const normalize = s => s.toLowerCase().replace(/[-\s‐‑]/g, "");
-        const words = $("search").value.trim().split(/\s+/).map(normalize);
-        let count = 0;
-        for (const b of navItems) {
-          const aliases = window.searchTerms?.[b.dataset.tab] || "";
-          const text = normalize([b.textContent, b.dataset.tab, b.dataset.terms, aliases].join(" "));
-          b.hidden = !permitted(b) || !words.every(w => text.includes(w));
-          if (!b.hidden) count++;
-        }
-        $("noMatch").hidden = count > 0;
-      }
-      $("menu").onclick = () => menu(true);
-      $("closeMenu").onclick = $("scrim").onclick = () => {
-        menu(false);
-        $("menu").focus();
-      };
-      narrow.onchange = () => menu(false);
-      $("search").oninput = filterSettings;
-      $("search").onkeydown = event => {
-        if (event.key === "Enter") {
-          event.preventDefault();
-          navItems.find(b => !b.hidden)?.click();
-        }
-      };
-      document.addEventListener("keydown", event => {
-        if (setupOnly || $("modal").open) return;
-        if (event.key === "Escape") {
-          if ($("search").value) {
-            $("search").value = "";
-            filterSettings();
-          } else if (document.body.classList.contains("menu-open")) $("closeMenu").click();
-        }
-        if ((event.key === "/" && !event.target.matches("input,textarea,select")) ||
-            ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k")) {
-          event.preventDefault();
-          menu(true);
-          $("search").focus();
-          $("search").select();
-        }
-      });
-      function navigate() {
-        if (setupOnly && location.hash !== "#network") history.replaceState(null, "", "#network");
-        const selected = tabs.find(b => b.dataset.tab === location.hash.slice(1) && permitted(b)) ||
-          tabs.find(b => b.dataset.tab === "overview");
-        const previousTab = tab;
-        tab = selected.dataset.tab;
-        menu(false);
-        $("search").value = "";
-        filterSettings();
-        if (tab === "network") {
-          if (previousTab !== tab) lastScan = 0;
-          scanWhenVisible();
-        } else $("wifiPassword").value = "";
-        if (tab !== "security") {
-          if (!$("adminEditor").hidden) $("adminBtn").click();
-          window.sshUI?.leave();
-        }
-        if (tab !== "bluetooth" && $("btKey")) $("btKey").value = "";
-        for (const btn of tabs) {
-          btn.classList.toggle("selected", btn === selected);
-          if (btn === selected) btn.setAttribute("aria-current", "page");
-          else btn.removeAttribute("aria-current");
-        }
-        const title = selected.textContent.trim();
-        put("heading", title);
-        document.title = title + " · SolioBridge";
-        for (const view of document.querySelectorAll("[data-view]"))
-          view.hidden = !view.dataset.view.split(" ").includes(tab);
-        $("back").hidden = tab === "overview";
-        $("save").hidden = board && tab === "network";
-        $("test").hidden = tab !== "mqtt";
-        $("tools").hidden = tab !== "activity";
-        $("more").hidden = tab !== "diagnostics";
-        put("logtitle", tab === "diagnostics" ? "Recent activity" : "Service events");
-        renderLogs();
-        window.scrollTo(0, 0);
-      }
-      for (const btn of document.querySelectorAll("[data-tab],[data-go]")) {
-        btn.onclick = () => {
-          const target = btn.dataset.tab || btn.dataset.go;
-          if (target === tab) navigate();
-          else location.hash = target;
-        };
-      }
-      $("more").onclick = () => (location.hash = "activity");
-      window.addEventListener("hashchange", navigate);
-      window.addEventListener("pageshow", () => window.scrollTo(0, 0));
-      function updateRestart() {
-        const reason = restarting ? "Restarting bridge…" :
-          !online ? "Reconnect to restart the bridge." :
-          !wired || setupOnly || !board ? "Restart requires a secure dashboard connection." :
-          state?.persistent !== true ? "Restart is unavailable during a RAM trial." :
-          busy || radioBusy ? "Wait for the current action to finish." : "";
-        const button = $("reboot"), hint = $("rebootReason");
-        button.disabled = !!reason;
-        button.title = tr(reason || "Restart bridge");
-        hint.hidden = !reason || !$("ramWarning").hidden;
-        const description = tr(reason);
-        if (hint.textContent !== description) hint.textContent = description;
-      }
-      $("reboot").onclick = () => {
-        if (!$("reboot").disabled && confirm(tr("Restart the bridge now? Both web apps will disconnect.")))
-          action("reboot");
-      };
-
-      $("filter").oninput = renderLogs;
-      function renderLogs() {
-        const query = tab === "activity" ? $("filter").value.toLowerCase() : "";
-        const lines = entries
-          .map((line) => {
-            const [stamp, ...rest] = line.split("  ");
-            const service = ["MQTT", "Z2M", "SSH"].includes(rest[0]) ? rest.shift() : "System";
-            return [stamp, service, rest.join("  ")];
-          })
-          .filter((parts) => parts.join(" ").toLowerCase().includes(query))
-          .slice(tab === "diagnostics" ? -5 : 0)
-          .reverse();
-        $("logs").replaceChildren();
-        for (const [stamp, service, text] of lines) {
-          const row = $("logs").insertRow(),
-            time = document.createElement("time");
-          time.textContent = stamp;
-          row.insertCell().append(time);
-          row.insertCell().textContent = service;
-          row.insertCell().textContent = text;
-        }
-        if (!lines.length) {
-          const cell = $("logs").insertRow().insertCell();
-          cell.colSpan = 3;
-          cell.textContent = query ? "No matching events" : "Waiting for events…";
-        }
-        put("live", !online ? "Offline" : paused ? "Paused" : "Live");
-        $("live").classList.toggle("paused", paused || !online);
-      }
-      profile(wired);
-      navigate();
-      function load(s) {
-        const changedProfile = !state || board !== (wired || s.board === true);
-        profile(wired || s.board === true);
-        if (changedProfile) navigate();
-        for (const [k, v] of Object.entries(s.config)) {
-          if (typeof v === "boolean") field(k).checked = v;
-          else field(k).value = v;
-        }
-        field("password").value = "";
-        field("clear").checked = false;
-        $("clearRow").hidden = !s.hasPassword;
-        field("password").placeholder = s.hasPassword ? "Saved · leave blank to keep" : "Optional";
-        options();
-      }
-      function data() {
-        const c = {};
-        for (const [k, v] of Object.entries(state.config))
-          c[k] = typeof v === "boolean" ? field(k).checked : field(k).value.trim();
-        if (c.mode === "reopen") c.mode = "setup";
-        c.password = field("clear").checked ? "" : field("password").value || null;
-        return c;
-      }
-
-      function metric(id, n, unit, desc, pct) {
-        const box = $(id),
-          suffix = document.createElement("span");
-        suffix.textContent = n === null ? "" : unit;
-        box.querySelector("b").replaceChildren(n === null ? "—" : String(n), suffix);
-        box.querySelector("small").textContent = desc;
-        box.querySelector(".track").classList.toggle("empty", pct === null);
-        box.querySelector("i").style.width = Math.max(0, Math.min(100, pct)) + "%";
-      }
-      function overview(s) {
-        const net = s.radio?.network;
-        const ip = s.radio?.ipv4?.eth0;
-        const host = net?.name ? net.name + ".local" : location.hostname;
-        put("langValue", $("language").selectedOptions[0].textContent);
-        put("localName", host);
-        put("hostValue", host);
-        put("zoneValue", net?.zone || "—");
-        put("zone", net?.zone || "—");
-        put("clockTime", net?.clock || "—");
-        put("gatewayValue", s.phase);
-        put("volumeValue", !s.panel?.speaker ? "—" : s.panel.volume === 0 ? "Muted" : s.panel.volume + "%");
-        put("lightValue", s.panel?.led ? (s.panel.light ? "On" : "Off") : "—");
-        put("lanValue", s.radio ? (s.radio.lan ? "Connected" : "Not connected") : s.address || "—");
-        put("ipValue", s.address || "—");
-        put("ipMode", (ip?.mode || s.network || "—").toUpperCase());
-        put("v6Value", net ? (net.links.eth0.ipv6.length ? "Active" : "Off") : "—");
-        put("wifiValue", s.radio?.wifi.connected ? "Connected" : s.radio?.wifi.enabled ? "Not connected" : "Off");
-        put("btValue", s.radio?.bluetooth?.enabled ? "On" : "Off");
-        $("ramWarning").hidden = !wired || setupOnly || s.persistent !== false;
-        $("panelMissing").hidden = !!s.panel;
-      }
-
-      const volume = $("volume");
-      let queuedVolume;
-      function renderSpeaker(p) {
-        const level = volume.valueAsNumber;
-        volume.style.setProperty("--level", level + "%");
-        $("speakerIcon").setAttribute("href", level === 0 ? "#i-silent" : "#i-sound");
-        put("level", p.speaker ? level + " %" : "—");
-        put("panelSpeaker", !p.speaker ? "Unavailable" : level === 0 ? "Muted" : "Speaker ready");
-        $("voiceLabel").hidden = typeof p.voice !== "boolean";
-        put("panelVoice", !p.voice ? "Voice prompts unavailable" :
-          level === 0 ? "Voice prompts muted" : "Voice prompts available");
-        $("beep").disabled = volume.disabled || level === 0;
-      }
-
-      function render(s) {
-        online = true;
-        overview(s);
-        const time = [Math.floor(s.uptime / 3600), Math.floor(s.uptime / 60) % 60, s.uptime % 60]
-          .map((n) => String(n).padStart(2, "0"))
-          .join(":");
-        put("subtitle", "Uptime " + time);
-        const viaWifi = s.interface === "wlan0" ||
-          (s.radio?.wifi?.connected && s.radio.wifi.ip === location.hostname);
-        put("lab", board ? "Bridge-MT V1.1 · " + (viaWifi ? "Wi-Fi" : "Ethernet") :
-          "ARM64 · " + (s.fixture ? "Test fixture" : "QEMU lab"));
-        put(
-          "version",
-          "Zigbee2MQTT " +
-            s.version +
-            " · " +
-            { setup: board && s.phase === "Running" ? "Native" : "Setup",
-              standalone: "Standalone", tcp: "TCP bridge" }[s.config.mode],
-        );
-        put("sample", "Updated every 2.5 s");
-        const used = s.total - s.available,
-          storage = s.storage - s.free;
-        metric("cpu", s.cpu, "%", "4 × Cortex-A35", s.cpu);
-        metric("memory", used, " MiB", s.available + " MiB available", (100 * used) / s.total);
-        metric("disk", storage, " MiB", s.free + " of " + s.storage + " MiB free",
-          s.storage ? (100 * storage) / s.storage : null);
-        $("temp").hidden = !board;
-        if (board) {
-          const valid = Number.isSafeInteger(s.temp);
-          put("chipCelsius", valid ? s.temp : "—");
-          put("chipUnit", valid ? " °C" : " " + tr("Unavailable"));
-        }
-        put(
-          "foot",
-          "Resident memory   ·   Zigbee2MQTT " + s.z2m + " MiB   /   Manager " + s.manager + " MiB",
-        );
-        put("phase", s.phase);
-        const native = board && s.persistent && s.config.mode === "setup" && s.phase === "Running";
-        if (native === $("reopenMode").hidden) {
-          $("reopenMode").hidden = !native;
-          if (!native && field("mode").value === "reopen") field("mode").value = "setup";
-          put("setupMode", native ? "Saved Zigbee2MQTT configuration" : "Zigbee2MQTT setup");
-          options();
-        }
-        $("phase").classList.toggle(
-          "warn",
-          !["Setup ready", "Running", "Listening", "Client attached"].includes(s.phase),
-        );
-        $("open").hidden = !["Setup ready", "Running"].includes(s.phase);
-        const labRadio = s.fixture && s.config.port === "/tmp/test-radio" ? "Test loopback" : "Not attached";
-        const activeIP = s.radio?.ipv4?.[viaWifi ? "wlan0" : "eth0"];
-        const facts = {
-          "IPv4 address": (viaWifi ? s.radio?.wifi?.ip : s.address) || "—",
-          Network: (activeIP?.mode || s.network).toUpperCase(),
-          DNS: activeIP?.dns || s.dns || "—",
-          Radio: board ? s.config.port : labRadio,
-          Mosquitto: s.broker,
-          "Auto restarts": s.restarts,
-        };
-        $("facts").replaceChildren();
-        for (const [k, v] of Object.entries(facts)) {
-          const dt = document.createElement("dt"),
-            dd = document.createElement("dd");
-          dt.textContent = k;
-          dd.textContent = v;
-          $("facts").append(dt, dd);
-        }
-        if (!paused && JSON.stringify(entries) !== JSON.stringify(s.logs)) {
-          entries = s.logs;
-          renderLogs();
-        } else if (!paused && $("live").textContent !== "Live") renderLogs();
-        put("build", s.board ? s.release : s.build);
-        if (board) {
-          const p = s.panel;
-          $("panel").hidden = !p;
-          if (p) {
-            const reset = {
-              holding: "Amber warning · Release now to cancel the reset.",
-              release: "Flashing red · Release the button. A second tap confirms the reset.",
-              confirm: "Tap once within 15 seconds of releasing to erase SolioBridge data. Wait to cancel.",
-              resetting: "Resetting SolioBridge. Leave the power connected.",
-            }[p.reset];
-            $("resetNotice").hidden = !reset;
-            if ($("resetNotice").textContent !== (reset || "")) put("resetNotice", reset || "");
-            const names = { green: "Green · Running", amber: "Amber · Starting or setup",
-              red: "Red · Check gateway", blue: "Blue · Test", off: "Off" };
-            const colors = { green: "#1eb479", amber: "#eea322", red: "#e54335", blue: "#387df0" };
-            $("panelColor").style.background = p.led && colors[p.color] || "transparent";
-            put("panelLed", !p.led ? "Unavailable" : p.reset === "holding" ? "Amber · Reset warning" :
-              reset ? "Red · Reset" : p.testing ? "Testing colors" : names[p.color]);
-            put("panelCount", p.key ? p.presses : "Unavailable");
-            $("light").checked = p.light;
-            $("feedback").checked = p.feedback;
-            volume.disabled = !!reset || !p.speaker;
-            // Status polling must not move the thumb under the user's pointer.
-            if (volume.disabled || (!volume.matches(":active") && queuedVolume === undefined))
-              volume.value = p.volume;
-            renderSpeaker(p);
-            $("cycle").disabled = !!reset || !p.led || p.testing;
-            $("light").disabled = !!reset || !p.led;
-            $("feedback").disabled = !!reset || !p.key || !p.voice;
-          }
-          put("diskLabel", s.persistent ? "Persistent data" : "App data in RAM");
-          $("backup").disabled = $("restore").disabled = !s.persistent;
-          // A RAM trial remains temporary until the next boot.
-          window.renderUpdates?.(s);
-          const retention = s.persistent
-            ? "Settings and Zigbee2MQTT files survive reboot on partition 8."
-            : "Settings and Zigbee2MQTT files are in RAM. Rebooting clears them.";
-          put("saveStorage", retention);
-          put("systemStorage", retention + (s.persistent
-            ? " Mosquitto saves retained messages every 30 minutes and on a clean shutdown."
-            : ""));
-          put("wiredAddress", s.address || "—");
-          put("wiredDNS", s.radio?.ipv4?.eth0?.dns || s.dns || "—");
-          renderRadios(s.radio);
-          window.renderMatter?.(s, radioAction);
-          window.sshUI?.render(s);
-          return;
-        }
-        put("slot", s.slot);
-        for (const [k, v] of Object.entries({ upgrade: "--z2m", rollback: "--rollback", reuse: "--reuse" }))
-          put(k, "python linux/lab.py " + v + (s.fixture ? " --fixture" : ""));
-      }
-      let requested = 0, rendered = 0;
-      async function refresh(force = false) {
-        const sequence = ++requested;
-        try {
-          const response = await fetch("/status", { signal: AbortSignal.timeout(6000) });
-          if (sequence < rendered) return;
-          if (response.status === 401 && wired) return location.reload();
-          if (!response.ok) throw Error("Status unavailable");
-          const s = await response.json();
-          if (sequence < rendered) return;
-          rendered = sequence;
-          s.interface = response.headers.get("X-Bridge-Interface");
-          if (!state && setupHost && !s.radio?.wifi?.setup && s.config) {
-            setupOnly = false;
-            profile(true);
-          }
-          if (setupOnly) {
-            if (!s.radio?.wifi?.setup) throw Error("Setup unavailable");
-            state = s;
-            online = true;
-            put("lab", "Bridge-MT V1.1 · Setup");
-            renderRadios(s.radio);
-            return;
-          }
-          if (force || !state) load(s);
-          state = s;
-          render(s);
-        } catch {
-          if (sequence < rendered) return;
-          put("phase", "Offline");
-          $("temp").hidden = true;
-          $("phase").classList.add("warn");
-          $("open").hidden = true;
-          online = false;
-          window.renderMatter?.();
-          put("sample", "Last known values");
-          renderLogs();
-        } finally {
-          updateRestart();
-        }
-      }
-      async function action(route, body = {}) {
-        if (setupOnly) return;
-        if (!online) return message("Gateway offline.");
-        if (busy || !state) return;
-        busy = true;
-        updateRestart();
-        message("Working…");
-        try {
-          const response = await fetch("/" + route, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(body),
-          });
-          const result = await response.json();
-          if (route === "reboot" && response.ok) restarting = true;
-          if (route === "password" && response.ok) return location.replace("/");
-          if (["backup", "diagnostics"].includes(route) && response.ok) {
-            const a = document.createElement("a");
-            a.href = URL.createObjectURL(
-              new Blob([JSON.stringify(result, null, 2)], { type: "application/json" }),
-            );
-            a.download = "soliobridge-" + route + ".json";
-            a.click();
-            setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-            message(route === "backup" ? "Backup downloaded. Keep this file private." : "Diagnostics downloaded.");
-          } else message(result);
-          if (!["shutdown", "reboot"].includes(route)) await refresh(response.ok && ["restore", "apply"].includes(route));
-        } catch {
-          message("Gateway unavailable.");
-        } finally {
-          busy = false;
-          updateRestart();
-          if (queuedVolume !== undefined) {
-            const level = queuedVolume;
-            queuedVolume = undefined;
-            if (!volume.disabled) await action("panel", { action: "volume", volume: level });
-          }
-        }
-      }
-      form.onsubmit = (e) => {
-        e.preventDefault();
-        if (!["gateway", "mqtt"].includes(tab) && (board || tab !== "network")) return;
-        for (const input of form.querySelectorAll("#gateway input[required], #mqtt input[required]")) {
-          if (!input.value.trim() && !(input.name === "server" && field("local").checked)) {
-            location.hash = input.closest("#mqtt") ? "mqtt" : "gateway";
-            setTimeout(() => {
-              input.focus();
-              input.reportValidity();
-            }, 50);
-            return;
-          }
-        }
-        if (!state) return;
-        const settings = data();
-        if (board && field("mode").value === "reopen") settings.reopenSetup = true;
-        action("apply", settings);
-      };
-      $("test").onclick = () => state && action("test", data());
-      $("pause").onclick = () => {
-        paused = !paused;
-        put("pause", paused ? "Resume" : "Pause");
-        if (!paused && state) entries = state.logs;
-        renderLogs();
-      };
-      $("adminBtn").onclick = () => {
-        const open = $("adminEditor").hidden;
-        $("adminEditor").hidden = !open;
-        $("adminBtn").setAttribute("aria-expanded", String(open));
-        put("adminBtn", open ? "Cancel" : "Change");
-        if (!open) $("credentials").reset();
-      };
-      $("credentials").onsubmit = (e) => {
-        e.preventDefault();
-        const values = Object.fromEntries(new FormData(e.target));
-        if (values.password !== values.confirm) return message("The passwords don’t match. Try again.");
-        e.target.reset();
-        action("password", values);
-      };
-      for (const id of ["backup", "diagnostics", "restart", "stop"]) $(id).onclick = () => action(id);
-      for (const id of ["cycle", "beep"]) $(id).onclick = () => action("panel", { action: id });
-      volume.oninput = () => renderSpeaker(state.panel);
-      volume.onchange = () => {
-        if (busy) queuedVolume = volume.valueAsNumber;
-        else action("panel", { action: "volume", volume: volume.valueAsNumber });
-      };
-      for (const id of ["light", "feedback"])
-        $(id).onchange = () => action("panel", { action: id, enabled: $(id).checked });
-      $("shutdown").onclick = () =>
-        confirm(tr("Power off this VM? Launch it from the host to reconnect.")) && action("shutdown");
-      $("restore").onclick = () => $("upload").click();
-      $("upload").onchange = async (e) => {
-        const f = e.target.files[0];
-        e.target.value = "";
-        if (!f || f.size > 8 * 1024 * 1024) return message("Choose a JSON backup up to 8 MiB.");
-        try {
-          const b = JSON.parse(await f.text());
-          if (confirm(tr("Replace gateway settings and saved Zigbee data and restart the service?"))) action("restore", b);
-        } catch {
-          message("Invalid JSON backup.");
-        }
-      };
-      refresh();
-      setInterval(() => refresh(), 2500);
-    </script>
+    <script src="/navigation.js"></script>
+    <script src="/ipv4-ui.js"></script>
+    <script src="/radio-ui.js"></script>
+    <script src="/dashboard.js"></script>
   </body>
 </html>

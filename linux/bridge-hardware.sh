@@ -6,6 +6,31 @@ dhcp() {
     udhcpc -f -i "$1" -x hostname:bridge-mt-test -T 3 -t 4 -A 10 \
         -p "/run/udhcpc-$1.pid" -s /usr/lib/bridge/dhcp &
 }
+
+usb_present() {
+    for device in /sys/bus/usb/devices/*; do
+        [ -r "$device/idVendor" ] || continue
+        [ -r "$device/idProduct" ] || continue
+        pair=$(cat "$device/idVendor"):$(cat "$device/idProduct")
+        for expected in "$@"; do
+            if [ "$pair" = "$expected" ]; then return 0; fi
+        done
+    done
+    return 1
+}
+
+# Firmware loading changes the product ID. Allow only the requested IDs
+# throughout the bounded polling interval.
+wait_usb() {
+    remaining=$1
+    shift
+    until usb_present "$@"; do
+        [ "$remaining" -gt 0 ] || return 1
+        sleep 1
+        remaining=$((remaining - 1))
+    done
+}
+
 case "${1:-}" in
     stratum|periodic|unsync|step)
         # BusyBox ntpd -S. Event scripts may run concurrently, especially
@@ -55,7 +80,7 @@ case "${1:-}" in
         ;;
     start)
         # Only grant the gateway the coordinator's serial device.
-        for i in $(seq 1 15); do
+        for _ in $(seq 1 15); do
             if [ -c /dev/ttyS8 ]; then
                 chown root:nobody /dev/ttyS8
                 chmod 660 /dev/ttyS8
@@ -79,18 +104,9 @@ case "${1:-}" in
         # the USB product ID. Refuse an unrelated module or kernel release.
         test "$(uname -r)" = 6.1.111-rt42
         modules=/lib/modules/6.1.111-rt42
-        usb_id() {
-            for dev in /sys/bus/usb/devices/*; do
-                [ -r "$dev/idVendor" ] && [ -r "$dev/idProduct" ] || continue
-                if [ "$(cat "$dev/idVendor"):$(cat "$dev/idProduct")" = "$1" ]; then return 0; fi
-            done
-            return 1
-        }
-        for i in $(seq 1 12); do usb_id a69c:8d80 || usb_id a69c:8d81 || { sleep 1; continue; }; break; done
-        usb_id a69c:8d80 || usb_id a69c:8d81 || exit 1
+        wait_usb 12 a69c:8d80 a69c:8d81
         insmod "$modules/aic_load_fw.ko"
-        for i in $(seq 1 10); do usb_id a69c:8d81 && break; sleep 1; done
-        usb_id a69c:8d81 || exit 1
+        wait_usb 10 a69c:8d81
         # The stock USB module chose a new MAC at each boot on this board.
         # Supply its runtime parameter before wlan0 is registered for DHCP.
         wlan=$(cat /etc/bridge-web/wlan0)
@@ -98,18 +114,13 @@ case "${1:-}" in
         insmod "$modules/aic_btusb.ko" || echo "Bluetooth unavailable"
         ;;
     aic)
-        found=no
-        for dev in /sys/bus/usb/devices/*; do
-            [ -r "$dev/idVendor" ] && [ -r "$dev/idProduct" ] || continue
-            if [ "$(cat "$dev/idVendor"):$(cat "$dev/idProduct")" = a69c:8d80 ]; then found=yes; fi
-        done
-        [ "$found" = yes ] || exit 1
+        usb_present a69c:8d80
         insmod /usr/lib/bridge/aic_load_fw.ko
         insmod /usr/lib/bridge/aic8800_fdrv.ko
         ;;
     wifi)
         test "$(stat -c %u:%a /data/hardware/wpa.conf)" = 0:600
-        for i in $(seq 1 20); do [ ! -e /sys/class/net/wlan0 ] || break; sleep 1; done
+        for _ in $(seq 1 20); do [ ! -e /sys/class/net/wlan0 ] || break; sleep 1; done
         ip link set wlan0 up
         wpa_supplicant -B -i wlan0 -D nl80211 -c /data/hardware/wpa.conf
         dhcp wlan0
@@ -135,13 +146,16 @@ case "${1:-}" in
         sleep 1
         ;;
     button)
+        node=
         for ev in /sys/class/input/event*; do
             [ -f "$ev/device/name" ] || continue
             [ "$(cat "$ev/device/name")" = gpio-keys ] || continue
-            # 64-bit Linux input_event: type, code and value at byte 16.
-            exec hexdump -v -e '16/1 "" 1/2 "type=%u " 1/2 "code=%u " 1/4 "value=%d\n"' "/dev/${ev##*/}"
+            node=/dev/input/${ev##*/}
+            break
         done
-        exit 1
+        test -c "$node"
+        # 64-bit Linux input_event: type, code and value at byte 16.
+        exec hexdump -v -e '16/1 "" 1/2 "type=%u " 1/2 "code=%u " 1/4 "value=%d\n"' "$node"
         ;;
     speaker)
         # No mixer changes. Play a short, quiet test tone on the selected PCM.

@@ -74,6 +74,16 @@ pub fn directory() -> Result<PathBuf> {
     root_in(&documents()?)
 }
 
+pub fn archive_path(path: &Path) -> Result<PathBuf> {
+    let dir = if path.join("release/first.img").is_file() {
+        path.join("release")
+    } else {
+        path.to_owned()
+    };
+    ensure!(dir.join("release/PRIVATE").is_file() && dir.join("release/PERSISTENT").is_file());
+    Ok(dir)
+}
+
 /// Suggest a run only when there is a single candidate. A folder name is
 /// never proof of device identity. Recovery still validates the full archive.
 pub fn single_run(root: &Path) -> Option<PathBuf> {
@@ -87,7 +97,7 @@ pub fn single_run(root: &Path) -> Option<PathBuf> {
         let path = entry.path();
         if path.join("release/first.img").is_file()
             && path.join("release/second.img").is_file()
-            && crate::job::archive_path(&path).is_ok()
+            && archive_path(&path).is_ok()
         {
             if selected.is_some() {
                 return None;
@@ -214,7 +224,9 @@ mod tests {
         assert_eq!(single_run(&redirected).as_ref(), Some(&renamed));
         assert_eq!(single_run(&old), None);
         // A directory listing is a suggestion, never a successful restore.
-        assert!(crate::job::recovery(&renamed, &crate::activity::Reporter::default()).is_err());
+        assert!(
+            crate::job::Recovery::verify(&renamed, &crate::activity::Reporter::default()).is_err()
+        );
         Ok(())
     }
 

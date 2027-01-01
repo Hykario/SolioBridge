@@ -36,6 +36,7 @@ mkdir "$dest"
 mkdir "$dest/transport"
 cp "$stock"/{first.img,second.img,SHA256SUMS} "$dest/"
 cp firmware/{root.squashfs,SHA256SUMS} "$dest/transport/"
+current=
 if [[ $# == 4 ]]; then
     # Keep the existing identity only on the same board and LAN address.
     current=$(realpath -e "$4")
@@ -50,15 +51,33 @@ else
     python3 -B linux/ethernet_access.py "$dest/access" "$3" --stock "$stock"
 fi
 bash linux/board-root.sh --ethernet "$dest"
-python3 -B - "$dest" <<'PY'
+python3 -B - "$dest" "$current" <<'PY'
+import hashlib
 from pathlib import Path
 import sys
 sys.path.insert(0, "linux")
 from bridge_flash import plan
 from bridge_data import persistent
-job = plan(Path(sys.argv[1]))
-if not persistent(Path(sys.argv[1])):
+from bridge_trial import load_image
+folder = Path(sys.argv[1])
+previous = Path(sys.argv[2]) if sys.argv[2] else None
+if not persistent(folder):
     raise SystemExit("Missing p8 identity")
+if previous:
+    # Cover every previously replaced sector for standalone stock recovery.
+    # Only the new archive gets zero padding, outside the SquashFS data.
+    size = len(load_image(previous / "release/root.squashfs"))
+    root = folder / "release/root.squashfs"
+    payload = load_image(root)
+    if len(payload) < size:
+        padded = payload.ljust(size, b"\0")
+        with root.open("ab") as image:
+            image.write(padded[len(payload):])
+        root.with_name("SHA256SUMS").write_text(
+            f"{hashlib.sha256(padded).hexdigest()}  root.squashfs\n", encoding="ascii"
+        )
+        print(f"Added {size - len(payload):,} zero bytes to cover the previous p6 write.")
+job = plan(folder, previous)
 print(f"Verified the stock reads, layout, kernel CRCs and {len(job.custom):,}-byte release.")
 PY
 echo "Archive prepared. Reserve the chosen IP for the MAC in access/eth0, then test in RAM."

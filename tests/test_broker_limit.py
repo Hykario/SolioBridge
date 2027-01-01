@@ -17,8 +17,8 @@ def exercise():
         call("broker-crash", {})
         wait(lambda s: s["broker"] == "Retrying", 8)
         wait(
-            lambda s: s["broker"] == "Online"
-            and s["brokerRestarts"] == state["brokerRestarts"] + n,
+            lambda s, attempt=n: s["broker"] == "Online"
+            and s["brokerRestarts"] == state["brokerRestarts"] + attempt,
             delay + 18,
         )
         print(f"Recovered after crash {n}", flush=True)

@@ -29,7 +29,8 @@ fn main() -> std::process::ExitCode {
             builder::package::Selection::select(path.into()).is_ok()
         }
         [arg, path] if arg == "--verify-archive" => {
-            job::recovery(std::path::Path::new(path), &activity::Reporter::default()).is_ok()
+            job::Recovery::verify(std::path::Path::new(path), &activity::Reporter::default())
+                .is_ok()
         }
         _ => false,
     };

@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { readFileSync } = require("node:fs");
 const { runInNewContext } = require("node:vm");
-const { networks, profile, supplicant, wantAP, negotiated } = require("../linux/radio.cjs");
+const { networks, profile, supplicant, wantAP, negotiated } = require("../linux/wifi.cjs");
 
 function row(ssid, level = -60, flags = "[ESS]", frequency = 2412) {
   return ["02:01:02:03:04:05", frequency, level, flags, ssid].join("\t");
@@ -136,15 +136,16 @@ test("Setup AP waits for station reconnect and never competes with a working upl
   }
 });
 
-test("Supervisor publishes only the saved network name and never credentials", async () => {
+test("Supervisor publishes saved Wi-Fi and BTHome identities without credentials or counters", async () => {
   const script = readFileSync(require.resolve("../linux/radio.cjs"), "utf8");
   for (const security of ["WPA2", "WPA3"]) {
     const password = "test only private marker";
     const network = profile({ ssid: "Example", security, password });
+    const sensor = { address: "00:00:5E:00:53:55", key: "ba".repeat(16), counter: 1122867 };
     const files = new Map([
       ["/run/bridge-persistent", ""],
       ["/etc/bridge-web/eth0", "00:00:5e:00:53:ae\n"],
-      ["/run/private/p8/bridgemax/wireless.json", JSON.stringify({ wifi: true, bluetooth: false, network })],
+      ["/run/private/p8/bridgemax/wireless.json", JSON.stringify({ wifi: true, bluetooth: false, network, sensors: [sensor] })],
     ]);
     const fs = {
       existsSync: (p) => files.has(p),
@@ -154,12 +155,17 @@ test("Supervisor publishes only the saved network name and never credentials", a
       mkdirSync() {}, chownSync() {}, chmodSync() {}, rmSync() {},
     };
     const module = {};
+    const control = require("../linux/ssh.cjs").control(Buffer.alloc(32));
+    let accept, changes = 0;
     const stubs = {
       "node:fs": fs,
-      "node:net": { createServer: () => ({ listen() {} }) },
+      "node:net": { createServer(handler) { accept = handler; return {listen() {}}; } },
       "node:os": {networkInterfaces:() => ({})},
       "node:child_process": { execFile: assert.fail, spawn: assert.fail },
-      "./ssh.cjs": {service:() => ({status:() => ({enabled:false})})},
+      "./ssh.cjs": {control:() => control, service:() => ({
+        status:() => ({enabled:false, root:false}), change() { changes++; return [200, "OK"]; },
+      })},
+      "./wifi.cjs": require("../linux/wifi.cjs"),
       "./bridge-bluetooth.cjs": require("../linux/bridge-bluetooth.cjs"),
       "./network.cjs": require("../linux/network.cjs"),
       "node:perf_hooks": require("node:perf_hooks"),
@@ -175,10 +181,27 @@ test("Supervisor publishes only the saved network name and never credentials", a
       module, require: load, Buffer, setInterval() {}, process: { umask() {}, exit: assert.fail },
     });
     const state = module.exports.status();
+    assert.equal(state.ssh.root, false);
+    // The local gateway socket cannot be used to grant SSH access directly.
+    const submit = data => new Promise(resolve => {
+      const peer = new (require("node:events").EventEmitter)();
+      peer.setEncoding = peer.setTimeout = () => {};
+      peer.end = response => resolve(JSON.parse(response)[0]);
+      accept(peer);
+      peer.emit("data", JSON.stringify(data) + "\n");
+    });
+    const request = {action:"ssh", operation:"root", enabled:true, revision:"one"};
+    assert.equal(await submit(request), 403);
+    assert.equal(await submit({...control.approve(request), operation:"add"}), 403);
+    assert.equal(changes, 0);
+    assert.equal(await submit(control.approve(request)), 200);
+    assert.equal(changes, 1);
     assert.equal(state.wifi.saved, network.ssid);
     assert.equal(state.wifi.apName, "SolioBridge-Setup-53AE");
-    const published = JSON.stringify(state);
-    assert.ok(!published.includes(password) && !published.includes(network.key));
-    assert.doesNotMatch(published, /"(password|key|psk|sae_password)":/);
+    for (const published of [files.get("/run/bridge-wireless.json"), JSON.stringify(state)]) {
+      assert.deepEqual(JSON.parse(published).bluetooth.bthome.saved, [{ address: sensor.address, encrypted: true }]);
+      for (const secret of [password, network.key, sensor.key]) assert.ok(!published.includes(secret));
+      assert.doesNotMatch(published, /"(password|key|psk|sae_password|bindkey|counter)":/);
+    }
   }
 });

@@ -2,9 +2,9 @@
 const net = require("node:net");
 
 // Shared by the running manager and the read-only recovery export.
-module.exports = function gatewaySettings({ board, wired, fixture }) {
+module.exports = function gatewaySettings({ board, wired, fixture, persistent = true }) {
   const defaults = {
-    mode: "setup",
+    mode: wired && persistent ? "standalone" : "setup",
     local: board,
     server: wired ? "mqtt://127.0.0.1:1883" : "mqtt://10.0.2.2:1883",
     topic: "zigbee2mqtt",
@@ -30,6 +30,9 @@ module.exports = function gatewaySettings({ board, wired, fixture }) {
       throw Error("Select a supported mode.");
     if (wired && (c.mode === "tcp" || c.network !== "dhcp"))
       throw Error("Use DHCP and a Zigbee2MQTT mode on the bridge.");
+    // Installed bridges always run the saved network. Only a diskless
+    // installer probe uses the setup server, regardless of saved mode.
+    if (wired) c.mode = defaults.mode;
     if (!/^10\.0\.2\.(15|[2-9][0-9]|1\d\d|2[0-4]\d|25[0-4])$/.test(c.address) || !net.isIPv4(c.dns))
       throw Error("Use 10.0.2.15 or .20–254 and an IPv4 DNS server.");
     if (!/^\/dev\/tty(S\d+|USB\d+|ACM\d+|LAB)$/.test(c.port) && !(fixture && c.port === "/tmp/test-radio"))

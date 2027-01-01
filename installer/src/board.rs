@@ -1,6 +1,7 @@
 //! CH340 console for the reviewed Bridge-MT V1.1 boot chain.
 //! Keep raw UART output (including temporary transfer keys) out of errors and logs.
 mod transfer;
+pub use transfer::Download;
 
 use crate::activity::Reporter;
 use anyhow::{bail, ensure, Context, Result};

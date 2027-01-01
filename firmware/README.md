@@ -31,6 +31,8 @@ Run the executable with `--check` to verify encrypted transfer support, write ac
 
 ## Manual installation and upgrades
 
+For an installed SolioBridge v1.2.0 or later, use [dashboard updates](../linux/recovery.md#dashboard-updates) over Ethernet or Wi-Fi, including for [development builds](../linux/recovery.md#development-firmware). Prepare a private image only for first installation or hardware recovery.
+
 ### Requirements
 
 These tools are for the command-line procedure. Desktop installer users can skip this section.
@@ -51,7 +53,7 @@ python linux/bridge_trial.py --verify-public firmware/root.squashfs
 ### Prepare a private image
 
 - **From stock**, [try the base in RAM and capture both backups](../linux/README.md#build-and-try-the-root-in-ram). Keep the trial powered until both reads and checks finish.
-- **For an upgrade**, save a [dashboard backup](../linux/README.md#backup-and-restore). Use this bridge’s original stock captures and current release archive to preserve its addresses and HTTPS identity.
+- **For a loader replacement**, save a [dashboard backup](../linux/README.md#backup-and-restore) if the bridge is reachable. Use this bridge’s original stock captures and current release archive to preserve its addresses and HTTPS identity.
 
 Follow the [build procedure](../docs/usb-flash.md#updating-p6-with-a-personalized-ethernet-build) and [test and install steps](../docs/usb-flash.md#test-install-and-verify). Keep manual builds in `dev/local-backups/`. Save the complete archive from the latest attempted write on separate private storage.
 

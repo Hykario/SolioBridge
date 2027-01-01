@@ -9,12 +9,15 @@ python -B tests/run_offline.py
 python -B -m unittest discover -s ci -p 'test_*.py'
 node --test tests/bridge-bluetooth.test.cjs tests/test_sensors.cjs tests/test_panel.cjs tests/test_quiet.cjs
 node --test tests/test_ipv4.cjs tests/test_network.cjs tests/test_radio.cjs tests/test_ssh.cjs
-node --test tests/test_system.cjs tests/test_updates.cjs tests/test_native_settings.cjs ci/test_sign_update.cjs
+node --test tests/test_gateway.cjs tests/test_system.cjs tests/test_native_settings.cjs
+node --test tests/test_updates.cjs tests/test_update_slots.cjs tests/test_update_schedule.cjs tests/test_installed_loader.cjs ci/test_sign_update.cjs
 ```
 
 For a shorter report, add `--test-reporter=./tests/quiet.cjs` after `node --test`. It hides individual passes and keeps failures, skips, diagnostics and totals. Omit the flag for the full listing.
 
-The [offline runner](run_offline.py) uses unittest discovery and runs the isolated clone, flash and p8 simulations in up to four worker processes. Use `--bridge` for the GitLab subset. To diagnose a failure serially, run `python -B -m unittest discover -s tests -v`.
+The [offline runner](run_offline.py) uses unittest discovery and runs the isolated clone, flash and p8 simulations in up to four worker processes. Use `--fail-on-skip` to require all tests, as CI does on Linux. To diagnose a failure serially, run `python -B -m unittest discover -s tests -v`.
+
+The [installed loader regression](test_installed_loader.cjs) reads the original verifier and supervisor from the local `v1.2.0` Git tag. It skips if the tag is absent. A disposable key signs the test packages. The test covers the initial stable upgrade, an interrupted directory switch, beta and RC upgrades, a separate Zigbee2MQTT update, rollback and a successful retry after damage to a system package. It verifies the original system archive remains intact.
 
 Check the skip count on each platform. Shell tests need a POSIX shell and GNU utilities. For the Linux-only reset and synthetic p8 checks, use an unprivileged Linux or WSL account with e2fsprogs. Run `python3 -B tests/test_factory_reset.py` and `python3 -B tests/test_p8_cleanup.py`. Python discovery runs only the synthetic evidence tests in `test_network_hardware.py`.
 
@@ -23,7 +26,26 @@ Check the skip count on each platform. Shell tests need a POSIX shell and GNU ut
 | Network | Simulated static boot, address conflicts, DHCP recovery, stalled Wi-Fi control replies, WPA2/WPA3 profiles, mDNS name collisions, NTP status and daylight-saving transitions |
 | Bluetooth and panel | Synthetic plain and encrypted BTHome advertisements, wrong keys and duplicate counters, MQTT mapping, Heart audio format and peak limits, short-tap IP speech, network selection, speaker volume, mute and visual setup and reset cues |
 | System | Import of the installer’s encrypted JSON through the dashboard backup service, rejection of altered or mismatched networks, interrupted restore, diagnostic redaction, password changes and session revocation |
-| Updates | Mocked GitHub releases, signed system and Zigbee2MQTT selection, bounded transfers, readback, trial data copies, skipped releases on the same base, rollback, retry and health checks |
+| Updates | Signed beta, RC and stable ordering, base replacement with existing data, readback, skipped releases, rollback and health checks. Mocked GitHub releases exercise separate system and Zigbee2MQTT schedules, compatible version selection, simultaneous checks, clock changes, manual transfers, failed restarts and suspension of only the affected schedule. |
+
+## Continuous integration
+
+To reproduce the shared GitHub and GitLab checks, use a full Git checkout on Linux as a regular user. Install Git, Bash, dash, BusyBox, ShellCheck, PowerShell 7, device-tree-compiler and e2fsprogs alongside the tools above. Use a Python virtual environment. The initial setup downloads dependencies and Chromium.
+
+```sh
+python -m pip install -r ci/quality/requirements.txt
+python -m playwright install --with-deps --only-shell chromium
+bash ci/quality/shell.sh
+pwsh -NoLogo -NoProfile -File ci/quality/powershell.ps1
+bash ci/quality/python.sh
+bash ci/quality/web.sh
+cargo fmt --manifest-path installer/Cargo.toml --check
+cargo clippy --release --locked --all-targets --manifest-path installer/Cargo.toml -- -D warnings
+```
+
+The web check installs its own locked lint tools and prepares the lab dependencies when the app directory is absent. It checks JavaScript, HTML and CSS, runs the offline Node suites and exercises the HTTPS proxy on loopback. Keep the explicit suite list in `ci/quality/web.sh` up to date. The Python check runs Ruff, verifies the base image and runs both unittest suites and the Chromium dashboard fixture.
+
+The linters reject imports from CI and tests in runtime code. They also flag gateway modules that import the manager and dashboard markup containing script bodies, event handlers or style blocks. Reviewers still assess module responsibilities, interface design and the value of comments.
 
 ## Browser and protocol tests
 
@@ -36,11 +58,17 @@ node tests/test_enrollment.cjs
 node --test tests/test_zigbee.cjs
 ```
 
-The Chromium dashboard fixture intercepts all requests. It exercises mobile and desktop navigation, English and German controls, Wi-Fi scan changes, local time settings, BTHome and Matter selection, and session expiry. It verifies that Overview icons and their backgrounds change with the theme. It checks restart availability in RAM and persistent mode, retries after a busy response and the distinction between an MQTT save and an explicit request to reopen Zigbee2MQTT setup. The loopback tests use temporary certificates to check login, access by local name, setup restrictions and the Zigbee2MQTT WebSocket.
+The Chromium dashboard fixture intercepts all requests. It checks switch and button sizes, mobile and desktop navigation, both themes, and English and German labels. It exercises keyboard control, rejected Zigbee2MQTT switches, live log updates, restart and restore confirmations, and validation inside collapsed settings.
+
+The same fixture covers Wi-Fi scans, local time settings, MQTT saves, BTHome selection and session expiry. The Matter quick list tests cover 17 endpoints, search, filters, paging, rejected saves, keyboard focus and the QR and manual pairing display.
+
+The fixture checks both update schedules, simultaneous checks, synchronization warnings, save errors and rollback notices. It also checks missing Zigbee settings, recovery instructions and invalid backup errors in English and German at 320 and 1280 pixels. The loopback tests use temporary certificates to check login, access by local name, rejection of onboarding submissions and the Zigbee2MQTT WebSocket.
+
+The [Zigbee tests](test_zigbee.cjs) check database import, saved settings and simulated Ember network mismatches against the pinned dependencies. The [Linux staging tests](test_factory_reset.py) exercise the shell copy separately, including empty and multi-record databases, file ownership checks and protection of existing data.
 
 ### SSH in ARM64 QEMU
 
-After building the [ARM64 gateway lab](../linux/README.md#zigbee2mqtt-gateway) with `python linux/lab.py --z2m`, shut down the lab and install Paramiko 4 or 5 in your Python environment. Run `python -B tests/ssh_vm.py`. The test adds the bundled Dropbear executables and libraries to a temporary copy of the lab RAM filesystem, forwards a loopback-only port and uses ephemeral credentials. It checks password and key access, the host fingerprint, root rejection, network isolation and disconnect on disable. It does not access a physical bridge.
+After building the [ARM64 gateway lab](../linux/README.md#zigbee2mqtt-gateway) with `python linux/lab.py --z2m`, shut down the lab and install Paramiko 4 or 5 in your Python environment. Run `python -B tests/ssh_vm.py`. The test adds the bundled Dropbear executables and libraries to a temporary copy of the lab RAM filesystem, forwards a loopback-only port and uses ephemeral credentials. Separate diskless guests check the SSH password and Ed25519 and ECDSA NIST P-384 keys for `solio` and `root`. The test verifies both user IDs, the host fingerprint, network isolation for `solio`, root rejection by default, removal of credentials and session closure on disable. It does not access a physical bridge.
 
 ## Desktop installer checks
 
@@ -50,7 +78,11 @@ Run the desktop executable with `--check` to verify encrypted transfer support, 
 
 For a cross-language test, run `python -B linux/matter/build.py` with Node.js 24 and npm. Set `SOLIO_TEST_PACKAGE` to an unused absolute directory in a private temporary location. Run `node ci/test-package.cjs`, then `cargo test --release --locked --manifest-path installer/Cargo.toml node_signed_package -- --ignored`. It checks a full public package with a disposable signing key, including the Matter worker's bytes and file mode. Production installers must reject that fixture. Creating the package requires Python 3.12+ and squashfs-tools on Linux or in the default WSL distribution.
 
-With the same fixture, run `python -B tests/test_update_boot.py` using the [stock-root virtual kernel](../linux/README.md) at `dev/work/linux/out/stock-root-virt/Image` and QEMU for ARM64. The test uses an isolated virtio disk in place of zram and a temporary data tree. It checks readback, read-only mounts, dependency loading as nobody and database rollback. The [worker test](matter-worker.cjs) uses a private virtual Ethernet link and loopback Mosquitto to check the packaged Matter worker, live and retained Zigbee button actions, a synthetic BTHome selection and opening and cancelling pairing. No physical devices or external network are attached.
+With the same fixture, run `python -B tests/test_update_boot.py` using the [stock-root virtual kernel](../linux/README.md) at `dev/work/linux/out/stock-root-virt/Image` and QEMU for ARM64. The test uses two isolated virtio disks in place of zram and a temporary data tree. To exercise the kernel’s RAM disk allocation, add `--zram-kernel PATH/TO/Image` with the same virtual kernel built with `CONFIG_ZRAM=y` and `CONFIG_CRYPTO_LZO=y`.
+
+The test checks both system readbacks, the supervisor handoff, the application bind mount and database rollback. It also loads the gateway modules and reads the dashboard HTML, font, scripts and stylesheets as the unprivileged `nobody` account.
+
+The [worker test](matter-worker.cjs) uses a private virtual Ethernet link and loopback Mosquitto. It starts the packaged Matter worker with 32 synthetic endpoints, exercises light and sensor reports, checks live and retained Zigbee button actions, and verifies that cancellation clears the manual and QR codes. No physical devices or external network are attached.
 
 For an optional local rebuild, set `SOLIO_TEST_RUN` to a trusted installer folder containing `stock/` and `SOLIO_TEST_SBU` to a signed firmware file. Run the following from the repository root.
 
@@ -66,7 +98,7 @@ To rehearse Windows recovery from an older backup, set `SOLIO_TEST_RUN` to that 
 
 - For the [Bridge-MT kernel profile](../linux/README.md#bridge-mt-v11-hardware-profile), run `python3 -B tests/test_hardware_tree.py` with device-tree-compiler. After building both kernels, `python -B tests/test_hardware_probe.py` runs the embedded initramfs on QEMU virt with and without a virtual NIC. Neither test runs the physical board drivers.
 - The [virtual lab](../linux/README.md#zigbee2mqtt-gateway) covers the gateway, MQTT, serial loopback and ARM64 boot. Use its disposable fixture for tests that change settings.
-- Run `python -B linux/matter/build.py` with Node.js 24, npm and registry access or a populated cache. This [firmware build step](../linux/sensors.md#build-and-verification) runs `test_matter.mjs` on a simulated IP network and checks commissioning, switch control, button events, sensor reports and saved controller state.
+- Run `python -B linux/matter/build.py` with Node.js 24, npm and registry access or a populated cache. This [firmware build step](../linux/sensors.md#build-and-verification) runs `test_matter.mjs` on a simulated IP network and checks QR and manual commissioning, discovery of 64 endpoints, light and switch control, button events, sensor reports and stable endpoint numbers after restart. The [manager tests](test_sensors.cjs) separately exercise a 300-device Zigbee2MQTT inventory and multiple readings on one topic.
 - Follow the [standalone recovery guide](../linux/recovery.md#standalone-recovery-candidate) to build the candidate and run `python -B tests/test_recovery_boot.py` with and without `--installed`. The default QEMU run boots from a separate disk with synthetic p7 empty. It checks that installation fails until p7 is restored, then tests replacement and rollback. The installed run boots directly from synthetic p7 and leaves it untouched. Neither run accesses hardware.
 
 ## Physical checks
@@ -75,5 +107,5 @@ Use the intended bridge and its own verified private archive. Reserve destructiv
 
 - Use the [opt-in network checks](../linux/network.md#opt-in-physical-checks) on a paired test bridge. They verify pinned access to both web apps, factory addresses, negotiated Wi-Fi security and device continuity. The operator controls the interruption. Testing SAE on a mixed router leaves WPA3-only reconnection unverified.
 - For a [Zigbee backup and restore](../linux/README.md#backup-and-restore) check, confirm the original button produces a fresh `single` MQTT event after restoring on the same coordinator with pairing closed. A saved database alone cannot establish that the radio still communicates.
-- Compare [BTHome sensor values and units](../linux/sensors.md) with MQTT after reboot. Use a physical controller to verify Matter commissioning, switch control and reports. Test speaker limits, mute and visual cues on the actual panel.
+- Compare [BTHome sensor values and units](../linux/sensors.md) with MQTT after reboot. Use a physical controller for the [Matter pairing, control and capacity checks](../docs/roadmap.md#matter-hardware-checks-for-v121). Test speaker limits, mute and visual cues on the actual panel.
 - See the [maintenance guide](../linux/recovery.md) before any p8 cleanup or personalized upgrade. Signed-release tests use temporary keys. They cannot authorize a production update.

@@ -73,24 +73,24 @@ class DataPlan(Fixture):
         )
 
     def test_recovery_checks_before_any_write(self):
+        events = []
+
+        def record_recovery(*args, write=False):
+            events.append(("p8", write))
+
+        def record_execution(board, job, action):
+            events.append((action, job))
+
         for action in ("restore", "check-restore", "install", "check"):
             board, job, live = Mock(), Mock(), Mock()
-            events = []
+            events.clear()
             with (
                 patch.object(data, "persistent", return_value=True),
                 patch.object(data, "snapshot", return_value=self.saved),
                 patch.object(data, "identity", return_value="identity"),
-                patch.object(
-                    data,
-                    "recover",
-                    side_effect=lambda *a, **kw: events.append(
-                        ("p8", kw.get("write", False))
-                    ),
-                ),
+                patch.object(data, "recover", side_effect=record_recovery),
                 patch.object(flash, "plan", return_value=live),
-                patch.object(
-                    flash, "execute", side_effect=lambda b, j, m: events.append((m, j))
-                ),
+                patch.object(flash, "execute", side_effect=record_execution),
             ):
                 flash.run_staged(board, "ip", self.folder, self.folder, job, action)
             if action in ("restore", "check-restore"):

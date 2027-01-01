@@ -1,4 +1,4 @@
-"""Exercise the real boot-time reset routine against unprivileged synthetic files."""
+"""Exercise the boot-time reset and radio staging routines on synthetic files."""
 
 import os
 from pathlib import Path
@@ -218,6 +218,93 @@ class FactoryReset(unittest.TestCase):
             original.rename(path)
         self.assertTrue(self.marker.exists())
         self.assertTrue((self.app / "admin.json").exists())
+
+
+@unittest.skipUnless(
+    sys.platform == "linux" and os.geteuid() != 0, "Requires unprivileged Linux"
+)
+class RadioStaging(unittest.TestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory(prefix="bridge-radio-", dir="/tmp")
+        self.addCleanup(tmp.cleanup)
+        self.folder = Path(tmp.name)
+        self.factory = self.folder / ".bridge-cube/data"
+        self.factory.mkdir(parents=True)
+        self.app = self.folder / "app"
+        (self.app / "z2m").mkdir(parents=True)
+        self.target = self.folder / "bridge-radio"
+        (self.factory / "coordinator_backup.json").write_bytes(b"synthetic backup")
+        (self.factory / "private").write_bytes(b"unrelated factory data")
+        self.db = self.factory / "nodeDatabase.db"
+        self.db.touch()
+
+        # Run only stage_radio, with private paths and simulated ownership.
+        source = SOURCE.read_text(encoding="ascii")
+        body = re.search(r"^stage_radio\(\) \{.*?^\}", source, re.M | re.S)
+        self.assertIsNotNone(body)
+        shims = r"""
+set -eu
+root=$PWD
+mkdir() {
+    test "$*" = "-m 700 $PWD/bridge-radio" || exit 90
+    /usr/bin/mkdir "$@"
+}
+cp() {
+    test "$*" = "$stock/coordinator_backup.json $stock/nodeDatabase.db $target/" || exit 93
+    /usr/bin/cp "$@"
+}
+chmod() { /usr/bin/chmod "$@"; }
+stat() {
+    test "$1 $2" = "-c %u:%h" || exit 91
+    printf '%s:%s\n' "$uid" "$(/usr/bin/stat -c %h "$3")"
+}
+chown() {
+    test "$*" = "root:nobody $target $target/coordinator_backup.json $target/nodeDatabase.db" || exit 92
+    echo staged
+}
+"""
+        stage = body[0].replace("/tmp/bridge-radio", "$PWD/bridge-radio")
+        self.script = shims + stage.replace("/data/app", "$PWD/app") + "\nstage_radio\n"
+
+    def stage(self, *, uid=0):
+        result = subprocess.run(
+            ["/bin/sh", "-s"], cwd=self.folder, input=self.script, timeout=5,
+            text=True, capture_output=True, env={"PATH": str(self.folder / "empty"), "uid": str(uid)},
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "staged\n" if self.target.exists() else "")
+
+    def test_stages_only_radio_files_including_empty_and_large_databases(self):
+        for data in (b"", b'{"type":"EndDevice"}\n' * 4096):
+            self.db.write_bytes(data)
+            self.stage()
+            self.assertEqual(self.target.stat().st_mode & 0o777, 0o750)
+            self.assertFalse((self.target / "private").exists())
+            for name in ("coordinator_backup.json", "nodeDatabase.db"):
+                copy = self.target / name
+                self.assertEqual(copy.stat().st_mode & 0o777, 0o640)
+                self.assertEqual(copy.read_bytes(), (self.factory / name).read_bytes())
+            self.assertEqual(self.db.read_bytes(), data)
+            self.target.rename(self.folder / f"staged-{len(data)}")
+
+    def test_skips_existing_data_and_untrusted_radio_files(self):
+        for name in ("coordinator.ieee", "z2m/database.db", "z2m/coordinator_backup.json"):
+            existing = self.app / name
+            existing.write_bytes(b"paired")
+            self.stage()
+            self.assertFalse(self.target.exists())
+            self.assertEqual(existing.read_bytes(), b"paired")
+            existing.unlink()
+        self.stage(uid=65534)
+        self.assertFalse(self.target.exists())
+        alias = self.folder / "alias"
+        alias.hardlink_to(self.db)
+        self.stage()
+        self.assertFalse(self.target.exists())
+        self.db.unlink()
+        self.db.symlink_to(alias)
+        self.stage()
+        self.assertFalse(self.target.exists())
 
 
 if __name__ == "__main__":

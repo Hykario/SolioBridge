@@ -8,15 +8,39 @@ The physical Bridge-MT V1.1 running SONOFF V1.1.0, SDK 197, booted the custom XZ
 
 Compatibility depends on the Bridge-MT U-Boot banner, exact boot command and arguments, authenticated Linux `6.1.111-rt42`, [480 MiB partition map](#live-storage-inspection), working p7 recovery and a complete [radio file set](#updating-p6-with-a-personalized-ethernet-build). The SDK build number and SONOFF version may vary. The installer bounds both nested kernel images by the bootloader read size, checks both header and payload CRCs and requires the 288-byte trailer. It reads the stock SquashFS length from p6 and limits extraction to that filesystem.
 
+### Personalized loader upgrade to v1.2.1-beta.2
+
+On Bridge-MT V1.1 with the SONOFF V1.3.0 archive, the [personalized upgrade](#updating-p6-with-a-personalized-ethernet-build) retained both factory MAC addresses and the HTTPS identity. The physical RAM trial passed dashboard sign-in, local MQTT, Zigbee2MQTT setup and sign-out with p6 and p8 unmounted. The authenticated kernel then started factory p7 read-only. The p5 and p7 checksums matched the original captures. The [stock recovery rehearsal](../linux/README.md#write-or-restore-p6) verified all 11 changed p8 extents without writing.
+
+One host read differed by a byte after a snapshot had passed verification. The upgrade stopped before writing. A direct disk read matched the manifest, but the cause remained unknown. The repeat installation check used a fresh capture. Three accepted captures of unmounted p8 matched the live partition and their manifests on both direct and cached reads. Two independent disk plans agreed.
+
+The v1.2.1-beta.2 image included 118,784 bytes of zero padding to cover the previous v1.2.0 loader’s entire 51,703,808-byte write. The installer replaced 12,623 blocks of 4,096 bytes at the start of p6. The SHA-256 readback matched all 503,316,480 bytes, including unchanged p7 and p8.
+
+After an authenticated restart the installed build reported persistent p8, Zigbee2MQTT **Running** and MQTT **External**. At 34, 57 and 101 seconds uptime, the HTTP redirect, original HTTPS certificate, access checks and existing sign-in forms passed on the dashboard and Zigbee2MQTT. These checks did not exercise the external broker or paired devices.
+
+With **Allow root login** enabled, Windows OpenSSH verified the host fingerprint against the authenticated dashboard and used the same Ed25519 key for both accounts. Password fallback and the SSH agent were disabled. The two sessions reported `solio` (UID 2200) and `root` (UID 0), each with the expected build ID.
+
+### Live dashboard checks on v1.2.1
+
+The installed development build on Bridge-MT V1.1 used Ethernet, the built-in MG24 and an external MQTT broker. Zigbee2MQTT 2.14.4 stayed online with joining closed. The coordinator and all 59 device IDs matched the saved Zigbee2MQTT database. In six minutes, 12 devices sent 73 fresh MQTT reports. The other devices were not individually verified.
+
+- **Diagnostics** — The downloaded software ID matched the verified image. Node.js v24.24.0, Zigbee2MQTT, persistent p8, 217 MiB free, 39 °C and zero automatic restarts agreed with the build and live readings. The report listed the local broker as **Off**. The external broker accepted **Test connection**.
+- **Activity** — All 120 exported events contained only a time, source and category. They were classified as Zigbee2MQTT activity. All 80 timestamps shared with the later dashboard sample matched. In 120 live rows the local times were exactly one hour ahead of the embedded UTC times, as expected for Europe/Berlin in winter.
+- **Recovery guidance** — Brave at 320 and 1,280 CSS pixels displayed the English and German backup requirements, four Zigbee2MQTT filenames and physical reset instructions without horizontal overflow. A file containing only `{` and a malformed `.sbu` produced localized errors before submission. No backup, restore, reset or installation ran. **Check GitHub Releases** found no newer compatible stable release.
+
+The [offline dashboard test](../tests/test_network_dashboard.py) covers the missing-configuration recovery path and the German response during update validation. Neither condition was forced on the running gateway.
+
 ### Offline stock firmware tests
 
-The Windows builder produced personalized images and verified recovery archives for V1.1.0, V1.2.0 and V1.3.0. The Linux tools checked the disk plans and staged the radio files for all three. For the two newer versions, the tests overlaid the [stock OTA p6 images](software.md#v120-package-observed-on-v11) on temporary copies of the V1.1.0 captures. The boot chain, p7 and p8 came from those captures. **Boot, radio operation, installation and restoration on V1.2.0 and V1.3.0 remain untested on hardware.**
+The Windows builder produced personalized images and verified recovery archives for V1.1.0, V1.2.0 and V1.3.0. The Linux tools checked the disk plans and staged the radio files for all three. For the two newer versions, the tests overlaid the [stock OTA p6 images](software.md#v120-package-observed-on-v11) on temporary copies of the V1.1.0 captures. The boot chain, p7 and p8 came from those captures.
 
 | Stock p6 version | SquashFS bytes used | Verified radio files |
 | --- | ---: | ---: |
 | V1.1.0 | 81,089,774 | 18 |
 | V1.2.0 | 83,620,390 | 19 |
 | V1.3.0 | 86,507,874 | 19, identical to V1.2.0 |
+
+**Operator confirmations on Bridge-MT V1.1.** The operator confirmed compatibility with SONOFF V1.2.0 and V1.3.0. A separate [V1.3.0 Zigbee database check](software.md#serial-compatibility) used physical hardware. Full installation and SONOFF restore results were not recorded separately for each version. The operator also confirmed [SSH access](../linux/README.md#ssh-access) on an installed bridge. P-384 sign-in was verified separately in [ARM64 QEMU](../tests/README.md#ssh-in-arm64-qemu).
 
 ### Physical tests on stock V1.1.0, SDK build 197
 
@@ -89,6 +113,8 @@ python -B tests/test_hardware_lan.py --private-release NEW --kernel dev/work/lin
 
 ### Updating p6 with a personalized Ethernet build
 
+**Already running SolioBridge v1.2.0 or later?** Use [Updates in the dashboard](../linux/recovery.md#dashboard-updates) over Ethernet or Wi-Fi. Leave p6 in place for signed system, development and Zigbee2MQTT updates. The procedure below is for first installation and hardware recovery.
+
 Start with the [original stock backup](../linux/README.md#build-and-try-the-root-in-ram) for this same physical bridge. Keep that archive and all installed releases intact. On the [Linux build host](../firmware/README.md#requirements), substitute the actual values for these placeholders in commands run from the project root.
 
 | Placeholder | Value |
@@ -111,7 +137,7 @@ The [radio packer](../linux/radio-pack.py) adds the stock `aic_load_fw`, `aic880
 
 [Provisioning](../linux/ethernet_access.py) creates a self-signed certificate valid for 365 days and uses the board’s factory Ethernet and Wi-Fi addresses. For upgrades pass `CURRENT` to preserve the installed addresses and HTTPS identity. Use `NEW/access/eth0` and `NEW/access/wlan0` for separate DHCP reservations. The private key, certificate, MAC addresses and fingerprint of the original p8 filesystem UUID go into `NEW/release/root.squashfs`. The administrator chooses a password on the bridge. The image contains no default password or password verifier.
 
-**Keep the whole archive private, including `release/PRIVATE`, `release/PERSISTENT` and `transport/`.** The [transfer code](../linux/bridge_trial.py) allows only the pinned public base over a plain TCP connection. The host verifies the received image over UART. That image supplies the TLS helper for transferring the personalized filesystem and the original p6 bytes. Do not copy a personalized image into the public firmware folder.
+**Keep the whole archive private, including `release/PRIVATE`, `release/PERSISTENT` and `transport/`.** The [RAM launcher](../linux/bridge_trial.py) allows only the pinned public base over a plain TCP connection. The host verifies the received image over UART. The [transfer module](../linux/bridge_transfer.py) then uses the TLS helper in that image to send the personalized filesystem and the original p6 bytes. Do not copy a personalized image into the public firmware folder.
 
 #### Test, install and verify
 
@@ -124,11 +150,11 @@ The [radio packer](../linux/radio-pack.py) adds the stock `aic_load_fw`, `aic880
 | Unchanged stock | `python linux/bridge_flash.py --port PORT NEW` | `python linux/bridge_flash.py --port PORT NEW --install` |
 | Known custom release | `python linux/bridge_flash.py --port PORT NEW --previous CURRENT` | `python linux/bridge_flash.py --port PORT NEW --previous CURRENT --install` |
 
-The physical test installed the basic root first, then upgraded it using the previous release as the starting state. The direct stock-to-Ethernet path uses the same disk checks and was exercised offline. The installer checks the complete current disk, writes only the new p6 prefix, verifies the entire disk against the expected result and reboots. Confirm `storage` is `p8` in the health response. For the built-in coordinator with local MQTT and `gateway` reporting `Running`, run `python tests/test_ethernet.py IP --access NEW/access --running`. For onboarding omit `--running`. See [browser access](../linux/README.md#browser-access-over-ethernet) for the URLs and certificate check.
+The physical test installed the basic root first, then upgraded it using the previous release as the starting state. The direct stock-to-Ethernet path uses the same disk checks and was exercised offline. The installer checks the complete current disk, writes only the new p6 prefix, verifies the entire disk against the expected result and reboots. Confirm `storage` is `p8` and `gateway` is `Running` in the health response. For the built-in coordinator with local MQTT, run `python tests/test_ethernet.py IP --access NEW/access --running`. See [browser access](../linux/README.md#browser-access-over-ethernet) for the URLs and certificate check.
 
 **To return to stock**, use [Restore SONOFF](restore.md#restore-sonoff) with the latest attempted personalized release archive or follow the [recovery CLI procedure](../linux/README.md#write-or-restore-p6). Restoring stock also replaces the current contents of p8. Keep the saved p8 snapshot private.
 
-If a proposed release is shorter than the installed one, the installer refuses the upgrade. This protects the rollback range. Use the current archive to restore stock first. Stock startup can change the data partition. If the disk no longer matches, preserve the original archive, repeat the stock backup procedure for the changed disk and prepare a fresh release before trying another install. Never override a disk hash failure.
+When given `CURRENT`, `prepare.sh` verifies the installed image from that archive and pads a smaller new filesystem with zeros to cover the entire previous p6 write. It recalculates the new checksum and verifies the upgrade plan against both archives. This keeps the complete rollback range in the new archive. The installer still refuses shorter images. If that happens, rebuild in a fresh folder with the matching `CURRENT`. Never override a disk hash failure.
 
 ## Confirmed U-Boot console access
 

@@ -41,8 +41,8 @@ fdtget -l "$tmp/core.dtb" /soc > "$tmp/nodes"
     echo '/ { /delete-node/ aliases; soc {'
     while read -r node; do
         case "$node" in
-            gic@16000000|${vendor}_main_intc|arch_timer|clocks|fuart0@1F221000|uart8@1F228800) ;;
-            ${vendor}_sdmmc0|${vendor}_sdmmc1|emac0|emac1)
+            gic@16000000|"${vendor}_main_intc"|arch_timer|clocks|fuart0@1F221000|uart8@1F228800) ;;
+            "${vendor}_sdmmc0"|"${vendor}_sdmmc1"|emac0|emac1)
                 if [[ $board != yes ]]; then echo "/delete-node/ $node;"; fi ;;
             *) echo "/delete-node/ $node;" ;;
         esac
@@ -64,7 +64,7 @@ test "$(fdtget "$tree" /soc/uart8@1F228800 status)" = disabled
 if [[ $board = yes ]]; then
     test "$(fdtget -l "$tree" /soc | wc -l)" = 10
     for node in ${vendor}_sdmmc0 ${vendor}_sdmmc1 emac0 emac1; do
-        test "$(fdtget "$tree" /soc/$node status)" = disabled
+        test "$(fdtget "$tree" "/soc/$node" status)" = disabled
     done
     test "$(fdtget "$tree" /soc/${vendor}_sdmmc0 bus-width)" = 4
 else

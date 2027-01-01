@@ -15,7 +15,8 @@ fn service_wait_matches_the_missing_readiness_check() {
         ("temporary", "Setup ready", "External", Some(WAIT_MQTT)),
         ("p8", "Running", "External", None),
         ("p8", "Running", "Online", None),
-        ("p8", "Setup ready", "External", None),
+        ("p8", "Setup ready", "External", Some(WAIT_GATEWAY)),
+        ("p8", "Setup ready", "Online", Some(WAIT_GATEWAY)),
         ("p8", "Opening radio", "Online", Some(WAIT_GATEWAY)),
         ("p8", "Running", "Starting", Some(WAIT_MQTT)),
     ] {
@@ -73,7 +74,13 @@ impl Script {
     }
 
     fn storage(&self, mode: &str) {
-        self.reply(8082, "/health", 200, &json!({"storage":mode}).to_string());
+        let gateway = if mode == "p8" {
+            "Running"
+        } else {
+            "Setup ready"
+        };
+        let report = json!({"storage":mode, "gateway":gateway, "broker":"Online"});
+        self.reply(8082, "/health", 200, &report.to_string());
     }
 
     fn boot(&self, mode: &str) {
@@ -209,6 +216,19 @@ fn failed_gateway_check_logs_out_without_exposing_response() {
         completed,
         ["RAM storage and both HTTPS sign-in checks passed"]
     );
+    c.done();
+}
+
+#[test]
+fn installed_probe_rechecks_the_running_gateway() {
+    let c = Script::new();
+    c.reply(
+        8082,
+        "/health",
+        200,
+        r#"{"storage":"p8","gateway":"Setup ready","broker":"Online"}"#,
+    );
+    assert_eq!(storage(&c, "p8"), Err(UNAVAILABLE));
     c.done();
 }
 

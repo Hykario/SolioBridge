@@ -17,8 +17,8 @@ import zlib
 
 import bridge_data as data
 import bridge_flash as flash
-from bridge_backup import stage_file
 from bridge_clone import PRIMARY, SECTOR, squashfs
+from bridge_transfer import stage_file
 from bridge_trial import Console, load_public, open_port
 
 
@@ -274,8 +274,7 @@ if __name__ == "__main__":
         print("Saved snapshot and downloaded OTA cache verified. No live checks or changes.")
     else:
         with open_port(args.port) as uart:
-            board = Console(uart)
-            board.bootstrap = bootstrap
+            board = Console(uart, bootstrap=bootstrap)
             print("Keep wired Ethernet connected. Select Restart bridge on the dashboard now.", flush=True)
             board.boot(recovery=True)
             ip = board.prepare()

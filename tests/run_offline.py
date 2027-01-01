@@ -31,16 +31,17 @@ def run(suite):
     result = unittest.TextTestRunner(stream=log, verbosity=0).run(suite)
     if not result.wasSuccessful():
         print(log.getvalue(), file=sys.stderr, flush=True)
+    for test, reason in result.skipped:
+        print(f"Skipped {test.id()}: {reason}", file=sys.stderr, flush=True)
     return result.testsRun, len(result.skipped), result.wasSuccessful()
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--bridge", action="store_true", help="run only test_bridge*.py")
+    parser.add_argument("--fail-on-skip", action="store_true", help="require every offline test to run")
     args = parser.parse_args()
     start = time.monotonic()
-    pattern = "test_bridge*.py" if args.bridge else "test*.py"
-    suite = unittest.defaultTestLoader.discover(str(ROOT / "tests"), pattern)
+    suite = unittest.defaultTestLoader.discover(str(ROOT / "tests"))
     expected = suite.countTestCases()
     serial = unittest.TestSuite()
     parallel = []
@@ -55,7 +56,8 @@ def main():
     count = sum(n for n, _, _ in results)
     skipped = sum(n for _, n, _ in results)
     print(f"Ran {count} of {expected} tests in {time.monotonic() - start:.1f}s (skipped={skipped})")
-    return 0 if count == expected > 0 and all(ok for _, _, ok in results) else 1
+    complete = count == expected > 0 and (not args.fail_on_skip or skipped == 0)
+    return 0 if complete and all(ok for _, _, ok in results) else 1
 
 
 if __name__ == "__main__":

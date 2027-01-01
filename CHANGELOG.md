@@ -1,5 +1,46 @@
 # Changelog
 
+## [v1.2.1](https://github.com/Hykario/SolioBridge/releases/tag/v1.2.1)
+
+### Features
+
+- Schedule [system and Zigbee2MQTT updates](https://github.com/Hykario/SolioBridge/blob/v1.2.1/linux/recovery.md#automatic-updates) independently in the bridge’s time zone.
+- Install [signed beta and release candidate packages](https://github.com/Hykario/SolioBridge/blob/v1.2.1/linux/recovery.md#development-firmware) from the dashboard, including on v1.2.0 bridges upgraded to this release.
+- Sign in over [SSH](https://github.com/Hykario/SolioBridge/blob/v1.2.1/linux/README.md#ssh-access) with ECDSA NIST P-384 or Ed25519 keys.
+- Allow root login from **Security → SSH access** using the existing SSH password and all authorized keys.
+- Keep existing Zigbee pairings when installing SolioBridge on a SONOFF bridge.
+- Search devices and readings in the Matter quick list, filter by sharing status and switch sharing on or off.
+- Control Zigbee lights through Matter, including brightness and color on supported lights.
+- Share door and window contact states with your Matter controller.
+- Use occupancy changes in Matter automations.
+- Share light sensor readings in lux.
+- Pair a controller by scanning a QR code or entering the manual code. Both disappear when pairing closes.
+
+### Changes
+
+- Use consistent switches, buttons and confirmations across the English and German dashboard.
+- Find serial, network and time server settings under **Advanced** or **Network details**.
+- Switch Zigbee2MQTT on or off from **Overview** or **Zigbee2MQTT**.
+- Turn off **Live** to pause the activity log.
+- The [local Matter bridge](https://github.com/Hykario/SolioBridge/blob/v1.2.1/linux/sensors.md#local-matter-bridge) is out of experimental status. Pair it with a controller that accepts Matter developer devices.
+- Share more than 16 Matter endpoints. SolioBridge sets no fixed count limit. Capacity depends on the bridge and controller.
+
+### Bug fixes
+
+- Keep dashboard buttons aligned when German labels wrap onto two lines.
+- The `bridge-hardware button` diagnostic now reads the front button from the correct input device.
+- Return to the built-in dashboard if a stored update is damaged on a new installation.
+- Translate the update validation message in the German dashboard.
+- Hide activity log lines that contain a BTHome bindkey label.
+- Open Zigbee2MQTT directly after installation and restarts without repeating onboarding.
+- Find supported devices beyond the first 256 entries in the Zigbee2MQTT device list.
+
+### Installation
+
+- On v1.2.0, check that Zigbee2MQTT is **Running** before installing the [full system update](https://github.com/Hykario/SolioBridge/blob/v1.2.1/linux/recovery.md#dashboard-updates) from **Updates**.
+- For earlier versions, follow the [base firmware upgrade guide](https://github.com/Hykario/SolioBridge/blob/v1.2.1/docs/usb-flash.md#updating-p6-with-a-personalized-ethernet-build).
+- For a [new installation](https://github.com/Hykario/SolioBridge/blob/v1.2.1/docs/install.md), download the [signed firmware](https://github.com/Hykario/SolioBridge/releases/download/v1.2.1/SolioBridge-v1.2.1.sbu) and the installer for [Windows x64](https://github.com/Hykario/SolioBridge/releases/download/v1.2.1/SolioBridge-Installer.exe) or [Linux x64](https://github.com/Hykario/SolioBridge/releases/download/v1.2.1/SolioBridge-Installer-linux-x64.tar.gz).
+
 ## [v1.2.0](https://github.com/Hykario/SolioBridge/releases/tag/v1.2.0)
 
 ### Installation and upgrades

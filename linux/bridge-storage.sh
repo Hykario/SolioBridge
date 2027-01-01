@@ -24,11 +24,13 @@ finish_reset() {
     sync
 }
 
-# The manager can adopt the identity of this board's unused coordinator.
-# Stage only these two small data files in tmpfs. Keep the factory tree private.
+# Stage only the two radio files for the unprivileged manager. Never parse
+# the device database here or expose the rest of the factory tree.
 stage_radio() {
     stock=$root/.bridge-cube/data
-    target=/run/bridge-radio
+    # Use the larger temporary filesystem. Leave /run for service state.
+    target=/tmp/bridge-radio
+    [ ! -e /data/app/coordinator.ieee ] || return 0
     for path in "$root/.bridge-cube" "$stock"; do
         [ -d "$path" ] && [ ! -L "$path" ] || return 0
     done
@@ -39,10 +41,7 @@ stage_radio() {
         path=$stock/$name
         [ -f "$path" ] && [ ! -L "$path" ] || return 0
         [ "$(stat -c %u:%h "$path")" = 0:1 ] || return 0
-        [ "$(stat -c %s "$path")" -lt 65536 ] || return 0
     done
-    # This database may have no trailing newline. Never import paired devices.
-    [ "$(awk 'NF { n++ } END { print n+0 }' "$stock/nodeDatabase.db")" = 1 ] || return 0
     mkdir -m 700 "$target" || return 1
     cp "$stock/coordinator_backup.json" "$stock/nodeDatabase.db" "$target/" || return 1
     chown root:nobody "$target" "$target"/* || return 1
@@ -90,10 +89,13 @@ case "$1" in
         mount -o bind "$space/app" /data/app
         grep -q ' 259:0 /bridgemax/app /data/app rw,' /proc/self/mountinfo
         su -s /bin/sh nobody -c 'umask 077; test ! -L /data/app/z2m && mkdir -p /data/app/z2m'
-        stage_radio || echo "Radio backup unavailable"
         mkdir -m 700 /run/bridge-control
         chown nobody /run/bridge-control
         touch /run/bridge-persistent
+        ;;
+    radio)
+        test -f /run/bridge-persistent
+        stage_radio
         ;;
     watch)
         # The authenticated manager stops its children before signalling.

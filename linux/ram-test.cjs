@@ -26,9 +26,9 @@ async function check() {
     connectTimeout: 5000,
   });
   await c.subscribeAsync("bridge/check");
-  const reply = new Promise((resolve) =>
-    c.once("message", (_, buf) => resolve(buf.toString())),
-  );
+  const reply = new Promise(resolve => {
+    c.once("message", (_, buf) => resolve(buf.toString()));
+  });
   await c.publishAsync("bridge/check", "ram-ok", { qos: 1 });
   assert.equal(await reply, "ram-ok");
   await c.endAsync();

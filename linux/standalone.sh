@@ -2,7 +2,7 @@
 # Unprivileged foreground application for a supported Linux account.
 set -eu
 umask 077
-base=$(CDPATH= cd -P "$(dirname "$0")" && pwd)
+base=$(CDPATH='' cd -P "$(dirname "$0")" && pwd)
 cd "$base"
 if [ "$(id -u)" = 0 ]; then
     echo "Use a non-root application account." >&2

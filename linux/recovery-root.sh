@@ -32,7 +32,9 @@ done
 ln -s /bin/busybox usr/bin/sh
 printf '%s\n' '#!/bin/ash' 'export PS1="/ # "' 'exec /usr/bin/sh "$@"' >bin/sh
 chmod 755 bin/sh
-qemu-aarch64 -L . bin/ash -ec 'test "$((609274 * 512))" = 311948288'
+qemu-aarch64 -L . bin/ash -e <<'ASH'
+test "$((609274 * 512))" = 311948288
+ASH
 mksquashfs . "$temp/recovery.squashfs" -noappend -all-root -no-xattrs \
     -comp xz -b 131072 -all-time 0 -mkfs-time 0 -no-progress \
     -p 'dev/console c 600 0 0 5 1'

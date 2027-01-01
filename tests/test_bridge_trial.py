@@ -328,6 +328,16 @@ class Trial(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Health"):
             trial.health(IP, "bridge-mt-different")
 
+    @patch("bridge_trial.time.sleep")
+    @patch("bridge_trial.get")
+    def test_installed_health_waits_for_running_gateway(self, get, sleep):
+        for broker in ("Online", "External"):
+            with self.subTest(broker=broker):
+                setup = dict(READY, storage="p8", broker=broker)
+                running = dict(setup, gateway="Running")
+                get.side_effect = [json.dumps(setup), json.dumps(running)]
+                self.assertEqual(trial.health(IP, BUILD), running)
+
     def test_trial_follows_new_ethernet_lease(self):
         self.board.bootstrap = b"public"
         with (

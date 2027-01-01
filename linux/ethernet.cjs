@@ -1,5 +1,6 @@
 // One HTTPS process per assigned IPv4 address. Both upstreams stay on loopback.
 "use strict";
+const { setTimeout: delay } = require("node:timers/promises");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const http = require("node:http");
@@ -10,6 +11,10 @@ const { ownerPage, ownerRequest } = require("./enrollment.cjs");
 const { localName } = require("./network.cjs");
 const { protectedBackup, MAX_BODY } = require("./snapshot.cjs");
 const { translatePage } = require("./language.js");
+const dashboard = require("./dashboard.json");
+const setupPaths = new Set(["/", "/inter.woff2", "/status",
+  ...[...dashboard.shared, ...dashboard.network].map(name => "/" + name)]);
+const managedScripts = new Set(dashboard.managed.map(name => "/" + name));
 
 const cookie = "__Host-bridge";
 const flags = "; Path=/; HttpOnly; Secure; SameSite=Strict";
@@ -36,8 +41,6 @@ function proxy(req, res, port, payload, backup) {
     headers.origin = "http://" + host;
     headers["content-length"] = payload.length;
   }
-  const submitting = port === 8080 && req.url === "/submit" && payload;
-  if (submitting) headers["accept-encoding"] = "identity";
   const up = http.request({
     host: "127.0.0.1", port, method: req.method, path: req.url, headers,
     agent: false, timeout: 30000,
@@ -60,13 +63,6 @@ function proxy(req, res, port, payload, backup) {
     if (port === 8081 && req.url === "/backup" && reply.statusCode === 200) {
       try { res.end(JSON.stringify(backup.seal(await body(reply, MAX_BODY)))); }
       catch { res.writeHead(500).end(JSON.stringify("Backup unavailable.")); }
-    } else if (submitting && reply.statusCode === 200) {
-      // Windfront follows this URL after setup. Never send a browser to localhost.
-      try {
-        const result = JSON.parse(await body(reply, 65536));
-        if (result.frontendUrl) result.frontendUrl = "/";
-        res.end(JSON.stringify(result));
-      } catch { fail(); }
     } else reply.pipe(res);
   });
   up.end(payload);
@@ -111,13 +107,17 @@ function dropPrivileges() {
 }
 
 async function start({ key, cert, login, icon, owner = ownerRequest, interfaces = os.networkInterfaces, device = "eth0",
-    hostname = localName,
+    hostname = localName, sshControl,
     drop = dropPrivileges, bind = (server, port, address) => server.listen(port, address) }) {
   const tls = {key, cert, minVersion: "TLSv1.2", handshakeTimeout: 8000, requestTimeout: 30000};
   const sockets = new Map();
   const backup = protectedBackup(key);
   if (!["eth0", "wlan0", "setup0"].includes(device)) throw Error("Unknown interface");
   const setup = device === "setup0";
+  if (!setup && fs.existsSync("/run/bridge-persistent")) {
+    try { sshControl = require("./ssh.cjs").control(); }
+    catch { console.error("SSH control unavailable."); }
+  }
   const instance = crypto.randomBytes(16).toString("hex");
   const { address, netmask } = lease(interfaces, device);
   const sameSubnet = (req) => (v4(req.socket.remoteAddress) & v4(netmask)) ===
@@ -221,7 +221,7 @@ async function start({ key, cert, login, icon, owner = ownerRequest, interfaces 
           let result = await ask(request);
           // A simultaneous sign-in on the other interface can occupy scrypt.
           for (let i = 0; result === "busy" && !enroll && i < 6; i++) {
-            await new Promise(resolve => setTimeout(resolve, 500));
+            await delay(500);
             result = await ask(request);
           }
           if (result === "busy" || result === "offline") return page(false, ownerPage(login, result));
@@ -251,14 +251,16 @@ async function start({ key, cert, login, icon, owner = ownerRequest, interfaces 
           if (session === "offline") return res.writeHead(503, { "Retry-After": "2" }).end();
           return deny(401);
         }
+        // The installer only reads the Zigbee2MQTT probe. The frontend uses WebSockets.
+        if (post && port === 8080) return deny(403);
         if (setup && post && req.url !== "/radio") return deny(403);
         if (setup && !post) {
-          if (["/sensors.js", "/updates.js", "/ssh.js"].includes(req.url))
+          if (managedScripts.has(req.url))
             return res.writeHead(200, {"Content-Type": "text/javascript"}).end();
-          if (!["/", "/inter.woff2", "/status", "/language.js", "/network-ui.js"].includes(req.url)) return deny(403);
+          if (!setupPaths.has(req.url)) return deny(403);
           if (req.url === "/status") req.url = "/setup-status";
         }
-        if (post && port === 8081 && req.url === "/password") {
+        if (post && req.url === "/password") {
           if (req.headers["content-type"] !== "application/json") return deny(400);
           const { current, password, confirm } = JSON.parse(await body(req, 4096));
           const result = await ask({ action: "change", token: token(req), scope, current, password, confirm });
@@ -272,18 +274,24 @@ async function start({ key, cert, login, icon, owner = ownerRequest, interfaces 
           return res.writeHead(result === "ok" ? 200 : 400, {"Content-Type": "application/json"})
             .end(JSON.stringify(error[result] || "Password changed. Sign in again."));
         }
-        if (post && port === 8081 && !["/test","/apply","/restore","/backup","/diagnostics","/updates","/stop","/restart","/reboot","/panel","/radio"].includes(req.url))
+        if (post && !["/test","/apply","/restore","/backup","/diagnostics","/updates","/stop","/restart","/reboot","/panel","/radio"].includes(req.url))
           return deny(403);
-        if (post && port === 8080 && !["/submit","/submit-zip"].includes(req.url)) return deny(403);
-        let payload = post ? await body(req, port === 8080 ? 4 * 1024 * 1024 :
+        let payload = post ? await body(req,
           req.url === "/updates" ? require("./app-update.cjs").MAX_BODY :
           req.url === "/restore" ? 2 * MAX_BODY : 8192) : null;
-        if (post && port === 8081 && req.url === "/restore") {
+        if (post && req.url === "/restore") {
           try { payload = backup.open(JSON.parse(payload)); }
           catch { return res.writeHead(400, {"Content-Type": "application/json"})
             .end(JSON.stringify("Use an intact backup from this bridge.")); }
         }
-        if (setup && post && !["scan", "connect"].includes(JSON.parse(payload).action)) return deny(403);
+        if (post && req.url === "/radio") {
+          const data = JSON.parse(payload);
+          if (setup && !["scan", "connect"].includes(data.action)) return deny(403);
+          if (data.action === "ssh") {
+            if (!sshControl) return deny(503);
+            payload = Buffer.from(JSON.stringify(sshControl.approve(data)));
+          }
+        }
         if (port === 8081 && req.url === "/status") res.setHeader("X-Bridge-Interface", device);
         proxy(req, res, port, payload, backup);
       } catch { deny(400); }

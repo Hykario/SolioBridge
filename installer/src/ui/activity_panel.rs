@@ -1,8 +1,7 @@
-use super::*;
-
-pub(super) fn semibold(s: impl Into<String>, size: f32, color: Color32) -> RichText {
-    text(s, size, color).family(FontFamily::Name("Semibold".into()))
-}
+use super::theme::{progress_track, semibold, text, BLUE, GREEN, INK, SOFT, TEXT};
+use crate::activity::{Activity, Kind, Update};
+use eframe::egui::*;
+use std::time::{Duration, Instant};
 
 pub(super) fn clock(d: Duration) -> String {
     let seconds = d.as_secs();
@@ -144,6 +143,8 @@ pub(super) fn recent(ui: &mut Ui, activity: &Activity, footer_height: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui::App;
+    use eframe::egui;
 
     #[test]
     fn activity_uses_aligned_columns_and_scrolls_only_on_overflow() {

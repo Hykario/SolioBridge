@@ -25,14 +25,15 @@ class PublicAssets(unittest.TestCase):
         logo = (LINUX.parent / "docs/assets/icon.png").read_bytes()
         self.assertEqual(logo[:8], b"\x89PNG\r\n\x1a\n")
         self.assertEqual(struct.unpack_from(">II", logo, 16), (192, 192))
+        entries = []
+
+        def add(name, mode, data=None):
+            if name == "opt/soliobridge.png":
+                entries.append((mode, data))
+
         for portable in (False, True):
             with self.subTest(portable=portable), tempfile.TemporaryDirectory() as work:
-                entries = []
-
-                def add(name, mode, data=None):
-                    if name == "opt/soliobridge.png":
-                        entries.append((mode, data))
-
+                entries.clear()
                 # Exercise the actual overlay without fetching npm, APKs or a kernel.
                 with patch.object(overlay.subprocess, "run"), patch.object(overlay, "json") as manifest:
                     manifest.loads.return_value = {}

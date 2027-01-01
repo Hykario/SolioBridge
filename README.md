@@ -16,19 +16,22 @@ Pair Zigbee devices in Zigbee2MQTT and check sensor readings in the local dashbo
 
 The installer checks [Bridge-MT compatibility](docs/usb-flash.md#firmware-readiness-check) on the device. **Stock V1.1.0** passed physical testing on board V1.1. **V1.2.0 and V1.3.0** passed offline builds and recovery archive checks. Other SONOFF releases can work with the same boot, storage and radio hardware.
 
-You'll need a Windows or Linux x64 PC, wired Ethernet and a **3.3 V CH340** USB-to-UART adapter. Installation involves opening the case and [soldering three wires](docs/install.md#2-solder-three-wires). You can switch to Wi-Fi afterward.
+For the first installation, you'll need a Windows or Linux x64 PC, wired Ethernet and a **3.3 V CH340** USB-to-UART adapter. Installation involves opening the case and [soldering three wires](docs/install.md#2-solder-three-wires).
 
 **[Start the installation guide →](docs/install.md)** · [See what the installer changes](firmware/README.md#how-the-desktop-installer-works)
 
 ## Already installed?
 
+After the installer verifies startup, [power down and disconnect the adapter](docs/install.md#5-disconnect-the-adapter). Manage SolioBridge over Ethernet or Wi-Fi. Starting with SolioBridge v1.2.0, you can install signed updates from the dashboard.
+
 | I want to… | Where to go |
 | --- | --- |
 | Sign in | [Find the dashboard and check its certificate](docs/README.md#use-your-bridge) |
 | Pair a device | **Overview → Open Zigbee2MQTT → Permit join** |
-| Save my Zigbee network | [Back up devices and settings](linux/README.md#backup-and-restore) |
+| Save or restore my Zigbee network | [Back up devices and settings](linux/README.md#backup-and-restore) |
 | Update SolioBridge | [System and Zigbee2MQTT updates](linux/recovery.md#dashboard-updates) · [GitHub releases](linux/recovery.md#signed-github-updates) |
-| Go back to SONOFF | [Restore the original firmware](docs/restore.md#restore-sonoff) |
+| Reset SolioBridge | [Use the bridge button](linux/README.md#physical-factory-reset) to erase settings and keep the installed firmware |
+| Go back to SONOFF | [Restore the original firmware](docs/restore.md#restore-sonoff) with the adapter and the original backup |
 
 ---
 

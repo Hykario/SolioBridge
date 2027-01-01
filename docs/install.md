@@ -2,7 +2,7 @@
 
 Use this guide for a **SONOFF Bridge Max Turbo (Bridge-MT)** running original SONOFF firmware. The installer checks the [boot process, storage and radio files](usb-flash.md#firmware-readiness-check). Board V1.1 with V1.1.0 was tested on hardware. V1.2.0 and V1.3.0 were tested offline. Check the board markings against the wiring guide before soldering.
 
-Already using SolioBridge? [Update the system or Zigbee2MQTT](../linux/recovery.md#dashboard-updates), [check GitHub](../linux/recovery.md#signed-github-updates) or [restore SONOFF](restore.md#restore-sonoff).
+Already using SolioBridge v1.2.0 or later? Use the [dashboard to update the system or Zigbee2MQTT](../linux/recovery.md#dashboard-updates) over Ethernet or Wi-Fi. Choose a signed package from GitHub or upload a signed local `.sbu` file.
 
 ## Before you start
 
@@ -53,6 +53,12 @@ The installer verifies two backups and tests recovery before writing. Wait for *
 3. Select **Start setup**. When the light flashes blue, tap the bridge button **within 60 seconds** to approve your browser.
 4. Within five minutes, enter a **15–128 character** password twice. Select **Save and sign in**.
 
-Check **Overview** for **Running** and **Mosquitto Online**. Select **Open Zigbee2MQTT** to manage devices.
+On **Overview**, check that **Zigbee2MQTT** shows **Running** and **MQTT broker** shows **Online**. Select **Open Zigbee2MQTT → Devices**. SolioBridge copies the original SONOFF device database and resumes the network on the same coordinator. Leave joining closed and check for a fresh sensor reading or button press before pairing anything again. Device names and automations from the SONOFF app are separate from the database.
+
+## 5. Disconnect the adapter
+
+Only after the installer shows **SolioBridge is installed**, unplug USB-C power and unplug the CH340 from the PC. Remove the three wires and close the case. Reconnect Ethernet and USB-C power. Open [soliobridge.local](https://soliobridge.local/) or find the bridge on your router and use `https://<bridge-ip>/`. Check the certificate fingerprint again before signing in.
+
+Use **Backup & restore** to [save and restore gateway settings and Zigbee devices](../linux/README.md#backup-and-restore). If you forget your password, a [physical factory reset](../linux/README.md#physical-factory-reset) clears settings and keeps SolioBridge installed. Keep the adapter and the full private backup for [emergency recovery or returning to SONOFF](restore.md).
 
 [Set up Wi-Fi](../linux/README.md#wi-fi-and-bluetooth) · [Optional SSH access](../linux/README.md#ssh-access) · [Troubleshooting](restore.md) · [All guides](README.md)

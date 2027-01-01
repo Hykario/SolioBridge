@@ -1,7 +1,8 @@
 #!/bin/sh
 set -efu
 umask 022
-case "$interface" in
+# udhcpc exports the interface and address. A deconfig event has no address.
+case "${interface:-}" in
     eth0) metric=10 ;;
     eth1) metric=20 ;;
     wlan0) metric=30 ;;
@@ -15,7 +16,7 @@ if [ -n "${bridge_client:-}" ] &&
    [ "$bridge_client" != "$(cat "/run/wireless/client-$interface" 2>/dev/null || true)" ]; then
     exit 0
 fi
-resolver() {
+update_resolver() {
     active=offline
     : >/run/resolv.conf.new
     for dev in eth0 eth1 wlan0; do
@@ -29,15 +30,16 @@ resolver() {
     mv -f /run/resolv.conf.new /run/resolv.conf
     echo "$active" >/run/netmode
 }
-clear() {
+clear_interface() {
     rm -f "/run/lease-$interface" "/run/dns-$interface" "/run/gateway-$interface" "/run/mode-$interface"
     ip route del default dev "$interface" metric "$metric" 2>/dev/null || true
     ifconfig "$interface" 0.0.0.0 2>/dev/null || true
-    resolver
+    update_resolver
 }
 case "$1" in
-    deconfig) clear ;;
+    deconfig) clear_interface ;;
     bound|renew|static)
+        : "${ip:?Missing IPv4 address}"
         mode=dhcp
         if [ "$1" = static ]; then mode=static; fi
         ifconfig "$interface" "$ip" netmask "${subnet:-255.255.255.0}" up
@@ -47,7 +49,7 @@ case "$1" in
             if ip route add default via "$gateway" dev "$interface" metric "$metric"; then
                 echo "$gateway" >"/run/gateway-$interface"
             elif [ "$mode" = static ]; then
-                clear
+                clear_interface
                 exit 1
             fi
             break
@@ -56,7 +58,7 @@ case "$1" in
         echo "$mode" >"/run/mode-$interface"
         echo "$ip" >"/run/lease-$interface.new"
         mv -f "/run/lease-$interface.new" "/run/lease-$interface"
-        resolver
+        update_resolver
         if [ "$mode" = dhcp ]; then echo "Bridge-MT DHCP $interface $ip"
         else echo "Bridge-MT Static $interface $ip"; fi
         ;;

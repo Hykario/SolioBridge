@@ -1,4 +1,4 @@
-// Test LAN onboarding and the restricted setup AP on separate loopback IPs.
+// Test LAN proxying and the restricted setup AP on separate loopback IPs.
 // Use an ephemeral certificate and mock upstreams. No bridge or coordinator.
 "use strict";
 const assert = require("node:assert/strict");
@@ -12,6 +12,7 @@ const os = require("node:os");
 const path = require("node:path");
 const WS = require("../dev/work/linux/app/node_modules/ws");
 const { start } = require("../linux/ethernet.cjs");
+const sshControl = require("../linux/ssh.cjs").control(crypto.randomBytes(32));
 const { report } = require("../linux/diagnostics.cjs");
 const icon = fs.readFileSync(path.join(__dirname, "../docs/assets/icon.png"));
 
@@ -193,7 +194,16 @@ async function testSetup(lanCookie) {
   assert.deepEqual((await ap("/soliobridge.png", cookie)).bytes, icon);
   assert.equal((await request(443, "/status", cookie)).status, 401);
   assert.deepEqual(JSON.parse((await request(443, "/status", lanCookie)).body), full);
-  for (const route of ["/", "/inter.woff2"]) assert.equal((await ap(route, cookie)).body, "static asset");
+  const assets = require("../linux/dashboard.json");
+  const paths = ["/", "/inter.woff2", ...[...assets.shared, ...assets.network].map(name => "/" + name)];
+  for (const route of paths) assert.equal((await ap(route, cookie)).body, "static asset");
+  for (const file of assets.managed) {
+    const reply = await ap("/" + file, cookie);
+    assert.equal(reply.status, 200);
+    assert.equal(reply.body, "");
+  }
+  for (const route of ["/dashboard.json", "/manager.cjs", "/dashboard.js?extra=1"])
+    assert.equal((await ap(route, cookie)).status, 403);
   assert.deepEqual(JSON.parse((await ap("/status", cookie)).body), limited);
   active = false;
   assert.equal((await ap("/status", cookie)).status, 503);
@@ -215,26 +225,29 @@ async function testSetup(lanCookie) {
   assert.equal((await ap("/bridge-logout", cookie)).status, 303);
   assert.equal((await ap("/radio", cookie, '{"action":"scan"}')).status, 401);
   await testSystem(lanCookie);
+  const ssh = JSON.stringify({action:"ssh", operation:"root", enabled:true, revision:"one"});
+  assert.equal((await request(443, "/radio", "", ssh)).status, 401);
+  assert.equal((await request(443, "/radio", lanCookie, ssh, {origin})).status, 403);
+  const authorized = await request(443, "/radio", lanCookie, ssh);
+  assert.equal(authorized.status, 200);
+  assert.equal(sshControl.valid(JSON.parse(authorized.body)), true);
   // Rejected requests must never reach the manager, even if it would accept them.
   assert.deepEqual(forwarded, [
-    ["GET", "/status"], ["GET", "/"], ["GET", "/inter.woff2"],
+    ["GET", "/status"], ...paths.map(route => ["GET", route]),
     ["GET", "/setup-status"], ["GET", "/setup-status"], ["POST", "/radio"], ["POST", "/radio"],
-    ["POST", "/backup"], ["POST", "/restore"], ["POST", "/diagnostics"], ["POST", "/updates"],
+    ["POST", "/backup"], ["POST", "/restore"], ["POST", "/diagnostics"], ["POST", "/updates"], ["POST", "/radio"],
   ]);
   console.log("Authenticated large backup round trip, tamper rejection and restricted diagnostics passed.");
   console.log("Setup AP ports, isolated sessions, limited status and Wi-Fi action allowlist passed.");
 }
 
 async function test() {
-  const upstream = http.createServer(async (req, res) => {
-    assert.equal(req.url, "/submit");
+  const upstream = http.createServer((req, res) => {
+    assert.equal(req.method, "GET");
+    assert.equal(req.url, "/data");
     assert.equal(req.headers.cookie, undefined);
-    assert.equal(req.headers.origin, "http://127.0.0.1:8080");
-    let payload = "";
-    for await (const chunk of req) payload += chunk;
-    assert.equal(payload, "{}");
     res.writeHead(200, { "Content-Type": "application/json" });
-    res.end(JSON.stringify({ success: true, frontendUrl: "http://127.0.0.1:8080/" }));
+    res.end(JSON.stringify({ page: "form" }));
   });
   const backend = new WS.Server({ server: upstream, path: "/api" });
   backend.on("connection", (peer, req) => {
@@ -247,7 +260,7 @@ async function test() {
   let name = "soliobridge.local";
   const ports = [];
   await start({
-    key, cert, icon, login: "{{service}}", owner, hostname: () => name,
+    key, cert, icon, login: "{{service}}", owner, hostname: () => name, sshControl,
     interfaces: () => ({ eth0: [{ address: host, family: "IPv4", netmask: "255.0.0.0" }] }),
     bind(server, port, address) {
       assert.equal(address, host);
@@ -274,8 +287,10 @@ async function test() {
   assert.equal(signedIn.status, 303);
   const namedCookie = signedIn.headers["set-cookie"][0].split(";")[0];
   assert.equal((await request(443, "/status", namedCookie)).status, 401);
-  assert.equal((await request(8080, "/submit", namedCookie, "{}", {host:name + ":8080",
-    origin:"https://" + name + ":8080"})).status, 200);
+  const probe = await request(8080, "/data", namedCookie, "", {host:name + ":8080",
+    origin:"https://" + name + ":8080"});
+  assert.equal(probe.status, 200);
+  assert.deepEqual(JSON.parse(probe.body), { page: "form" });
   name = "kitchen.local";
   assert.equal((await request(443, "/", namedCookie, "", {host:"soliobridge.local"})).status, 403);
   assert.equal((await request(443, "/status", namedCookie, "", {host:name})).status, 401);
@@ -285,13 +300,13 @@ async function test() {
   assert.equal((await request(443, "/bridge-login", "", "ignored", {origin})).status, 403);
   assert.equal((await request(443, "/bridge-login", "", "password=incorrect")).status, 401);
   assert.equal((await request(8080, "/", "")).body, "Zigbee2MQTT");
-  const response = await request(443, "/bridge-login", "", "password=" + password);
+  const response = await request(8080, "/bridge-login", "", "password=" + password);
   assert.equal(response.status, 303);
   const cookie = response.headers["set-cookie"][0].split(";")[0];
   assert.deepEqual((await request(443, "/soliobridge.png", cookie)).bytes, icon);
   await testSetup(cookie);
-  const submit = await request(8080, "/submit", cookie, "{}");
-  assert.deepEqual(JSON.parse(submit.body), { success: true, frontendUrl: "/" });
+  for (const route of ["/submit", "/submit-zip"])
+    assert.equal((await request(8080, route, cookie, "{}")).status, 403);
   const socket = () => new WS("wss://" + host + ":8080/api", { ca: cert, origin, headers: { cookie } });
   const client = socket();
   await once(client, "open");

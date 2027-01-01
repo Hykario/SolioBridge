@@ -53,8 +53,9 @@ function clock(zone, now = new Date()) {
     activeZone = zone;
   }
   const parts = Object.fromEntries(formatter.formatToParts(now).map(p => [p.type, p.value]));
+  const date = [parts.year, parts.month, parts.day].join("-");
   const time = [parts.hour, parts.minute, parts.second].join(":");
-  return { time, display: [parts.year, parts.month, parts.day].join("-") + " " + time + " " + parts.timeZoneName };
+  return { date, time, display: date + " " + time + " " + parts.timeZoneName };
 }
 
 // BusyBox ntpd emits stratum on synchronization, periodic every 11 minutes
@@ -77,7 +78,8 @@ const numeric = (ip) => ip.split(".").reduce((n, octet) => n * 256 + Number(octe
 // using the address bytes and retire old records on lease or name changes.
 function discovery({ conflict, create = require("multicast-dns"), later = setTimeout,
     cancel = clearTimeout, now = () => performance.now() }) {
-  let running = [], generation = 0, signature, active = false;
+  const running = [];
+  let generation = 0, signature, active = false;
   function update(name, bindings) {
     const key = JSON.stringify([name, bindings]);
     if (key === signature) return;

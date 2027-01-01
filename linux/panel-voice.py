@@ -54,13 +54,12 @@ def record(model):
     style = np.fromfile(model / "af_heart.bin", dtype="<f4").reshape(-1, 1, 256)
     vocab = json.loads((model / "tokenizer.json").read_text(encoding="utf8"))["model"]["vocab"]
     SOURCE.mkdir(exist_ok=True)
-    for name, line in PROMPTS.items():
+    for name, prompt in PROMPTS.items():
         token = name.isdigit() or name == "dot"
         # Heart adds a trailing sound to these digits in isolation. Give them
         # a following word and cut in the quiet interval before that word.
         contextual = name in {"1", "5", "6"}
-        if contextual:
-            line += " " + PROMPTS["0"]
+        line = prompt + " " + PROMPTS["0"] if contextual else prompt
         speed = .98 if contextual else 1.1 if token else .99
         ids = [vocab[c] for c in line]
         samples = session.run(None, {
@@ -102,7 +101,7 @@ def render_prompts(out):
         frames = array("h")
         samples.insert(0, 0)
         samples.extend((0, 0))
-        for a, b, c, d in zip(samples, samples[1:], samples[2:], samples[3:]):
+        for a, b, c, d in zip(samples, samples[1:], samples[2:], samples[3:], strict=False):
             mid = max(-28000, min(28000, (9 * (b + c) - a - d) // 16))
             frames.extend((b, b, mid, mid))
         if sys.byteorder == "big":

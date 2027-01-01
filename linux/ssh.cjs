@@ -4,16 +4,54 @@ const fs = require("node:fs");
 const net = require("node:net");
 const os = require("node:os");
 const { execFileSync, spawn } = require("node:child_process");
-const { createHash, randomBytes } = require("node:crypto");
+const { createHash, createHmac, ECDH, randomBytes, timingSafeEqual } = require("node:crypto");
+
+// The manager and other local services share the radio socket. Bind every
+// credential change to the authenticated HTTPS request and its SSH revision.
+function control(secret = fs.readFileSync("/run/private/ssh-control")) {
+  if (!Buffer.isBuffer(secret) || secret.length !== 32) throw Error("SSH control unavailable");
+  const mac = data => createHmac("sha256", secret).update(JSON.stringify(data)).digest();
+  return {
+    approve({ approval: _previous, ...data }) {
+      return { ...data, approval: mac(data).toString("hex") };
+    },
+    valid({approval, ...data}) {
+      return typeof approval === "string" && /^[a-f0-9]{64}$/.test(approval) &&
+        timingSafeEqual(mac(data), Buffer.from(approval, "hex"));
+    },
+  };
+}
 
 function publicKey(line) {
-  // One OpenSSH Ed25519 blob, without options. Discard the comment.
+  // Accept one OpenSSH public key without options. Discard the comment.
   if (typeof line !== "string" || line.length > 512 || /[\r\n\0]/.test(line.trim())) return;
-  const match = /^ssh-ed25519[ \t]+([a-zA-Z0-9+/]{68})(?:[ \t]+.*)?$/.exec(line.trim());
+  const match = /^(ssh-ed25519|ecdsa-sha2-nistp384)[ \t]+([A-Za-z0-9+/]+={0,2})(?:[ \t]+.*)?$/.exec(line.trim());
   if (!match) return;
-  const raw = Buffer.from(match[1], "base64");
-  if (!raw.subarray(0, 19).equals(Buffer.from("AAAAC3NzaC1lZDI1NTE5AAAAIA==", "base64"))) return;
-  return {key:"ssh-ed25519 " + match[1],
+  const [, type, encoded] = match;
+  const raw = Buffer.from(encoded, "base64");
+  if (raw.toString("base64") !== encoded) return;
+  // SSH strings have a four-byte length. Check the inner type and consume the entire blob.
+  let offset = 0;
+  function field() {
+    const length = raw.readUInt32BE(offset);
+    offset += 4;
+    const bytes = raw.subarray(offset, offset + length);
+    offset += length;
+    return bytes;
+  }
+  try {
+    if (!field().equals(Buffer.from(type))) return;
+    if (type === "ssh-ed25519") {
+      if (field().length !== 32) return;
+    } else {
+      if (!field().equals(Buffer.from("nistp384"))) return;
+      const point = field();
+      if (point.length !== 97 || point[0] !== 4) return;
+      ECDH.convertKey(point, "secp384r1"); // OpenSSL rejects points outside the curve.
+    }
+    if (offset !== raw.length) return;
+  } catch { return; }
+  return {key:type + " " + encoded,
     fingerprint:"SHA256:" + createHash("sha256").update(raw).digest("base64").replace(/=+$/, "")};
 }
 function entry({name, key}) {
@@ -30,17 +68,17 @@ function hashPassword(password) {
   return hash;
 }
 function readConfig(file) {
-  if (!fs.existsSync(file)) return {enabled:false, hash:null, keys:[]};
-  const {enabled, hash, keys} = JSON.parse(fs.readFileSync(file, "utf8"));
-  if (typeof enabled !== "boolean" || (hash !== null && !validHash(hash)) ||
+  if (!fs.existsSync(file)) return {enabled:false, root:false, hash:null, keys:[]};
+  const {enabled, root = false, hash, keys} = JSON.parse(fs.readFileSync(file, "utf8"));
+  if (typeof enabled !== "boolean" || typeof root !== "boolean" || (hash !== null && !validHash(hash)) ||
       !Array.isArray(keys) || keys.length > 12 || (enabled && !hash && !keys.length))
     throw Error("Invalid SSH settings");
-  return {enabled, hash, keys:keys.map(entry)};
+  return {enabled, root, hash, keys:keys.map(entry)};
 }
 function settings({file, replace, passwordHash = hashPassword, apply}) {
   let config = readConfig(file), revision = randomBytes(12).toString("hex");
   function status() {
-    return {enabled:config.enabled, revision, password:!!config.hash,
+    return {enabled:config.enabled, root:config.root, revision, password:!!config.hash,
       keys:config.keys.map(({name,fingerprint}) => ({name,fingerprint}))};
   }
   function change(data) {
@@ -57,6 +95,11 @@ function settings({file, replace, passwordHash = hashPassword, apply}) {
         next.enabled = false;
         message = "SSH disabled.";
         break;
+      case "root":
+        if (typeof data.enabled !== "boolean") return [400,"Invalid SSH action."];
+        next.root = data.enabled;
+        message = next.root ? "Root login enabled." : "Root login disabled.";
+        break;
       case "password":
         if (typeof data.password !== "string" || data.password.length < 15 || data.password.length > 128 ||
             /[\x00-\x1f\x7f\ufffd]/.test(data.password))
@@ -70,7 +113,7 @@ function settings({file, replace, passwordHash = hashPassword, apply}) {
         break;
       case "add": {
         let added;
-        try { added = entry(data); } catch { return [400,"Enter a key name and one Ed25519 public key."]; }
+        try { added = entry(data); } catch { return [400,"Enter a name and one Ed25519 or ECDSA P-384 public key."]; }
         if (config.keys.length >= 12) return [400,"Remove a key before adding another."];
         if (config.keys.some(k => k.key === added.key)) return [400,"This public key is already listed."];
         next.keys = [...config.keys, added];
@@ -88,6 +131,8 @@ function settings({file, replace, passwordHash = hashPassword, apply}) {
       next.enabled = false;
       message = "Last sign-in method removed. SSH disabled.";
     }
+    if ((data.operation === "remove" || data.operation === "clear") && !next.hash && !next.keys.length)
+      next.root = false;
     // Stage under root control before committing. Revert to the previous
     // policy if persistence fails. Never acknowledge a partial update.
     try {
@@ -115,7 +160,7 @@ function allowed(peer, address, mask) {
 function service({directory, replace, read}) {
   const run = "/run/ssh", host = directory + "/ssh.host";
   const listeners = new Map(), sessions = new Map();
-  let active = false, fingerprint, usePassword, retry = 0, remaining = 6;
+  let active = false, fingerprint, usePassword, allowRoot, retry = 0, remaining = 6;
   function account() {
     if (!fs.existsSync(host)) {
       fs.rmSync(host + ".tmp", {force:true});
@@ -135,7 +180,7 @@ function service({directory, replace, read}) {
       fs.chmodSync(dir, 0o755);
     }
     for (const [file, value] of [["passwd","solio:x:2200:2200:SolioBridge:/run/ssh/home:/bin/sh"],
-                                 ["group","solio:x:2200:solio"]]) {
+                                 ["group","solio:x:2200:solio,root"]]) {
       const base = read("/etc/" + file);
       if (!base || /^(solio:|[^:]+:[^:]*:2200:)/m.test(base)) throw Error();
       replace(run + "/" + file, base + "\n" + value + "\n");
@@ -156,10 +201,12 @@ function service({directory, replace, read}) {
     for (const address of listeners.keys()) stop(address);
     if (config.enabled) {
       if (!fingerprint) account();
-      replace(run + "/shadow", "solio:" + (config.hash || "*") + ":0:0:99999:7:::\n");
+      const users = config.root ? ["solio", "root"] : ["solio"];
+      replace(run + "/shadow", users.map(user => user + ":" + (config.hash || "*") + ":0:0:99999:7:::\n").join(""));
       replace(run + "/home/.ssh/authorized_keys", config.keys.map(k => k.key + "\n").join(""));
       fs.chmodSync(run + "/home/.ssh/authorized_keys", 0o644);
     }
+    allowRoot = config.root;
     active = config.enabled;
     usePassword = !!config.hash;
   }
@@ -173,6 +220,7 @@ function service({directory, replace, read}) {
       if (!remaining) return;
       remaining--;
       const args = ["-nm","/opt/ssh-session.sh"];
+      if (!allowRoot) args.push("-w");
       if (!usePassword) args.push("-s");
       const child = spawn("/usr/bin/unshare", args, {stdio:[socket, socket, "ignore"]});
       sessions.set(child, link.address);
@@ -211,4 +259,4 @@ function service({directory, replace, read}) {
     },
   };
 }
-module.exports = {allowed, publicKey, settings, service};
+module.exports = {allowed, publicKey, settings, service, control};

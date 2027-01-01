@@ -11,16 +11,23 @@ const target = { format: 1, board: "Bridge-MT V1.1", sdk: 197, kernel: "6.1.111-
 // Set these together in a reviewed build. No trust on first use and no key
 // supplied by GitHub, the dashboard, the update file or writable storage.
 const policy = Object.freeze({
-  version: "v1.2.0",
+  version: "v1.2.1",
   publicKey: fs.readFileSync(require("node:path").join(__dirname, "update-key.pub"), "ascii"),
 });
-const stable = (tag) => typeof tag === "string" && /^v(?:0|[1-9]\d{0,7})(?:\.(?:0|[1-9]\d{0,7})){2}$/.test(tag);
+// Local system packages may be prereleases. GitHub offers and both dependency
+// versions must remain numeric. Compare the sequence numerically (rc.10 > rc.2).
+const version = /^v(0|[1-9]\d{0,7})\.(0|[1-9]\d{0,7})\.(0|[1-9]\d{0,7})(?:-(beta|rc)\.([1-9]\d{0,7}))?$/;
+const firmwareTag = tag => typeof tag === "string" && version.test(tag) && !/^v0\.0\.0(?:-|$)/.test(tag);
+const stable = tag => typeof tag === "string" && version.test(tag) && !tag.includes("-");
 const digest = (data) => crypto.createHash("sha256").update(data).digest("hex");
 
 function compare(a, b) {
-  const left = a.slice(1).split("."), right = b.slice(1).split(".");
-  for (let i = 0; i < 3; i++) if (left[i] !== right[i]) return Number(left[i]) - Number(right[i]);
-  return 0;
+  const left = version.exec(a), right = version.exec(b);
+  if (!left || !right) throw Error("Invalid version");
+  for (let i = 1; i <= 3; i++) if (left[i] !== right[i]) return Number(left[i]) - Number(right[i]);
+  if (left[4] === right[4]) return left[4] ? Number(left[5]) - Number(right[5]) : 0;
+  if (!left[4] || !right[4]) return left[4] ? -1 : 1;
+  return left[4] === "beta" ? -1 : 1;
 }
 
 function asset(row, name) {
@@ -45,7 +52,7 @@ function candidates(rows) {
 function verify(envelope, trust) {
   const { tag, size, sha256, signature } = envelope;
   const payload = JSON.stringify({ ...target, tag, size, sha256 });
-  if (!stable(tag) || !stable(trust.version) || compare(tag, trust.version) <= 0 ||
+  if (!stable(tag) || !(firmwareTag(trust.version) || trust.version === "v0.0.0") || compare(tag, trust.version) <= 0 ||
       !Number.isSafeInteger(size) || size <= 0 || size > 128 * 1024 * 1024 ||
       typeof sha256 !== "string" || !/^[0-9a-f]{64}$/.test(sha256) ||
       typeof signature !== "string" || !/^[A-Za-z0-9+/]{86}==$/.test(signature) ||
@@ -107,19 +114,19 @@ async function request(url, limit, signal, binary = false, stream = false) {
 }
 
 const offers = new Map();
-async function check(trust = policy, get = request) {
-  if (!trust.publicKey || !stable(trust.version) ||
+async function check(trust = policy, get = request, selections = offers, includeCurrent = false) {
+  if (!trust.publicKey || !firmwareTag(trust.version) ||
       crypto.createPublicKey(trust.publicKey).asymmetricKeyType !== "ed25519")
     throw Error("Invalid release policy");
   const signal = AbortSignal.timeout(18000);
   const rows = JSON.parse(await get(api + "?per_page=30", 1024 * 1024, signal));
   const filename = row => "SolioBridge-" + row.tag_name + ".sbu";
   const choices = rows.filter(row => row?.draft === false && row.prerelease === false &&
-    stable(row.tag_name) && compare(row.tag_name, trust.version) > 0 &&
+    stable(row.tag_name) && (compare(row.tag_name, trust.version) > 0 || (includeCurrent && row.tag_name === trust.version)) &&
     Array.isArray(row.assets) && asset(row, filename(row))?.size <= 242 * 1048576)
     .sort((a, b) => compare(b.tag_name, a.tag_name)).slice(0, 5);
   const releases = [];
-  offers.clear();
+  selections.clear();
   let rejected = false;
   for (const row of choices) {
     const file = asset(row, filename(row));
@@ -138,7 +145,7 @@ async function check(trust = policy, get = request) {
       }, trust);
       if (pkg.tag !== row.tag_name || end + 90 + pkg.sections.reduce((n, p) => n + p[0], 0) !== file.size)
         throw Error();
-      offers.set(pkg.signature, { url, size: file.size, pkg });
+      selections.set(pkg.signature, { url, size: file.size, pkg });
       releases.push(pkg);
     } catch { rejected = true; }
   }
@@ -151,30 +158,31 @@ let progress;
 function startDownload(signature, scope, transfer, get = request) {
   const offer = offers.get(signature);
   if (!offer || progress?.running) throw Error("Unknown or busy release");
-  const { url, size, pkg } = offer;
-  const { id } = transfer.begin(pkg, scope);
-  const index = require("./app-update.cjs").section(scope);
-  const length = pkg.sections[index][0];
-  const start = size - pkg.sections.slice(index).reduce((n, pair) => n + pair[0], 0);
-  progress = { id, running: true, offset: 0, length };
-  (async () => {
-    const stream = await get(url, size, AbortSignal.timeout(300000), true, true);
-    let position = 0;
-    for await (const part of stream) {
-      const skip = Math.max(0, start - position);
-      position += part.length;
-      if (position > size) throw Error("Release too large");
-      if (skip < part.length && progress.offset < length) {
-        const take = Math.min(part.length - skip, length - progress.offset);
-        progress.offset = transfer.chunk(id, progress.offset, part.subarray(skip, skip + take)).offset;
-      }
-    }
-    if (position !== size) throw Error("Incomplete download");
-  })().catch(() => {
+  const { id } = transfer.begin(offer.pkg, scope);
+  progress = { id, running: true, offset: 0 };
+  streamSection(offer, scope, transfer, progress, get).catch(() => {
     transfer.close();
     progress.failed = true;
   }).finally(() => { progress.running = false; });
   return { id };
+}
+async function streamSection({ url, size, pkg }, scope, transfer, job, get) {
+  const index = require("./app-update.cjs").section(scope);
+  const length = pkg.sections[index][0];
+  job.length = length;
+  const start = size - pkg.sections.slice(index).reduce((n, pair) => n + pair[0], 0);
+  const stream = await get(url, size, AbortSignal.timeout(300000), true, true);
+  let position = 0;
+  for await (const part of stream) {
+    const skip = Math.max(0, start - position);
+    position += part.length;
+    if (position > size) throw Error("Release too large");
+    if (skip < part.length && job.offset < length) {
+      const take = Math.min(part.length - skip, length - job.offset);
+      job.offset = transfer.chunk(job.id, job.offset, part.subarray(skip, skip + take)).offset;
+    }
+  }
+  if (position !== size || job.offset !== length) throw Error("Incomplete download");
 }
 function downloadStatus(id) {
   if (!progress || id !== progress.id) throw Error("Unknown download");
@@ -183,30 +191,152 @@ function downloadStatus(id) {
 
 // All dashboard sessions share the bridge's unauthenticated GitHub quota.
 let retryAt = 0;
-async function handle(data, send, software) {
-  if (data?.action !== "check") return send(400, "Invalid update request.");
+async function available(includeCurrent, trust = policy, get = request, selections = offers) {
   const remaining = Math.ceil((retryAt - performance.now()) / 1000);
-  if (remaining > 0) return send(429, { retryAfter: remaining });
+  if (remaining > 0) throw new GitHubLimit(remaining);
   retryAt = 0;
   try {
-    const result = await check();
-    if (software) {
-      result.releases = result.releases.filter(pkg => {
-        try {
-          require("./app-update.cjs").inspect(pkg, data.scope, software);
-          return true;
-        } catch { return false; }
-      });
-    }
-    return send(200, result);
+    return await check(trust, get, selections, includeCurrent);
+  } catch (error) {
+    if (error instanceof GitHubLimit) retryAt = performance.now() + error.seconds * 1000;
+    throw error;
   }
-  catch (error) {
-    if (error instanceof GitHubLimit) {
-      retryAt = performance.now() + error.seconds * 1000;
-      return send(429, { retryAfter: error.seconds });
-    }
+}
+function compatible(releases, scope, software, trust = policy) {
+  const choices = releases.filter(pkg => {
+    try {
+      require("./app-update.cjs").inspect(pkg, scope, software, trust);
+      return true;
+    } catch { return false; }
+  });
+  // Firmware releases are newest first, but the bundled service can vary independently.
+  if (scope === "z2m") choices.sort((a, b) => compare("v" + b.z2m, "v" + a.z2m));
+  return choices;
+}
+async function handle(data, send, software) {
+  if (data?.action !== "check") return send(400, "Invalid update request.");
+  try {
+    const result = await available(data.scope === "z2m");
+    if (software) result.releases = compatible(result.releases, data.scope, software);
+    return send(200, result);
+  } catch (error) {
+    if (error instanceof GitHubLimit) return send(429, { retryAfter: error.seconds });
     return send(503, "Release check unavailable.");
   }
+}
+
+// Independent schedules share one transfer, shutdown and reboot path.
+function schedule({ dir, write, software, transfer, ready, install, log, trust = policy, get = request }) {
+  const valid = value => typeof value?.enabled === "boolean" && typeof value.time === "string" &&
+    /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value.time);
+  const componentVersion = (scope, build) => scope === "system" ? build.tag : build.z2m;
+  function validLast(scope, last) {
+    if (last === undefined) return true;
+    if (typeof last?.date !== "string" || !/^\d{4}-\d\d-\d\d$/.test(last.date)) return false;
+    if (last.result === "installing")
+      return typeof last.tag === "string" && stable(scope === "system" ? last.tag : "v" + last.tag);
+    return ["current", "failed", "skipped", "updated", "rollback"].includes(last.result);
+  }
+  function load(scope, name) {
+    const file = require("node:path").join(dir, name);
+    const plan = { scope, file, settings: { enabled: false, time: "03:00" }, running: false };
+    try {
+      const saved = JSON.parse(fs.readFileSync(file, "utf8"));
+      const { last } = saved;
+      if (!valid(saved) || !validLast(scope, last)) throw Error();
+      plan.settings = { enabled: saved.enabled, time: saved.time };
+      if (last) plan.settings.last = { date: last.date, result: last.result };
+      // The original and trial data both record the intended component version.
+      // A standalone Zigbee2MQTT update leaves the system tag unchanged.
+      if (last?.result === "installing") {
+        const updated = last.tag === componentVersion(scope, software);
+        plan.settings.last.result = updated ? "updated" : "rollback";
+        if (!updated) plan.settings.enabled = false;
+        plan.settle = true;
+      }
+    } catch (error) {
+      if (error.code !== "ENOENT") log("Automatic updates disabled. Check the saved " + scope + " schedule.");
+    }
+    return plan;
+  }
+  const plans = [load("system", "update-schedule.json"), load("z2m", "z2m-update-schedule.json")];
+  const running = () => plans.some(plan => plan.running);
+  const view = plan => ({ ...plan.settings, running: plan.running });
+  const status = () => Object.fromEntries(plans.map(plan => [plan.scope, view(plan)]));
+  function save(plan, next) {
+    write(plan.file, JSON.stringify(next));
+    plan.settings = next;
+    plan.settle = false;
+  }
+  function configure(data, send) {
+    if (running()) return send(409, "Update in progress.");
+    const plan = plans.find(plan => plan.scope === data?.scope);
+    if (!plan || !valid(data)) return send(400, "Invalid update schedule.");
+    try { save(plan, { ...plan.settings, enabled: data.enabled, time: data.time }); }
+    catch { return send(507, "Could not save update schedule."); }
+    return send(200, view(plan));
+  }
+  async function tick(network, now) {
+    if (running()) return;
+    // The manager only ticks outside a trial. Persist outcomes after commit or rollback.
+    for (const plan of plans) {
+      if (!plan.settle) continue;
+      plan.settle = false;
+      save(plan, plan.settings);
+    }
+    if (!plans.some(plan => plan.settings.enabled) || network?.synced !== true || !network.zone) return;
+    const { date, time } = require("./network.cjs").clock(network.zone, now);
+    const due = plans.filter(({ settings, attempted }) => settings.enabled && time.slice(0, 5) === settings.time &&
+      date !== attempted && (!settings.last || date > settings.last.date));
+    if (!due.length) return;
+    const record = (plan, result, tag) => save(plan, { ...plan.settings,
+      last: tag ? { date, result, tag } : { date, result } });
+    // Claim each due schedule before any request, even across a reboot or a repeated DST hour.
+    for (const plan of due) {
+      plan.attempted = date;
+      plan.running = true;
+    }
+    let job;
+    try {
+      const skip = !ready() || progress?.running || transfer.active();
+      for (const plan of due) record(plan, skip ? "skipped" : "failed");
+      if (skip) return;
+      const selections = new Map();
+      const { state, releases } = await available(due.some(p => p.scope === "z2m"), trust, get, selections);
+      // The full system includes Zigbee2MQTT. Stage only one release in a shared minute.
+      for (const plan of due) {
+        const { scope } = plan;
+        const pkg = compatible(releases, scope, software, trust)[0];
+        if (!pkg) {
+          if (state === "rejected") throw Error("Rejected release");
+          record(plan, "current");
+          plan.running = false;
+          continue;
+        }
+        for (const other of due) {
+          if (other !== plan && other.running) {
+            record(other, "skipped");
+            other.running = false;
+          }
+        }
+        if (!ready()) return record(plan, "skipped");
+        job = { ...transfer.begin(pkg, scope), offset: 0 };
+        await streamSection(selections.get(pkg.signature), scope, transfer, job, get);
+        if (!ready()) return record(plan, "skipped");
+        record(plan, "installing", componentVersion(scope, pkg));
+        await install(job.id);
+        return;
+      }
+    } catch {
+      log("Automatic update failed. Check connectivity, gateway status and storage.");
+      for (const plan of due)
+        if (plan.settings.last?.result === "installing") record(plan, "failed");
+    } finally {
+      for (const plan of due) plan.running = false;
+      if (job) transfer.discard();
+    }
+  }
+  return { status, configure, tick, get running() { return running(); } };
 }
 
 async function download(envelope, output, trust = policy, get = request) {
@@ -239,4 +369,5 @@ if (require.main === module) {
   }
 }
 
-module.exports = { startDownload, downloadStatus, downloading: () => !!progress?.running, handle, check, verify, download, target, policy, stable, compare };
+module.exports = { startDownload, downloadStatus, downloading: () => !!progress?.running, handle, check, schedule,
+  verify, download, target, policy, stable, firmwareTag, compare };

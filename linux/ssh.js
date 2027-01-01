@@ -1,10 +1,10 @@
 "use strict";
 // Use the dashboard's authenticated radio action and status refresh. Only
 // metadata comes back. Editing credentials never implicitly opens a port.
-window.sshUI = (() => {
+window.createSshUI = function ({ send: radioAction, message }) {
   const el = id => document.getElementById(id);
   const text = (id, value) => { el(id).textContent = tr(value); };
-  const modal = el("modal"), toggle = el("sshToggle");
+  const modal = el("modal"), toggle = el("sshToggle"), root = el("sshRoot");
   let current, editing = false, pending = false, submit, rendered;
   function leave() {
     editing = false;
@@ -18,7 +18,6 @@ window.sshUI = (() => {
     el("ssh").hidden = !current;
     if (!current) return leave();
     if (current.enabled) editing = false;
-    el("command").textContent = "ssh solio@" + location.hostname;
     el("hostfp").textContent = current.fingerprint || "";
     draw();
   }
@@ -29,32 +28,25 @@ window.sshUI = (() => {
     toggle.checked = enabled || editing;
     text("sshStatus", enabled ? listening ? "On" : "Waiting" : editing ? "Setup" : "Off");
     el("sshStatus").classList.toggle("live", enabled && listening);
-    text("sshSubtitle", enabled ? listening ? "Local network only · Port 22 · Root login blocked" :
-      "SSH cannot listen yet. Check the network and port 22." :
-      editing ? "Port 22 stays closed until you enable SSH." :
-        "Open a terminal on the bridge from your local network. Port 22 is closed.");
+    el("sshWaiting").hidden = !enabled || listening;
     el("panelBody").hidden = !enabled && !editing;
     el("connect").hidden = !enabled || !listening;
+    if (!pending) root.checked = !!current.root;
+    el("rootCommand").hidden = !current.root;
     el("draftbar").hidden = enabled;
-    text("hint", methods === 2 ? "Sign in as solio with either a public key or the SSH password." :
-      password ? "Sign in as solio with the SSH password." :
-      keys.length ? "Sign in as solio with an authorized public key." :
-      "Choose one or both methods for the solio account. Root login is blocked.");
     text("hasKey", enabled ? "Enabled" : "Saved");
     text("hasPwd", enabled ? "Enabled" : "Saved");
     el("hasKey").hidden = !keys.length;
     el("hasPwd").hidden = !password;
-    text("keyDesc", keys.length ? "Ed25519" : "Add an Ed25519 key from your computer.");
-    text("passDesc", password ? "Separate from the administrator password." : "Set a separate password for solio.");
     text("passBtn", password ? "Change" : "Set password");
     el("rmPass").hidden = !password;
-    text("draftInfo", methods ? "Saved methods are kept when SSH is off." : "Add a key or set a password to continue.");
+    el("draftInfo").hidden = !!methods;
     if (rendered !== revision) {
       rendered = revision;
       el("keys").replaceChildren(...keys.map(key => {
         const row = document.createElement("div");
         row.className = "row keyrow";
-        row.innerHTML = '<div translate="no"><b></b><small class="mono"></small></div><button class="simple danger">Remove</button>';
+        row.innerHTML = '<details translate="no"><summary><b></b></summary><small class="mono"></small></details><button class="danger">Remove</button>';
         row.querySelector("b").textContent = key.name;
         row.querySelector("small").textContent = key.fingerprint;
         const button = row.querySelector("button");
@@ -86,7 +78,9 @@ window.sshUI = (() => {
     const revision = current.revision;
     text("modalHeading", title);
     text("modalText", description);
+    el("modalText").hidden = !description;
     text("submit", label);
+    el("submit").className = ["disable", "remove", "clear"].includes(operation) ? "danger" : "primary";
     el("keyBox").hidden = operation !== "add";
     el("passwordBox").hidden = operation !== "password";
     text("sshError", "");
@@ -102,7 +96,7 @@ window.sshUI = (() => {
   toggle.onchange = () => {
     if (current.enabled) {
       toggle.checked = true;
-      ask("disable", "Turn off SSH?", "Active SSH sessions will end. Saved sign-in methods will be kept.", "Turn off SSH");
+      ask("disable", "Turn off SSH?", "Active SSH sessions will end.", "Turn off SSH");
     } else {
       editing = toggle.checked;
       draw();
@@ -110,8 +104,9 @@ window.sshUI = (() => {
   };
   el("cancel").onclick = leave;
   el("enable").onclick = () => send("enable", current.revision);
+  root.onchange = () => send("root", current.revision, {enabled:root.checked});
   el("passBtn").onclick = () => ask("password", current.password ? "Change SSH password" : "Set SSH password",
-    "Use 15–128 characters for solio. Your dashboard password stays the same.", "Save password", () => {
+    "Separate from your dashboard password.", "Save password", () => {
       const password = el("sshPassword").value;
       if (!password || password !== el("sshConfirm").value) {
         text("sshError", "The passwords don’t match. Try again.");
@@ -121,24 +116,28 @@ window.sshUI = (() => {
       return {password};
     });
   el("keyBtn").onclick = () => ask("add", "Add a public key",
-    "Paste one line from a .pub file. Never paste your private key.", "Add key",
+    "Use a .pub file. Never paste a private key.", "Add key",
     () => ({name:el("keyName").value, key:el("keyData").value}));
   function remove(key) {
     const last = current.enabled && Number(current.password) + current.keys.length === 1;
     ask(key ? "remove" : "clear", key ? "Remove public key?" : "Remove SSH password?",
-      last ? "Removing the last sign-in method turns off SSH and ends active sessions." :
-      "This sign-in method will stop working. Active SSH sessions will end.",
-      last ? "Remove and turn off SSH" : "Remove", () => key ? {fingerprint:key.fingerprint} : {});
+      last ? "This turns off SSH and ends active sessions." :
+      current.enabled ? "Active SSH sessions will end." : "",
+      "Remove", () => key ? {fingerprint:key.fingerprint} : {});
   }
   el("rmPass").onclick = () => remove();
-  el("copy").onclick = async () => {
-    try {
-      await navigator.clipboard.writeText(el("command").textContent);
-      message("Command copied.");
-    } catch {
-      getSelection().selectAllChildren(el("command"));
-      message("Command selected. Use your device’s copy action.");
-    }
-  };
+  for (const row of el("connect").querySelectorAll(".ssh-command")) {
+    const command = row.querySelector("code");
+    command.textContent = "ssh " + row.dataset.user + "@" + location.hostname;
+    row.querySelector("button").onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(command.textContent);
+        message("Command copied.");
+      } catch {
+        getSelection().selectAllChildren(command);
+        message("Command selected. Use your device’s copy action.");
+      }
+    };
+  }
   return {render, leave};
-})();
+};

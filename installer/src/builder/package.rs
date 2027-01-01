@@ -46,7 +46,10 @@ fn header(reader: &mut impl BufRead, key: &[u8]) -> Result<(Value, Vec<u8>)> {
             && Verifier::new_without_digest(&key)?.verify_oneshot(&signature, &line)?
     );
     let meta: Value = serde_json::from_slice(&line)?;
-    let pattern = regex::Regex::new(r"^v(?:0|[1-9]\d{0,7})(?:\.(?:0|[1-9]\d{0,7})){2}$")?;
+    let number = r"(?:0|[1-9][0-9]{0,7})";
+    let core = format!(r"{number}\.{number}\.{number}");
+    let dependency = regex::Regex::new(&format!("^{core}$"))?;
+    let firmware = regex::Regex::new(&format!(r"^v({core})(?:-(?:beta|rc)\.[1-9][0-9]{{0,7}})?$"))?;
     ensure!(
         meta.as_object().is_some_and(|o| o.len() == 9)
             && meta["format"] == "soliobridge-sbu-2"
@@ -57,11 +60,12 @@ fn header(reader: &mut impl BufRead, key: &[u8]) -> Result<(Value, Vec<u8>)> {
             && ["z2m", "herdsman"].iter().all(|field| {
                 meta[*field]
                     .as_str()
-                    .is_some_and(|s| pattern.is_match(&format!("v{s}")))
+                    .is_some_and(|s| dependency.is_match(s))
             })
             && meta["tag"]
                 .as_str()
-                .is_some_and(|tag| pattern.is_match(tag) && tag != "v0.0.0")
+                .and_then(|tag| firmware.captures(tag))
+                .is_some_and(|parts| &parts[1] != "0.0.0")
             && meta["sections"].as_array().is_some_and(|a| a.len() == 6)
             && meta["sections"][1][1] == disk::PUBLIC
     );
@@ -182,6 +186,64 @@ pub(super) fn fixture() -> Result<Firmware> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use openssl::{pkey::Private, sign::Signer};
+
+    fn metadata(tag: &str, sections: [(usize, String); 6]) -> Value {
+        serde_json::json!({
+            "format": "soliobridge-sbu-2", "board": "Bridge-MT V1.1",
+            "sdk": 197, "kernel": "6.1.111-rt42", "appApi": 2,
+            "z2m": "2.14.4", "herdsman": "11.3.0", "tag": tag, "sections": sections,
+        })
+    }
+
+    fn signed_header(meta: &Value, key: &PKey<Private>) -> Result<Vec<u8>> {
+        let line = meta.to_string();
+        let sig = Signer::new_without_digest(key)?.sign_oneshot_to_vec(line.as_bytes())?;
+        Ok(format!("{line}\n{}\n", STANDARD.encode(sig)).into_bytes())
+    }
+
+    #[test]
+    fn firmware_accepts_numbered_prereleases_but_dependencies_stay_numeric() -> Result<()> {
+        let key = PKey::generate_ed25519()?;
+        let pin = key.public_key_to_pem()?;
+        let mut meta = metadata("v1.2.3", std::array::from_fn(|_| (1, disk::PUBLIC.into())));
+        let valid = |m: &Value| -> Result<bool> {
+            Ok(header(&mut signed_header(m, &key)?.as_slice(), &pin).is_ok())
+        };
+        assert!(valid(&meta)?);
+        for tag in ["v0.0.1", "v1.2.3-beta.1", "v12345678.0.0-rc.99999999"] {
+            meta["tag"] = tag.into();
+            assert!(valid(&meta)?, "{tag}");
+        }
+        for tag in [
+            "v0.0.0",
+            "v0.0.0-rc.1",
+            "v01.2.3",
+            "v1.2.03-beta.1",
+            "v1.123456789.0",
+            "1.2.3",
+            "v1.2.3-alpha.1",
+            "v1.2.3-rc",
+            "v1.2.3-rc.0",
+            "v1.2.3-beta.01",
+            "v1.2.3-rc.123456789",
+            "v1.2.3-RC.1",
+            "v1.2.3-rc.1+build",
+            "v1.2.3-beta.1\n",
+            "v1.2.3-rc.1\u{0663}",
+        ] {
+            meta["tag"] = tag.into();
+            assert!(!valid(&meta)?, "{tag}");
+        }
+        meta["tag"] = "v1.2.3-rc.1".into();
+        for field in ["z2m", "herdsman"] {
+            let mut changed = meta.clone();
+            changed[field] = "2.15.0-rc.1".into();
+            assert!(!valid(&changed)?, "{field}");
+        }
+        Ok(())
+    }
+
     #[test]
     #[ignore = "requires a fresh fixture from ci/test-package.cjs"]
     fn node_signed_package() -> Result<()> {
@@ -219,7 +281,6 @@ mod tests {
 
     #[test]
     fn signed_package_verifies_all_six_sections() -> Result<()> {
-        use openssl::sign::Signer;
         let key = PKey::generate_ed25519()?;
         let pin = key.public_key_to_pem()?;
         let mut system: BTreeMap<String, String> = image::paths()?
@@ -229,7 +290,7 @@ mod tests {
         system.remove("index.html");
         system.insert(
             "updates.cjs".into(),
-            STANDARD.encode(b"version: \"v1.4.0\","),
+            STANDARD.encode(b"version: \"v1.4.0-rc.1\","),
         );
         system.insert("update-key.pub".into(), STANDARD.encode(&pin));
         system.insert(
@@ -245,15 +306,21 @@ mod tests {
             b"runtime",
             b"modules",
         ];
-        let meta=serde_json::json!({"format":"soliobridge-sbu-2","board":"Bridge-MT V1.1","sdk":197,"kernel":"6.1.111-rt42","appApi":2,"z2m":"2.14.4","herdsman":"11.3.0","tag":"v1.4.0","sections":parts.map(|b|(b.len(),disk::digest(b)))}).to_string();
-        let sig = Signer::new_without_digest(&key)?.sign_oneshot_to_vec(meta.as_bytes())?;
-        let mut bytes = format!("{meta}\n{}\n", STANDARD.encode(sig)).into_bytes();
+        let mut meta = metadata("v1.4.0-rc.1", parts.map(|b| (b.len(), disk::digest(b))));
+        let mut bytes = signed_header(&meta, &key)?;
         let start = bytes.len();
         for part in parts {
             bytes.extend_from_slice(part);
         }
-        assert_eq!(decode(bytes.as_slice(), &pin)?.1, "v1.4.0");
+        assert_eq!(decode(bytes.as_slice(), &pin)?.1, "v1.4.0-rc.1");
         assert!(decode(bytes.as_slice(), KEY).is_err());
+        // Changing the RC number breaks the signature. Even if re-signed,
+        // the header must still match the firmware's embedded policy.
+        meta["tag"] = "v1.4.0-rc.2".into();
+        let mut alternate = signed_header(&meta, &key)?;
+        assert!(decode(alternate.as_slice().chain(&bytes[start..]), &pin).is_err());
+        alternate[start - 89..].copy_from_slice(&bytes[start - 89..start]);
+        assert!(header(&mut alternate.as_slice(), &pin).is_err());
         let mut offset = start;
         for part in parts {
             bytes[offset] ^= 1;

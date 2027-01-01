@@ -10,6 +10,8 @@ import tarfile
 import urllib.request
 import wave
 
+from overlay import LAB_ASSETS
+
 HERE = Path(__file__).resolve().parent
 CACHE = HERE.parent / "dev/work/linux"
 
@@ -60,7 +62,7 @@ def install(root):
         )) * 2 for i in range(9600)))
     build = hashlib.sha256()
     build.update((root / "opt/soliobridge.png").read_bytes())
-    for name in ("board-init", "bridge-hardware.sh", "hardware-dhcp.sh", "manager.cjs", "gateway-settings.cjs",
+    for name in ("board-init", "board-selftest.sh", "bridge-hardware.sh", "hardware-dhcp.sh", *LAB_ASSETS,
                  "lan-status.cjs", "hardware-apks.json", "hardware_root.py", "hardware_tree.py",
                  "hardware-config.sh", "package-lock.json"):
         build.update((HERE / name).read_bytes())

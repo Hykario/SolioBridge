@@ -1,4 +1,4 @@
-"""Verify the Bridge-MT setup or running gateway in isolated Chromium."""
+"""Verify the Bridge-MT RAM trial or installed gateway in isolated Chromium."""
 
 import argparse
 import getpass
@@ -116,46 +116,9 @@ def screenshot(page, folder, name):
         "input:visible, textarea:visible, select:visible, [role=alert]:visible, "
         "#facts dd:visible, #logs:visible, #message:visible, #network dd:visible, #radios:visible, "
         "#ipv4Pending:visible, #localAddress:visible, #build:visible, #ipValue:visible, "
-        "#hostValue:visible, #localName:visible, #zoneValue:visible, #clock:visible"
+        "#hostValue:visible, #zoneValue:visible, #clock:visible"
     )
     page.screenshot(path=folder / f"{name}.png", mask=[mask], mask_color="#64748b")
-
-
-def persistence_check(page, dashboard, before):
-    """Only alter the dashboard topic on a fresh setup. Never submit the native form."""
-    from playwright.sync_api import expect
-
-    first, second = "zigbee2mqtt", "bridge_persistence_test"
-    expected, replacement = (first, second) if before else (second, first)
-    visit(page, "diagnostics")
-    expect(page.locator("#diskLabel")).to_have_text("Persistent data")
-    visit(page, "mqtt")
-    expect(page.locator("#settings [name=local]")).to_be_checked()
-    visit(page, "gateway")
-    expect(page.locator("#saveStorage")).to_contain_text("survive reboot")
-    expect(page.locator("[name=mode]")).to_have_value("setup")
-    expect(page.locator("[name=topic]")).to_have_value(expected)
-    page.locator("[name=topic]").fill(replacement)
-    with page.expect_response(dashboard + "/apply") as response:
-        page.locator("#apply").click()
-    if response.value.status != 200:
-        raise SystemExit("Saving the temporary gateway topic failed")
-    page.reload()
-    expect(page.locator("[name=topic]")).to_have_value(replacement)
-    visit(page, "overview")
-    expect(page.locator("#phase")).to_have_text("Setup ready", timeout=60000)
-    if before:
-        def confirm_restart(dialog):
-            if dialog.type == "confirm" and dialog.message == "Restart the bridge now? Both web apps will disconnect.":
-                dialog.accept()
-            else:
-                dialog.dismiss()
-
-        page.once("dialog", confirm_restart)
-        with page.expect_response(dashboard + "/reboot") as restart:
-            page.get_by_role("button", name="Restart bridge", exact=True).click()
-        if restart.value.status != 200:
-            raise SystemExit("Orderly reboot request failed")
 
 
 def check_settings(settings):
@@ -241,7 +204,7 @@ def running_frontend(context, link, z2m, version):
     return frozenset((d.get("type"), d.get("ieee_address")) for d in messages["bridge/devices"])
 
 
-def browse(pw, ip, cert, password, screenshots, persistence=None, running=False, wifi=False, observe=None):
+def browse(pw, ip, cert, password, screenshots, *, running=False, wifi=False, observe=None):
     from playwright.sync_api import expect
 
     dashboard = f"https://{ip}"
@@ -260,11 +223,6 @@ def browse(pw, ip, cert, password, screenshots, persistence=None, running=False,
         viewport={"width": 1280, "height": 960},
     )
     context.set_default_timeout(20000)
-    posts = {"/bridge-login", "/test"}
-    if persistence:
-        posts.add("/apply")
-    if persistence == "before":
-        posts.add("/reboot")
 
     def allow(route):
         req = route.request
@@ -276,7 +234,7 @@ def browse(pw, ip, cert, password, screenshots, persistence=None, running=False,
             req.method == "POST"
             and origin == dashboard
             and (
-                url.path in posts
+                url.path in ("/bridge-login", "/test")
                 or (url.path == "/radio" and req.post_data == '{"action":"scan"}')
             )
         ):
@@ -322,12 +280,12 @@ def browse(pw, ip, cert, password, screenshots, persistence=None, running=False,
         version = page.evaluate("""async () => (await (await fetch('/status')).json()).version""")
         if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
             raise SystemExit("Invalid Zigbee2MQTT version")
-        expect(page.locator("#version")).to_contain_text("Zigbee2MQTT " + version)
+        expect(page.locator("#serviceTitle")).to_have_text("Zigbee2MQTT")
         expect(page.locator('link[rel="icon"]')).to_have_attribute("href", "/soliobridge.png")
         expect(page.locator("header .mark")).to_have_attribute("src", "/soliobridge.png")
         stage = "restart availability"
         persistent = page.evaluate("""async () => (await (await fetch('/status')).json()).persistent""")
-        if not isinstance(persistent, bool) or ((running or persistence) and not persistent):
+        if persistent is not running:
             raise SystemExit("Unexpected gateway storage")
         restart = page.get_by_role("button", name="Restart bridge", exact=True)
         expect(restart).to_be_enabled(enabled=persistent)
@@ -374,8 +332,11 @@ def browse(pw, ip, cert, password, screenshots, persistence=None, running=False,
             if tab == "bluetooth":
                 expect(page.locator("#btStatus")).to_be_visible()
             if tab == "updates":
+                expect(page.locator("#zigbeeVersion")).to_have_text(version)
                 expect(page.locator("#updateZigbee")).to_be_hidden()
-                expect(page.locator("#build")).to_have_text(re.compile(r"^v[0-9]+[.][0-9]+[.][0-9]+$"))
+                expect(page.locator("#build")).to_have_text(
+                    re.compile(r"^v[0-9]+[.][0-9]+[.][0-9]+(?:-(?:beta|rc)\.[1-9][0-9]{0,7})?$")
+                )
             if tab == "diagnostics":
                 if running:
                     expect(page.locator("#diskLabel")).to_have_text("Persistent data")
@@ -383,19 +344,20 @@ def browse(pw, ip, cert, password, screenshots, persistence=None, running=False,
                 expect(page.locator("#temp")).to_be_visible(timeout=10000)
                 expect(page.locator("#temp .line")).to_have_text("Chip temperature")
                 expect(page.locator("#temp b")).to_have_text(re.compile(r"^-?\d{1,3} °C$"))
-                expect(page.locator("#temp small")).to_have_text("SigmaStar SSD2355")
+                if running:
+                    page.locator("details:has(#facts) summary").click()
+                    expect(page.locator('#facts dt:text-is("Button presses") + dd')).to_have_text(re.compile(r"^\d+$"))
             if running and tab == "backup":
                 expect(page.locator("#restore")).to_be_enabled()
             if running and tab == "panel":
                 stage = "light, button and speaker readiness"
                 expect(page.locator("#panel")).to_be_visible()
-                expect(page.locator("#panelCount")).to_have_text(re.compile(r"^\d+$"))
                 for control in ("cycle", "light", "feedback", "volume"):
                     expect(page.locator("#" + control)).to_be_enabled(timeout=10000)
                 level = int(page.locator("#volume").input_value())
                 assert 0 <= level <= 100
                 expect(page.locator("#level")).to_have_text(f"{level} %")
-                expect(page.locator("#panelSpeaker")).to_have_text("Speaker ready" if level else "Muted")
+                expect(page.locator("#panelSpeaker")).to_have_text("" if level else "Muted")
                 expect(page.locator("#beep")).to_be_enabled(enabled=level > 0)
                 light = page.locator("#light").is_checked()
                 expect(page.locator("#panelLed")).to_have_text(
@@ -403,15 +365,12 @@ def browse(pw, ip, cert, password, screenshots, persistence=None, running=False,
                 )
             if tab == "gateway":
                 expect(page.locator("#updateZigbee")).to_be_visible(visible=persistent)
-                # Completing native onboarding can leave the manager in setup
-                # mode while the live frontend reports a running coordinator.
-                expect(page.locator("[name=mode]")).to_have_value(
-                    re.compile(r"^(standalone|setup)$") if running else "setup"
-                )
+                expect(page.locator("[name=mode]")).to_have_value("standalone" if running else "setup")
                 if running:
-                    expect(page.locator("[name=mode] option:checked")).to_have_text(
-                        re.compile(r"^(Standalone Zigbee2MQTT|Saved Zigbee2MQTT configuration)$")
-                    )
+                    expect(page.locator("[name=mode]")).to_be_hidden()
+                    expect(page.locator("#service")).to_be_checked()
+                    expect(page.locator("#gateway [name=port]")).to_be_hidden()
+                    expect(page.get_by_role("switch", name="Home Assistant discovery")).to_be_visible()
                 expect(page.locator("#test")).to_be_hidden()
             if tab == "mqtt":
                 stage = "local MQTT test"
@@ -455,13 +414,6 @@ def browse(pw, ip, cert, password, screenshots, persistence=None, running=False,
         if errors:
             raise SystemExit("Browser reported a script error")
 
-        if persistence:
-            stage = "persistent gateway settings " + persistence + " reboot"
-            persistence_check(page, dashboard, persistence == "before")
-            if persistence == "before":
-                logged_in = False  # The bridge is restarting. Its sessions are in RAM.
-                return
-
         stage = "sign out"
         page.locator('a[href="/bridge-logout"]').click()
         expect(page.locator("input[name=password]")).to_be_visible()
@@ -503,18 +455,9 @@ def main():
         "--wifi", action="store_true",
         help="test a connected station IP, which does not expose wired boot status",
     )
-    trial = parser.add_mutually_exclusive_group()
-    trial.add_argument(
+    parser.add_argument(
         "--running", action="store_true",
-        help="check the live Zigbee2MQTT frontend and panel without changing settings",
-    )
-    trial.add_argument(
-        "--before-reboot", action="store_const", const="before", dest="persistence",
-        help="on a fresh persistent setup, save a test topic and request a clean reboot",
-    )
-    trial.add_argument(
-        "--after-reboot", action="store_const", const="after", dest="persistence",
-        help="verify the test topic after reboot and restore the original default",
+        help="check the installed Zigbee2MQTT frontend and panel (default checks the RAM trial)",
     )
     args = parser.parse_args()
     from playwright.sync_api import sync_playwright
@@ -535,7 +478,7 @@ def main():
     os.environ.pop("DEBUG", None)
     password = read_password(args.password_file)
     with sync_playwright() as pw:
-        browse(pw, ip, cert, password, args.screenshots, args.persistence, args.running, args.wifi)
+        browse(pw, ip, cert, password, args.screenshots, running=args.running, wifi=args.wifi)
     print("HTTP redirect and shared login on HTTPS 443 and 8080 passed.")
     if args.running:
         print(
@@ -543,11 +486,6 @@ def main():
             "Ember coordinator, closed pairing and sign out passed."
         )
         return
-    if args.persistence == "before":
-        print("Test topic saved. Reboot requested. Wait for startup, then run with --after-reboot.")
-        return
-    if args.persistence == "after":
-        print("Test topic persisted. Default topic restored.")
     print(
         "Dashboard login, navigation, origin check, local MQTT, Zigbee2MQTT setup and sign out passed."
     )

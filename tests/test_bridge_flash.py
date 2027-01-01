@@ -97,6 +97,26 @@ class Plan(Fixture):
         self.assertIn(f"expected={digest(self.new)}\n".encode(), job.script)
         self.assertIn(f"expected={digest(self.old)}\n".encode(), job.script)
 
+    def test_zero_padded_build_covers_the_previous_write_and_restores_stock(self):
+        previous = self.previous_archive(CUSTOM)
+        root = self.folder / "release/root.squashfs"
+        manifest = root.with_name("SHA256SUMS")
+        padded = PREVIOUS.ljust(len(CUSTOM), b"\0")
+        root.write_bytes(padded)
+        manifest.write_text(f"{digest(padded)}  root.squashfs\n")
+        upgrade = self.plan(previous)
+        restored = self.plan()
+        self.assertEqual(upgrade.custom, padded)
+        self.assertIn(f'check {digest(self.new)} "$disk"'.encode(), upgrade.script)
+        after = self.old[:P6] + padded + self.old[END:]
+        self.assertIn(f"expected={digest(after)}\n".encode(), upgrade.script)
+        self.assertEqual(after[:P6] + restored.original + after[END:], self.old)
+        invalid = padded[:-1] + b"!"
+        root.write_bytes(invalid)
+        manifest.write_text(f"{digest(invalid)}  root.squashfs\n")
+        with self.assertRaisesRegex(ValueError, "padding"):
+            self.plan(previous)
+
     def test_reject_shorter_or_repeated_release(self):
         larger = superblock(18, 12288) + b"L" * (12288 - 96)
         with self.assertRaisesRegex(ValueError, "shorter release"):
@@ -191,7 +211,9 @@ class Host(unittest.TestCase):
                 flash.main()
             calls["plan"].assert_called_with(Path(tmp), previous=Path("initial"))
             board = calls["Console"].return_value
-            self.assertEqual(board.bootstrap, PREVIOUS)
+            calls["Console"].assert_called_once_with(
+                calls["open_port"].return_value.__enter__.return_value, bootstrap=PREVIOUS
+            )
             calls["execute"].assert_called_once_with(
                 board, calls["plan"].return_value, "check"
             )
@@ -257,9 +279,11 @@ class Host(unittest.TestCase):
             f"BRIDGE_STOCK_ROOT build={BUILD} kernel=6.1.111-rt42\n"
             "Bridge-MT DHCP eth0 192.168.10.44\n"
         ).encode()
-        board = Mock()
+        uart = Mock(in_waiting=256)
+        uart.write.side_effect = len
+        board = flash.Console(uart)
         with patch.object(flash, "health") as health:
-            board._read.side_effect = [
+            uart.read.side_effect = [
                 b"Starting kernel ...",
                 auth,
                 state,
@@ -275,6 +299,13 @@ class Host(unittest.TestCase):
             health.assert_not_called()
             flash.restart(board, BUILD)
             health.assert_called_once_with("192.168.10.44", BUILD)
+
+    def test_short_reboot_write_stops_before_reading_uart(self, output):
+        uart = Mock()
+        uart.write.return_value = 1
+        with self.assertRaisesRegex(OSError, "Short UART write"):
+            flash.restart(flash.Console(uart), BUILD)
+        uart.read.assert_not_called()
 
 
 # The script under test only sees files under TemporaryDirectory. Rewrite all

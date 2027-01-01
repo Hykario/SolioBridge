@@ -5,8 +5,16 @@ const crypto = require("node:crypto");
 const path = require("node:path");
 const { Script } = require("node:vm");
 const { wrap } = require("node:module");
-const { policy, target, verify } = require("../linux/updates.cjs");
+const { policy, target, verify, firmwareTag, stable } = require("../linux/updates.cjs");
 const app = require("../linux/app-update.cjs");
+const dashboard = require("../linux/dashboard.json");
+
+// Only the signer needs to divide the installer manifest into package sections.
+const applicationFiles = Object.freeze([
+  "index.html", ...dashboard.shared, ...dashboard.network, ...dashboard.managed,
+  "manager.cjs", "bridge-zigbee.cjs", "diagnostics.cjs", "gateway-settings.cjs",
+  "gateway-http.cjs", "gateway-broker.cjs", "sensors.cjs",
+]);
 
 function checkKey(key, trust) {
   if (key.type !== "private" || key.asymmetricKeyType !== "ed25519" ||
@@ -27,22 +35,26 @@ function checked(file, manifest = path.join(path.dirname(file), "SHA256SUMS")) {
 
 function packageBytes(tag, key, trust = policy, root = path.resolve(__dirname, "..")) {
   checkKey(key, trust);
-  if (tag !== trust.version) throw Error("Wrong firmware version");
+  if (!firmwareTag(tag) || tag !== trust.version) throw Error("Wrong firmware version");
   const source = name => {
     if (name === "matter.mjs") return checked(path.join(root, "dev/work/linux/matter/matter.mjs"),
       path.join(root, "linux/matter/SHA256SUMS"));
     if (name === "soliobridge.png") return read(path.join(root, "docs/assets/icon.png"));
     return read(path.join(root, "linux", name));
   };
-  const files = Object.fromEntries(app.names.map(name => {
+  const files = Object.fromEntries(applicationFiles.map(name => {
     const text = source(name).toString("utf8");
     if (name.endsWith(".cjs")) new Script(wrap(text), { filename: name });
     if (name.endsWith(".js")) new Script(text, { filename: name });
     return [name, text];
   }));
   const paths = JSON.parse(read(path.join(root, "installer/firmware.json")));
-  const systemNames = [...Object.keys(paths).filter(name => !app.names.includes(name)), "radio-pack.json"];
+  const systemNames = [...Object.keys(paths).filter(name => !Object.hasOwn(files, name)), "radio-pack.json"];
   const system = Object.fromEntries(systemNames.map(name => [name, source(name).toString("base64")]));
+  const embedded = Buffer.from(system["updates.cjs"], "base64").toString("utf8");
+  if (!embedded.split("\n").some(line => line.trim() === 'version: "' + tag + '",') ||
+      Buffer.from(system["update-key.pub"], "base64").toString("ascii") !== trust.publicKey)
+    throw Error("Firmware policy does not match the signing inputs");
   const sections = [
     Buffer.from(JSON.stringify(files)), checked(path.join(root, "firmware/root.squashfs")),
     checked(path.join(root, "installer/assets/public.tar.gz")), Buffer.from(JSON.stringify(system)),
@@ -74,6 +86,11 @@ function signPackage(tag, output, key, trust = policy, root) {
   if (!read(output).equals(bytes)) throw Error("Package readback failed");
 }
 
+function signDevelopment(tag, output, key, trust = policy, root) {
+  if (!firmwareTag(tag) || stable(tag)) throw Error("Local firmware requires a numbered beta or RC");
+  signPackage(tag, output, key, trust, root);
+}
+
 function sign(tag, bytes, key, publicKey = crypto.createPublicKey(key).export({ type: "spki", format: "pem" })) {
   const sha256 = crypto.createHash("sha256").update(bytes).digest("hex");
   const payload = { ...target, tag, size: bytes.length, sha256 };
@@ -83,7 +100,7 @@ function sign(tag, bytes, key, publicKey = crypto.createPublicKey(key).export({ 
 }
 
 function signRelease(tag, folder, key, trust = policy) {
-  if (!trust?.publicKey || tag !== trust.version) throw Error("Wrong release tag or missing pin");
+  if (!trust?.publicKey || !stable(tag) || tag !== trust.version) throw Error("Wrong release tag or missing pin");
   checkKey(key, trust);
   const file = path.join(folder, target.archive);
   const info = fs.lstatSync(file);
@@ -98,14 +115,14 @@ if (require.main === module) {
   const [tag, folder, key, ...extra] = process.argv.slice(local ? 3 : 2);
   if (!tag || !folder || !key || extra.length) {
     console.error("Usage: node ci/sign-update.cjs vMAJOR.MINOR.PATCH FOLDER PRIVATE_KEY.pem|-");
-    console.error("       node ci/sign-update.cjs package vMAJOR.MINOR.PATCH NEW.sbu PRIVATE_KEY.pem|-");
+    console.error("       node ci/sign-update.cjs package vMAJOR.MINOR.PATCH-rc.N NEW.sbu PRIVATE_KEY.pem|-");
     process.exitCode = 2;
   } else {
     try {
       const pem = fs.readFileSync(key === "-" ? 0 : key);
       let privateKey;
       try { privateKey = crypto.createPrivateKey(pem); } finally { pem.fill(0); }
-      if (local) signPackage(tag, folder, privateKey);
+      if (local) signDevelopment(tag, folder, privateKey);
       else {
         signRelease(tag, folder, privateKey);
         signPackage(tag, path.join(folder, "SolioBridge-" + tag + ".sbu"), privateKey);
@@ -117,6 +134,8 @@ if (require.main === module) {
   }
 }
 module.exports = sign;
+module.exports.applicationFiles = applicationFiles;
 module.exports.signRelease = signRelease;
 module.exports.signPackage = signPackage;
+module.exports.signDevelopment = signDevelopment;
 module.exports.packageBytes = packageBytes;

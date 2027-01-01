@@ -8,6 +8,7 @@
 *.squashfs binary
 /installer/assets/public.tar.gz binary
 /installer/assets/SHA256SUMS text eol=lf
+/installer/firmware.json text eol=lf
 *.rs text eol=lf
 *.toml text eol=lf
 *.lock text eol=lf
@@ -27,6 +28,9 @@
 *.sh text eol=lf
 /linux/board-init text eol=lf
 /linux/*.cjs text eol=lf
+/linux/*.js text eol=lf
+/linux/*.css text eol=lf
+/linux/dashboard.json text eol=lf
 /linux/*.pub text eol=lf
 /linux/*.html text eol=lf
 /linux/Inter-LICENSE.txt text eol=lf

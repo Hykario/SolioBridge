@@ -9,7 +9,7 @@ const { tmpdir } = require("node:os");
 const { adopt, protect } = require("../linux/bridge-zigbee.cjs");
 const app = createRequire(join(__dirname, "../dev/work/linux/app/node_modules/zigbee2mqtt/package.json"));
 const yaml = app("js-yaml");
-const defaults = { mode: "setup", port: "/dev/ttyS8", server: "mqtt://127.0.0.1:1883", topic: "zigbee2mqtt", ha: true };
+const { defaults } = require("../linux/gateway-settings.cjs")({ board: true, wired: true });
 const ieee = "0x0807060504030201";
 const fixture = {
   metadata: { format: "zigpy/open-coordinator-backup", version: 1, internal: { ezspVersion: 14 } },
@@ -24,13 +24,14 @@ function files(t) {
   fs.mkdirSync(source);
   fs.mkdirSync(join(dir, "z2m"));
   const native = join(dir, "z2m", "configuration.yaml");
+  const database = join(dir, "z2m", "database.db");
   const backup = join(source, "coordinator_backup.json");
   const db = join(source, "nodeDatabase.db");
   const write = (p, s) => fs.writeFileSync(p, s, { mode: 0o600 });
   write(backup, JSON.stringify(fixture));
   write(db, JSON.stringify({ type: "Coordinator", ieeeAddr: ieee }));
   const run = (cfg = { ...defaults }) => adopt({ source, dir, cfg, defaults, write, yaml });
-  return { dir, native, backup, db, write, run };
+  return { dir, native, database, backup, db, write, run };
 }
 
 test("New settings load in the pinned Zigbee2MQTT without opening onboarding", (t) => {
@@ -59,32 +60,99 @@ test("New settings load in the pinned Zigbee2MQTT without opening onboarding", (
   });
 });
 
-test("Only an unused default setup is eligible", (t) => {
-  const { dir, native, write, run } = files(t);
-  write(native, yaml.dump({ version: 5, onboarding: true }));
+test("Herdsman loads paired SONOFF devices even when the backup lists no link keys", (t) => {
+  const { database, db, write, run } = files(t);
+  const rows = [
+    { id: 1, type: "Coordinator", ieeeAddr: ieee, nwkAddr: 0 },
+    { id: 2, type: "EndDevice", ieeeAddr: "0x0000000000000012", nwkAddr: 12, modelId: "SNZB-02P" },
+    { id: 3, type: "EndDevice", ieeeAddr: "0x0000000000000013", nwkAddr: 13, modelId: "TS004F" },
+  ];
+  write(db, rows.map(row => JSON.stringify({ ...row, endpoints: {}, interviewCompleted: true })).join("\n"));
+  assert.equal(run(), true);
+  const { Database } = app("zigbee-herdsman/dist/controller/database.js");
+  const { Device } = app("zigbee-herdsman/dist/controller/model/device.js");
+  const devices = Array.from(Database.open(database).getEntriesIterator(["EndDevice"]),
+    row => Device.fromDatabaseEntry(row));
+  assert.deepEqual(devices.map(d => [d.ieeeAddr, d.modelID]), rows.slice(1).map(r => [r.ieeeAddr, r.modelId]));
+});
+
+test("Adoption copies every stock database byte for byte, regardless of exported link keys", (t) => {
+  const rows = [
+    { id: 1, type: "Coordinator", ieeeAddr: ieee },
+    { id: 2, type: "EndDevice", ieeeAddr: "0x0000000000000012" },
+    { id: 3, type: "Group", groupID: 1, members: [] },
+    { id: 4, type: "Unknown", meta: { data: "x".repeat(65536) } },
+  ];
+  const mixed = Buffer.from(rows.map(row => JSON.stringify(row)).join("\r\n") + "\r\n");
+  for (const contents of [Buffer.alloc(0), mixed, Buffer.from([0xff, 0x00, 0x80])]) {
+    for (const devices of [[], [{ ieee_address: "0000000000000012" }]]) {
+      const { dir, native, database, backup, db, write, run } = files(t);
+      write(backup, JSON.stringify({ ...fixture, devices }));
+      write(db, contents);
+      assert.equal(run(), true);
+      assert.deepEqual(fs.readFileSync(database), contents);
+      assert.equal(fs.readFileSync(join(dir, "coordinator.ieee"), "utf8").trim(), ieee);
+      assert.equal(yaml.load(fs.readFileSync(native, "utf8")).onboarding, undefined);
+    }
+  }
+});
+
+test("Only an unused default installation is eligible for adoption", (t) => {
+  const { native, database, write, run } = files(t);
+  write(native, yaml.dump({ version: 5 }));
   assert.equal(run(), false, "never replace an existing configuration");
   fs.unlinkSync(native);
   assert.equal(run({ ...defaults, topic: "warehouse" }), false);
-  const db = join(dir, "z2m", "database.db");
-  write(db, "existing");
+  write(database, "existing");
   assert.equal(run(), false);
-  fs.unlinkSync(db);
+  assert.equal(fs.readFileSync(database, "utf8"), "existing");
+  fs.unlinkSync(database);
   assert.equal(run(), true);
-  write(native, yaml.dump({ version: 5, onboarding: true }));
-  assert.equal(run(), false, "explicit setup is sticky after adoption");
+  fs.unlinkSync(database);
+  fs.unlinkSync(native);
+  assert.equal(run(), false, "the coordinator guard prevents a second adoption");
 });
 
-test("Reject nonempty, mismatched and malformed backup pairs before writing", (t) => {
-  const { dir, native, backup, db, write, run } = files(t);
-  for (const change of [{ devices: [{}] }, { channel: 10 }, { pan_id: "ffff" },
-    { coordinator_ieee: "00".repeat(8) }, { network_key: { key: "xx".repeat(16) } }]) {
-    write(backup, JSON.stringify({ ...fixture, ...change }));
-    assert.throws(() => run());
+test("Only a blank onboarding template can give way to the factory network", t => {
+  const { native, database, db, write, run } = files(t);
+  const blank = {
+    version: 5, onboarding: true,
+    serial: { adapter: "ember", port: defaults.port, baudrate: 115200, rtscts: false },
+    homeassistant: { enabled: defaults.ha },
+    mqtt: { base_topic: defaults.topic, server: defaults.server },
+    frontend: { enabled: true, host: "127.0.0.1", port: 8080, base_url: "/" },
+    advanced: { network_key: "GENERATE", pan_id: "GENERATE", ext_pan_id: "GENERATE",
+      enable_external_js: false, log_output: ["console"] },
+  };
+  for (const extra of [{ devices: {} }, { advanced: { ...blank.advanced, pan_id: 1234 } },
+    { mqtt: { ...blank.mqtt, user: "private" } }]) {
+    const customized = yaml.dump({ ...blank, ...extra });
+    write(native, customized);
+    assert.equal(run(), false);
+    assert.equal(fs.readFileSync(native, "utf8"), customized);
   }
+  write(native, yaml.dump(blank));
+  assert.equal(run(), true);
+  assert.deepEqual(fs.readFileSync(database), fs.readFileSync(db));
+  const saved = yaml.load(fs.readFileSync(native, "utf8"));
+  assert.equal(saved.onboarding, undefined);
+  assert.equal(saved.advanced.pan_id, 0x1234);
+});
+
+test("Reject malformed coordinator backups and missing databases before writing", (t) => {
+  const { dir, backup, db, write, run } = files(t);
+  for (const change of [{ metadata: { ...fixture.metadata, version: 2 } }, { devices: {} },
+    { channel: 10 }, { pan_id: "ffff" }, { pan_id: "0000" }, { pan_id: "12zz" },
+    { coordinator_ieee: "0123" }, { extended_pan_id: "xyz" }, { network_key: { key: "xx".repeat(16) } }]) {
+    write(backup, JSON.stringify({ ...fixture, ...change }));
+    assert.throws(() => run(), /Unsupported coordinator backup/);
+  }
+  write(backup, "{");
+  assert.throws(() => run(), SyntaxError);
   write(backup, JSON.stringify(fixture));
-  fs.appendFileSync(db, "\n{}");
-  assert.throws(() => run());
-  assert.equal(fs.existsSync(native), false);
+  fs.unlinkSync(db);
+  assert.throws(() => run(), { code: "ENOENT" });
+  assert.deepEqual(fs.readdirSync(join(dir, "z2m")), []);
   assert.equal(fs.existsSync(join(dir, "coordinator.ieee")), false);
 });
 

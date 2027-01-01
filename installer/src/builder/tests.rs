@@ -11,7 +11,7 @@ fn offline_personalized_build() -> Result<()> {
         PathBuf::from(env::var_os("SOLIO_TEST_RUN").expect("Set SOLIO_TEST_RUN")).join("stock");
     let source = disk::plan(&src)?;
     let activity = crate::activity::Reporter::default();
-    let (root, _) = job::preflight(&activity)?;
+    let root = job::preflight(&activity)?.root;
     let path = PathBuf::from(env::var_os("SOLIO_TEST_SBU").expect("Set SOLIO_TEST_SBU"));
     let package = package::Selection::select(path)?.load()?;
     let scratch = crate::backups::private_dir(&root.join("dev/local-backups"), "test-")?;
@@ -46,9 +46,10 @@ fn offline_personalized_build() -> Result<()> {
         &version,
     )?;
     ensure!(crate::backups::single_run(destination.path()).as_ref() == Some(&saved));
-    let (release, _, job) = job::recovery(&saved, &activity)?;
+    let verified = job::Recovery::verify(&saved, &activity)?;
+    let job = verified.plan;
     ensure!(job.stock == source.stock && job.identity == source.identity);
-    let access = release.join("access");
+    let access = verified.folder.join("access");
     let fp = web::fingerprint(&access)?;
     ensure!(fs::read_to_string(access.join("fingerprint.txt"))?
         .lines()

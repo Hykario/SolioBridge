@@ -13,6 +13,7 @@ import threading
 import time
 
 import paramiko
+from cryptography.hazmat.primitives.asymmetric.ec import SECP384R1
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption, PrivateFormat
 
@@ -89,8 +90,9 @@ def image(path):
         target.write(overlay)
 
 
-def exercise(vm, port):
+def exercise(vm, port, user):
     statuses = queue.Queue()
+    expected_uid = b"uid=0(root)" if user == "root" else b"uid=2200(solio)"
 
     def read():
         for line in vm.stdout:
@@ -117,10 +119,10 @@ def exercise(vm, port):
         def missing_host_key(self, client, hostname, key):
             assert key.fingerprint == identity
 
-    def login(user="solio", **auth):
+    def login(username=user, **auth):
         client = paramiko.SSHClient()
         client.set_missing_host_key_policy(CheckHost())
-        client.connect("127.0.0.1", port, username=user, allow_agent=False, look_for_keys=False,
+        client.connect("127.0.0.1", port, username=username, allow_agent=False, look_for_keys=False,
                        timeout=10, auth_timeout=10, **auth)
         return client
 
@@ -131,41 +133,67 @@ def exercise(vm, port):
         except paramiko.AuthenticationException:
             pass
 
-    pem = Ed25519PrivateKey.generate().private_bytes(Encoding.PEM, PrivateFormat.OpenSSH, NoEncryption())
-    key = paramiko.Ed25519Key.from_private_key(io.StringIO(pem.decode()))
-    password = "test-only-" + os.urandom(16).hex()
-    assert not change()["enabled"]
-    assert not change("password", password=password)["listening"]
-    identity = change("enable")["fingerprint"]
-    with login(password=password) as client:
-        stdin, stdout, stderr = client.exec_command("id; /sbin/ip link; test ! -r /etc/shadow && echo protected",
-                                          get_pty=False, timeout=10)
+    def check_account(client):
+        command = "id"
+        if user == "solio":
+            command += "; /sbin/ip link; test ! -r /etc/shadow && echo protected"
+        _, stdout, stderr = client.exec_command(command, get_pty=False, timeout=10)
         output = stdout.read() + stderr.read()
         assert stdout.channel.recv_exit_status() == 0
-        assert b"uid=2200(solio)" in output and b"protected" in output, output
-        assert b"lo:" in output and b"eth0" not in output, output
-    denied(user="root", password=password)
-    assert change("add", key="ssh-ed25519 " + key.get_base64(), name="fixture")["fingerprint"] == identity
-    with login(password=password), login(pkey=key):
-        pass
+        assert expected_uid in output, output
+        if user == "solio":
+            assert b"protected" in output and b"lo:" in output and b"eth0" not in output, output
+
+    pem = Ed25519PrivateKey.generate().private_bytes(Encoding.PEM, PrivateFormat.OpenSSH, NoEncryption())
+    key = paramiko.Ed25519Key.from_private_key(io.StringIO(pem.decode()))
+    p384 = paramiko.ECDSAKey.generate(curve=SECP384R1())
+    password = "test-only-" + os.urandom(16).hex()
+    initial = change()
+    assert not initial["enabled"] and initial["root"] is False
+    assert not change("password", password=password)["listening"]
+    identity = change("enable")["fingerprint"]
+    if user == "solio":
+        with login(password=password) as client:
+            check_account(client)
+        denied(username="root", password=password)
+    for public in (key, p384):
+        kind = public.get_name()
+        state = change("add", key=kind + " " + public.get_base64(), name=kind)
+        assert state["fingerprint"] == identity
+        assert state["keys"][-1]["fingerprint"] == public.fingerprint
+    assert change("root", enabled=True)["root"] is True
+    with login(password=password) as by_password, login(pkey=key) as by_key:
+        check_account(by_password)
+        check_account(by_key)
+    if user == "solio":
+        assert change("root", enabled=False)["root"] is False
     assert not change("clear")["password"]
+    assert change("remove", fingerprint=key.fingerprint)["enabled"]
     denied(password=password)
-    with login(pkey=key) as client:
+    if user == "root":
+        denied(pkey=key)
+    with login(pkey=p384) as client:
         shell = client.invoke_shell()
         shell.settimeout(8)
         shell.sendall(b"id\n")
         response = b""
-        while b"uid=2200(solio)" not in response:
+        while expected_uid not in response:
             chunk = shell.recv(4096)
             assert chunk, (response, shell.recv_exit_status())
             response += chunk
-        assert not change("disable")["enabled"]
+        if user == "root":
+            state = change("root", enabled=False)
+            assert state["root"] is False and state["listening"]
+        else:
+            assert not change("disable")["enabled"]
         for _ in range(50):
             if shell.closed:
                 break
             time.sleep(0.1)
         assert shell.closed
-    print("ARM64 Dropbear password, key, dual login, isolation and session shutdown passed.")
+    if user == "root":
+        denied(pkey=p384)
+    print(f"ARM64 Dropbear {user} password, Ed25519, ECDSA P-384, dual login and session shutdown passed.")
 
 
 def main():
@@ -182,11 +210,13 @@ def main():
                 f"user,id=lan,restrict=on,hostfwd=tcp:127.0.0.1:{port}-:22",
                 "-kernel", out / "vmlinuz-virt", "-initrd", initrd,
                 "-append", "console=ttyAMA0 rdinit=/ssh-init panic=1 quiet"]
-        with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as vm:
-            try:
-                exercise(vm, port)
-            finally:
-                vm.terminate()
+        # Fresh guests keep each scenario within the real six connections per minute.
+        for user in ("solio", "root"):
+            with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as vm:
+                try:
+                    exercise(vm, port, user)
+                finally:
+                    vm.terminate()
 
 
 if __name__ == "__main__":

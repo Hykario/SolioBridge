@@ -6,9 +6,12 @@ target=x86_64-pc-windows-gnu
 dist=dev/work/linux/distribution
 name=SolioBridge-Installer.exe
 export CARGO_TARGET_DIR="$PWD/dev/work/rust/target"
-export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct)}"
+SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct)}
+export SOURCE_DATE_EPOCH
 
 (cd firmware && sha256sum --check SHA256SUMS)
+rustup component add rustfmt clippy
+cargo fmt --manifest-path installer/Cargo.toml --check
 rustup target add "$target"
 cargo fetch --locked --manifest-path installer/Cargo.toml
 python3 -B installer/tools/installer_notices.py --check
@@ -21,7 +24,7 @@ export X86_64_PC_WINDOWS_GNU_OPENSSL_STATIC=1
 # Remove checkout and compiler paths from Rust source locations. OpenSSL 4.1
 # uses BCryptGenRandom on Windows, so link the Windows bcrypt import library.
 prefixes=("$PWD" "${CARGO_HOME:-$HOME/.cargo}" "$(rustc --print sysroot)")
-flags=(-Clink-arg=-Wl,--no-insert-timestamp -Clink-arg=-lbcrypt)
+flags=("-Clink-arg=-Wl,--no-insert-timestamp" "-Clink-arg=-lbcrypt")
 for prefix in "${prefixes[@]}"; do
     flags+=("--remap-path-prefix=$prefix=.")
 done
@@ -29,6 +32,7 @@ printf -v encoded '%s\x1f' "${flags[@]}"
 export CARGO_ENCODED_RUSTFLAGS="${encoded%$'\x1f'}"
 
 args=(--release --locked --target "$target" --manifest-path installer/Cargo.toml --features vendored-openssl)
+cargo clippy "${args[@]}" --all-targets -- -D warnings
 cargo build "${args[@]}" --bins --tests
 
 # Test the same target, including the TLS handshake, with a fresh Wine profile.
