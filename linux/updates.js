@@ -1,33 +1,53 @@
+"use strict";
+
 window.deUpdates = {
-  "Check GitHub Releases": "GitHub-Releases prüfen",
-  "Choose update package": "Update-Paket auswählen",
-  "Only Zigbee2MQTT will be updated. Choose a compatible signed SolioBridge release or .sbu file.":
-    "Nur Zigbee2MQTT wird aktualisiert. Wähle ein kompatibles signiertes SolioBridge-Release oder eine .sbu-Datei.",
-  "Bridge system including Zigbee2MQTT": "Bridge-System mit Zigbee2MQTT",
+  "Check for updates": "Updates suchen",
+  "Choose file": "Datei wählen",
   "Zigbee2MQTT only": "Nur Zigbee2MQTT",
-  "System updates include Zigbee2MQTT. The factory kernel and recovery partition stay in place.":
-    "Systemupdates enthalten Zigbee2MQTT. Werkskernel und Wiederherstellungspartition bleiben erhalten.",
-  "Update failed. Check the running versions and free storage.": "Update fehlgeschlagen. Prüfe die laufenden Versionen und den freien Speicher.",
-  "Checking startup. Wait before changing settings.": "Start wird geprüft. Warte, bevor du Einstellungen änderst.",
+  "Automatic updates": "Automatische Updates",
+  "Updates the system and Zigbee2MQTT, then restarts the bridge.":
+    "Aktualisiert das System und Zigbee2MQTT und startet die Bridge neu.",
+  "Updates only Zigbee2MQTT, then restarts the bridge.":
+    "Aktualisiert nur Zigbee2MQTT und startet die Bridge neu.",
+  "Both checks have the same time. System updates take priority.":
+    "Beide Prüfungen sind zur selben Zeit geplant. Systemupdates haben Vorrang.",
+  "Daily check": "Tägliche Prüfung",
+  "Clock out of sync. Check the time server in General.":
+    "Uhr nicht synchron. Prüfe den Zeitserver unter „Allgemein“.",
+  "Unsaved changes.": "Ungespeicherte Änderungen.",
+  "Schedule saved.": "Zeitplan gespeichert.",
+  "Choose a valid update time.": "Wähle eine gültige Uhrzeit für das Update.",
+  "Bridge busy. Try again shortly.": "Bridge belegt. Versuche es gleich erneut.",
+  "Save failed. Check connection and free storage.": "Speichern fehlgeschlagen. Prüfe Verbindung und Speicherplatz.",
+  "Automatic update in progress.": "Automatisches Update läuft.",
+  "Automatic update failed.": "Automatisches Update fehlgeschlagen.",
+  "Automatic update skipped.": "Automatisches Update übersprungen.",
+  "Automatic installation started.": "Automatische Installation gestartet.",
+  "Automatic update installed.": "Automatisches Update installiert.",
+  "Previous version restored.": "Vorherige Version wiederhergestellt.",
+  "Previous version restored. This schedule is off.":
+    "Vorherige Version wiederhergestellt. Dieser Zeitplan ist aus.",
+  "Update failed. Check free storage.": "Update fehlgeschlagen. Prüfe den Speicherplatz.",
+  "Validating the update.": "Das Update wird geprüft.",
   "Install update?": "Update installieren?",
-  "Review update": "Update prüfen",
-  "Wait for gateway startup and try again.": "Warte, bis das Gateway gestartet ist, und versuche es erneut.",
+  "Review": "Ansehen",
+  "Try again after startup.": "Versuche es nach dem Start erneut.",
   "Downloading update…": "Update wird heruntergeladen…",
-  "The bridge will restart. Your settings and paired devices will be kept.": "Die Bridge startet neu. Einstellungen und gekoppelte Geräte bleiben erhalten.",
-  "Install & restart": "Installieren und neu starten",
-  "Verifying package…": "Paket wird geprüft…",
-  "Choose an intact signed .sbu package.": "Wähle ein intaktes, signiertes .sbu-Paket aus.",
-  "Package rejected. Use a newer signed update for this firmware.": "Paket abgelehnt. Verwende ein neueres signiertes Update für diese Firmware.",
-  "Could not save the package. Check free space on the bridge.": "Paket konnte nicht gespeichert werden. Prüfe den freien Speicher der Bridge.",
-  "Could not verify the update status. Reconnect and check the running version.": "Update-Status nicht verfügbar. Verbinde dich erneut und prüfe die laufende Version.",
-  "Saving package…": "Paket wird gespeichert…",
-  "Restarting the bridge. Sign in again to check the running version.": "Die Bridge startet neu. Melde dich erneut an und prüfe die laufende Version.",
-  "Checking releases…": "Releases werden geprüft…",
-  "GitHub request limit reached. Try again at {time} (local time).": "GitHub-Anfragelimit erreicht. Versuche es um {time} Uhr (Ortszeit) erneut.",
+  "The bridge will restart. Keep power connected.": "Die Bridge startet neu. Trenne sie nicht vom Strom.",
+  "Install": "Installieren",
+  "Checking file…": "Datei wird geprüft…",
+  "Choose a valid .sbu file.": "Wähle eine gültige .sbu-Datei.",
+  "Update rejected. Try a newer version.": "Update abgelehnt. Wähle eine neuere Version.",
+  "Could not save the update. Check free storage.": "Speichern fehlgeschlagen. Prüfe den Speicherplatz.",
+  "Update status unknown. Reconnect and check the version.": "Update-Status unbekannt. Verbinde dich erneut und prüfe die Version.",
+  "Saving update…": "Update wird gespeichert…",
+  "Restarting the bridge. Sign in again shortly.": "Die Bridge startet neu. Melde dich gleich wieder an.",
+  "Checking for updates…": "Suche nach Updates…",
+  "Too many checks. Try again at {time} (local time).": "Zu viele Anfragen. Versuche es um {time} Uhr (Ortszeit) erneut.",
   "You can check for updates again.": "Du kannst wieder nach Updates suchen.",
-  "No newer compatible stable releases found.": "Keine neuere kompatible stabile Version gefunden.",
-  "An update failed signature or compatibility checks.": "Die Signatur- oder Kompatibilitätsprüfung einer Aktualisierung ist fehlgeschlagen.",
-  "Could not check GitHub Releases. Try again later.": "GitHub-Releases konnten nicht geprüft werden. Versuche es später erneut.",
+  "No updates available.": "Keine Updates verfügbar.",
+  "Could not verify an update.": "Ein Update konnte nicht geprüft werden.",
+  "Update check failed. Try again later.": "Suche fehlgeschlagen. Versuche es später erneut.",
 };
 (() => {
   if (location.protocol !== "https:" || location.hostname === "192.168.4.1") return;
@@ -44,41 +64,120 @@ window.deUpdates = {
     section.className = "board-only update-panel";
     section.hidden = true;
     section.innerHTML = `
-      <p class="sub" data-failed hidden>Update failed. Check the running versions and free storage.</p>
-      <p class="sub" data-trial hidden>Checking startup. Wait before changing settings.</p>
+      <p class="sub" data-failed hidden>Update failed. Check free storage.</p>
+      <p class="sub" data-trial hidden>Validating the update.</p>
       <div data-options hidden>
-        <p class="sub">${zigbee
-          ? "Only Zigbee2MQTT will be updated. Choose a compatible signed SolioBridge release or .sbu file."
-          : "System updates include Zigbee2MQTT. The factory kernel and recovery partition stay in place."}</p>
         <div class="actions">
-          <button type="button" id="${zigbee ? "checkZigbeeUpdates" : "checkUpdates"}">Check GitHub Releases</button>
-          <button type="button" id="${zigbee ? "chooseZigbeeUpdate" : "chooseUpdate"}">Choose update package</button>
+          <button type="button" id="${zigbee ? "checkZigbeeUpdates" : "checkUpdates"}">Check for updates</button>
+          <button type="button" id="${zigbee ? "chooseZigbeeUpdate" : "chooseUpdate"}">Choose file</button>
           <input type="file" accept=".sbu" hidden>
         </div>
         <p role="status" class="sub" data-package></p>
         <p role="status" class="sub" data-release></p>
-        <div class="actions" data-releases></div>
+        <div data-releases></div>
       </div>`;
     (zigbee ? gateway : find("updates")).append(section);
     const [button, chooser] = section.querySelectorAll("button");
-    return { scope, section, button, chooser, input: section.querySelector("input"),
+    return { scope, section, button, chooser, input: section.querySelector("input[type=file]"),
+      schedule: scheduleForm(section, scope),
       status: section.querySelector("[data-release]"), list: section.querySelector("[data-releases]"),
       report: text => { section.querySelector("[data-package]").textContent = window.tr(text); } };
   });
+  function scheduleForm(section, scope) {
+    const form = document.createElement("form");
+    form.className = "update-schedule";
+    form.hidden = true;
+    form.innerHTML = `
+      <div class="row">
+        <h2 id="${scope}ScheduleTitle">Automatic updates</h2>
+        <label class="radio-toggle"><input type="checkbox" role="switch" name="enabled"
+          aria-labelledby="${scope}ScheduleTitle" aria-describedby="${scope}ScheduleHelp"></label>
+      </div>
+      <p class="sub" id="${scope}ScheduleHelp">${scope === "system"
+        ? "Updates the system and Zigbee2MQTT, then restarts the bridge."
+        : "Updates only Zigbee2MQTT, then restarts the bridge."}</p>
+      <div class="actions">
+        <div><label for="${scope}ScheduleTime">Daily check</label><bdi id="${scope}ScheduleZone"></bdi></div>
+        <input id="${scope}ScheduleTime" name="time" type="time" required aria-describedby="${scope}ScheduleZone">
+        <button class="primary">Save</button>
+      </div>
+      <p class="sub" data-priority role="status" hidden>Both checks have the same time. System updates take priority.</p>
+      <p class="sub" data-sync hidden>Clock out of sync. Check the time server in General.</p>
+      <p class="sub" role="status" data-result></p>
+      <p class="sub" role="status" data-notice></p>`;
+    section.querySelector("[data-options]").append(form);
+    const { enabled, time } = form.elements;
+    const save = form.querySelector("button"), notice = form.querySelector("[data-notice]");
+    const result = form.querySelector("[data-result]"), zone = form.querySelector("bdi");
+    let saved, synced;
+    const changed = () => saved && (enabled.checked !== saved.enabled || time.value !== saved.time);
+    function controls(locked) {
+      enabled.disabled = locked;
+      time.disabled = locked || !enabled.checked;
+      save.disabled = locked || !changed();
+      form.querySelector("[data-sync]").hidden = synced || !enabled.checked;
+      form.querySelector("[data-priority]").hidden = !enabled.checked || !panels.some(panel =>
+        panel.scope !== scope && panel.schedule.saved?.enabled && panel.schedule.saved.time === time.value);
+    }
+    function render(value, network) {
+      form.hidden = !value;
+      if (!value) { saved = undefined; return; }
+      // Preserve each panel's unsaved edits across status polls.
+      if (!saved || (!changed() && (saved.enabled !== value.enabled || saved.time !== value.time))) {
+        enabled.checked = value.enabled;
+        time.value = value.time;
+        notice.textContent = "";
+      }
+      saved = value;
+      synced = !!network?.synced;
+      zone.textContent = network?.zone || "—";
+      const last = value.last;
+      const message = value.running ? window.tr("Automatic update in progress.") : !last ? "" :
+        last.date + " · " + window.tr({
+          current: "No updates available.", failed: "Automatic update failed.",
+          installing: "Automatic installation started.", skipped: "Automatic update skipped.",
+          updated: "Automatic update installed.",
+          rollback: value.enabled ? "Previous version restored." :
+            "Previous version restored. This schedule is off.",
+        }[last.result]);
+      if (result.textContent !== message) result.textContent = message;
+    }
+    form.oninput = () => {
+      if (!enabled.checked) time.value = saved.time;
+      notice.textContent = changed() ? window.tr("Unsaved changes.") : "";
+      controls(false);
+    };
+    form.onsubmit = async event => {
+      event.preventDefault();
+      if (save.disabled) return;
+      busy(true);
+      try {
+        saved = await submit("schedule", { scope, enabled: enabled.checked, time: time.value });
+        notice.textContent = window.tr("Schedule saved.");
+      } catch (error) {
+        notice.textContent = window.tr(Object.hasOwn(window.deUpdates, error.message) ? error.message :
+          "Save failed. Check connection and free storage.");
+      } finally { busy(false); }
+    };
+    return { render, controls, get saved() { return saved; } };
+  }
   const zigbeePanel = find("zigbeeUpdates");
   toggle.onclick = () => {
     zigbeePanel.hidden = !zigbeePanel.hidden;
     toggle.setAttribute("aria-expanded", String(!zigbeePanel.hidden));
   };
   document.body.insertAdjacentHTML("beforeend", `
-    <dialog id="packageReview" aria-labelledby="packageTitle">
+    <dialog id="packageReview" aria-labelledby="packageTitle" aria-describedby="packageWarning">
       <h2 id="packageTitle">Install update?</h2>
       <p class="sub" id="packageName" translate="no"></p>
-      <dl><dt id="packageComponent"></dt><dd id="packageVersions" translate="no"></dd></dl>
-      <p class="sub">The bridge will restart. Your settings and paired devices will be kept.</p>
+      <dl>
+        <dt id="packageComponent"></dt><dd id="packageVersions" translate="no"></dd>
+        <dt id="packageZigbeeLabel">Zigbee2MQTT</dt><dd id="packageZigbee" translate="no"></dd>
+      </dl>
+      <p class="sub" id="packageWarning">The bridge will restart. Keep power connected.</p>
       <div class="actions">
         <button type="button" id="cancelPackage" autofocus>Cancel</button>
-        <button type="button" class="primary" id="installPackage">Install &amp; restart</button>
+        <button type="button" class="primary" id="installPackage">Install</button>
       </div>
     </dialog>`);
   const review = find("packageReview");
@@ -87,16 +186,20 @@ window.deUpdates = {
   review.onclose = () => { selected = undefined; };
   function busy(value) {
     working = value;
-    for (const {button, chooser, list} of panels) {
-      chooser.disabled = !available || working;
+    const locked = !available || working || panels.some(panel => panel.schedule.saved?.running);
+    find("installPackage").disabled = locked;
+    for (const {button, chooser, list, schedule} of panels) {
+      schedule.controls(locked);
+      chooser.disabled = locked;
       button.disabled = chooser.disabled || !!retryTimer;
-      for (const item of list.children) item.disabled = chooser.disabled;
+      for (const item of list.querySelectorAll("button")) item.disabled = chooser.disabled;
     }
   }
   window.renderUpdates = s => {
     available = s.persistent && !s.updateTrial;
     toggle.hidden = !s.persistent;
-    for (const {section, scope} of panels) {
+    for (const {section, scope, schedule} of panels) {
+      schedule.render(s.updateSchedule?.[scope], s.radio?.network);
       if (scope === "system") section.hidden = !s.persistent;
       section.querySelector("[data-failed]").hidden = !s.updateFailed;
       section.querySelector("[data-trial]").hidden = !s.updateTrial;
@@ -109,14 +212,19 @@ window.deUpdates = {
       method: "POST", redirect: "error", mode: "same-origin", signal: AbortSignal.timeout(45000),
       headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, ...data }),
     });
-    if (response.status === 400) throw Error("Package rejected. Use a newer signed update for this firmware.");
-    if (response.status === 409) throw Error("Wait for gateway startup and try again.");
-    if (response.status === 507) throw Error("Could not save the package. Check free space on the bridge.");
+    if (action === "schedule" && !response.ok) {
+      if (response.status === 400) throw Error("Choose a valid update time.");
+      if (response.status === 409) throw Error("Bridge busy. Try again shortly.");
+      throw Error("Save failed. Check connection and free storage.");
+    }
+    if (response.status === 400) throw Error("Update rejected. Try a newer version.");
+    if (response.status === 409) throw Error("Try again after startup.");
+    if (response.status === 507) throw Error("Could not save the update. Check free storage.");
     if (!response.ok) throw Error();
     return response.json();
   }
   const unavailable = (report, error) => report(Object.hasOwn(window.deUpdates, error.message) ? error.message :
-    "Could not verify the update status. Reconnect and check the running version.");
+    "Update status unknown. Reconnect and check the version.");
   async function readPackage(file) {
     if (!/\.sbu$/i.test(file.name) || !file.size || file.size > 242 * 1048576) throw Error();
     const prefix = new Uint8Array(await file.slice(0, 2048).arrayBuffer());
@@ -141,7 +249,7 @@ window.deUpdates = {
     if (!file) {
       const { id } = await submit("download-package", { signature: pkg.signature, scope });
       for (;;) {
-        await new Promise(resolve => setTimeout(resolve, 1000));
+        await new Promise(resolve => { setTimeout(resolve, 1000); });
         const progress = await submit("download-status", { id });
         if (progress.failed) throw Error();
         if (!progress.running) return id;
@@ -160,7 +268,7 @@ window.deUpdates = {
       const result = await submit("package-chunk", { id, offset, bytes: btoa(raw) });
       offset += block.length;
       if (result.offset !== offset) throw Error();
-      report(window.tr("Saving package…") + " " + Math.floor(100 * offset / length) + "%");
+      report(window.tr("Saving update…") + " " + Math.floor(100 * offset / length) + "%");
     }
     return id;
   }
@@ -169,11 +277,11 @@ window.deUpdates = {
     const { report } = choice;
     review.close();
     busy(true);
-    report(choice.file ? "Saving package…" : "Downloading update…");
+    report(choice.file ? "Saving update…" : "Downloading update…");
     try {
       const id = await stage(choice);
       await submit("install-package", { id });
-      report("Restarting the bridge. Sign in again to check the running version.");
+      report("Restarting the bridge. Sign in again shortly.");
     } catch (error) { unavailable(report, error); busy(false); }
   };
   for (const { scope, chooser, input, button, list, status, report } of panels) {
@@ -183,10 +291,12 @@ window.deUpdates = {
       const result = await submit("inspect-package", { package: pkg, scope });
       selected = { pkg, file, scope, report };
       report("");
-      find("packageName").textContent = file?.name || "SolioBridge " + pkg.tag;
-      find("packageComponent").textContent = window.tr(scope === "system" ? "Bridge system including Zigbee2MQTT" : "Zigbee2MQTT only");
-      find("packageVersions").textContent = result.current + " → " + result.tag +
-        (scope === "system" ? " · Zigbee2MQTT " + result.z2m : "");
+      find("packageName").hidden = !file;
+      find("packageName").textContent = file?.name || "";
+      find("packageComponent").textContent = scope === "system" ? "SolioBridge" : window.tr("Zigbee2MQTT only");
+      find("packageVersions").textContent = result.current + " → " + result.tag;
+      find("packageZigbeeLabel").hidden = find("packageZigbee").hidden = scope !== "system";
+      find("packageZigbee").textContent = result.z2m;
       review.showModal();
     }
     input.onchange = async () => {
@@ -194,20 +304,20 @@ window.deUpdates = {
       input.value = "";
       if (!file) return;
       busy(true);
-      report("Verifying package…");
+      report("Checking file…");
       let pkg;
       try {
         pkg = await readPackage(file);
         await preview(pkg, file);
       } catch (error) {
-        if (!pkg) report("Choose an intact signed .sbu package.");
+        if (!pkg) report("Choose a valid .sbu file.");
         else unavailable(report, error);
       } finally { busy(false); }
     };
     button.onclick = async () => {
       busy(true);
       list.replaceChildren();
-      show("Checking releases…");
+      show("Checking for updates…");
       try {
         const response = await fetch("/updates", {
           method: "POST", redirect: "error", mode: "same-origin", signal: AbortSignal.timeout(22000),
@@ -218,7 +328,7 @@ window.deUpdates = {
           if (!Number.isSafeInteger(retryAfter) || retryAfter < 1 || retryAfter > 86400) throw Error();
           const time = new Date(Date.now() + retryAfter * 1000).toLocaleTimeString(document.documentElement.lang);
           for (const panel of panels) panel.status.textContent =
-            window.tr("GitHub request limit reached. Try again at {time} (local time).").replace("{time}", time);
+            window.tr("Too many checks. Try again at {time} (local time).").replace("{time}", time);
           retryTimer = setTimeout(() => {
             retryTimer = undefined;
             busy(working);
@@ -228,22 +338,29 @@ window.deUpdates = {
         }
         if (!response.ok) throw Error();
         const { state, releases } = await response.json();
-        if (state === "rejected") show("An update failed signature or compatibility checks.");
-        else if (!releases.length) show("No newer compatible stable releases found.");
+        if (state === "rejected") show("Could not verify an update.");
+        else if (!releases.length) show("No updates available.");
         else status.textContent = "";
         for (const release of releases) {
+          const row = document.createElement("div");
+          row.className = "actions row";
+          const versions = document.createElement("bdi");
+          versions.id = scope + "-release-" + release.tag;
+          versions.textContent = release.tag + " · Zigbee2MQTT " + release.z2m;
           const prepare = document.createElement("button");
           prepare.type = "button";
-          prepare.textContent = window.tr("Review update") + " " + release.tag + " · Zigbee2MQTT " + release.z2m;
+          prepare.textContent = window.tr("Review");
+          prepare.setAttribute("aria-describedby", versions.id);
           prepare.onclick = async () => {
             busy(true);
             try { await preview(release); }
             catch (error) { unavailable(report, error); }
             finally { busy(false); }
           };
-          list.append(prepare);
+          row.append(versions, prepare);
+          list.append(row);
         }
-      } catch { show("Could not check GitHub Releases. Try again later."); }
+      } catch { show("Update check failed. Try again later."); }
       finally { busy(false); }
     };
   }

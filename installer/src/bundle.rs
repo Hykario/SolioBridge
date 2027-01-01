@@ -16,6 +16,7 @@ const TOOLS: &[Entry] = resources![
     "linux/bridge_flash.py",
     "linux/bridge_clone.py",
     "linux/bridge_backup.py",
+    "linux/bridge_transfer.py",
     "linux/bridge_backup.cjs",
     "linux/snapshot.cjs",
     "linux/prepare-import.cjs",

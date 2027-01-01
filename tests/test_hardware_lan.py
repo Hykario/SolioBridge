@@ -1,6 +1,7 @@
 """Use a private QEMU DHCP network and reach the board root from the host."""
-import hashlib
 import argparse
+from contextlib import suppress
+import hashlib
 import http.client
 import json
 import os
@@ -101,8 +102,8 @@ def main():
                 except (OSError, http.client.HTTPException):
                     if b"Bridge startup stopped" in log.read_bytes():
                         if args.private_release:
-                            raise SystemExit("Private virtual startup stopped")
-                        raise SystemExit(log.read_text(errors="replace")[-1400:])
+                            raise SystemExit("Private virtual startup stopped") from None
+                        raise SystemExit(log.read_text(errors="replace")[-1400:]) from None
                     continue
                 state = json.loads(body)
                 if code != 200 or state["system"] != "Bridge-MT custom Linux":
@@ -152,10 +153,8 @@ def main():
                 print("Virtual LAN passed", state)
             if args.preview:
                 print(f"Virtual RAM preview http://127.0.0.1:{port}/health (30 minutes)", flush=True)
-                try:
+                with suppress(subprocess.TimeoutExpired):
                     vm.wait(timeout=1800)
-                except subprocess.TimeoutExpired:
-                    pass
         finally:
             if vm.poll() is None:
                 vm.terminate()

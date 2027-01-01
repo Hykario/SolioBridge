@@ -7,8 +7,11 @@ let id;
 module.exports = function softwareId() {
   if (id) return id;
   const hash = crypto.createHash("sha256");
-  for (const name of fs.readdirSync(__dirname).filter(n => /\.(cjs|js|mjs|html|sh)$/.test(n)).sort()) {
+  const sources = fs.readdirSync(__dirname).filter(name =>
+    name === "dashboard.json" || /\.(cjs|js|mjs|html|css|sh)$/.test(name));
+  for (const name of sources.sort()) {
     hash.update(name + "\0").update(asset(name));
   }
-  return id = hash.digest("hex").slice(0, 16);
+  id = hash.digest("hex").slice(0, 16);
+  return id;
 };

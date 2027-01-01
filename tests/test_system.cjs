@@ -30,6 +30,7 @@ const key = () => crypto.generateKeyPairSync("ec", {namedCurve:"prime256v1"})
   .privateKey.export({format:"pem", type:"pkcs8"});
 const ieee = "0x0807060504030201";
 const cfg = { port:"/dev/ttyS8", mode:"standalone", password:"fixture-only" };
+const sensor = {address:"00:00:5E:00:53:55", key:"ba".repeat(16), counter:1122867};
 function fixture(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "solio-"));
   t.after(() => fs.rmSync(dir, {recursive:true, force:true}));
@@ -65,6 +66,7 @@ test("Installer recovery JSON imports through the dashboard using the same priva
   assert.equal(capture(dir, pem, options.yaml), null);
   fs.mkdirSync(app, {recursive:true});
   fs.writeFileSync(path.join(space,"volume"), "bridge-mt-v1\n");
+  fs.writeFileSync(path.join(space,"wireless.json"), JSON.stringify({wifi:true, bluetooth:true, sensors:[sensor]}));
   const setup = JSON.parse(box.open(capture(dir, pem, options.yaml)));
   assert.deepEqual(setup.settings, defaults);
   assert.equal(setup.zigbee, null);
@@ -75,6 +77,7 @@ test("Installer recovery JSON imports through the dashboard using the same priva
   const download = JSON.stringify(capture(dir, pem, options.yaml));
   assert.doesNotMatch(download,/secret fixture|battery|network_key/);
   const payload = JSON.parse(box.open(JSON.parse(download)));
+  assert.ok(!JSON.stringify(payload).includes(sensor.key));
   const {reseal} = require("../linux/prepare-import.cjs");
   const original = {id:"same device", box};
   const fresh = {id:original.id, box:protectedBackup(key())};
@@ -177,9 +180,13 @@ test("An interrupted commit finishes before launch on next boot", t => {
 });
 test("Diagnostics only carry service categories and software identifiers", () => {
   const secret="fixturePw DEV-233 192.0.2.1 wlan.local 2001:db8::1 aa:bb:cc:dd:ee:ff";
-  const data=report({logs:["01:02:03  Z2M  failed mqtt://user:"+secret,"01:02:04  "+secret],
-    build:secret, version:secret, phase:"Running", broker:secret, config:{password:secret}, radio:{bindkey:secret}});
+  const data=report({logs:["01:02:03  Z2M  failed mqtt://user:"+secret,"01:02:04  "+secret,
+    "01:02:05  Radio  Rejected bindkey " + sensor.key],
+    build:secret, version:secret, phase:"Running", broker:secret, config:{password:secret},
+    radio:{bluetooth:{bthome:{saved:[sensor]}}}});
   assert.doesNotMatch(JSON.stringify(data), /fixturePw|DEV-233|192\.0|wlan|db8|aa:bb|mqtt:|bindkey/);
+  assert.ok(!JSON.stringify(data).includes(sensor.key));
+  assert.deepEqual(data.recent[2], {time:"01:02:05", source:"Radio", event:"Activity"});
   assert.equal(data.recent[0].event,"Error");
   assert.equal(data.gateway,"Running");
   assert.match(data.software, /^[0-9a-f]{16}$/);

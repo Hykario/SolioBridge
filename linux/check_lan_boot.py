@@ -57,5 +57,5 @@ if __name__ == "__main__":
         address = str(ipaddress.IPv4Address(socket.gethostbyname(args.host)))
         kind, version = check(address)
     except (OSError, ValueError) as error:
-        raise SystemExit(f"Unconfirmed: {error}")
+        raise SystemExit(f"Unconfirmed: {error}") from None
     print(address, kind, version)

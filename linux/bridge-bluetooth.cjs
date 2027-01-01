@@ -22,7 +22,9 @@ function capture() {
     else { failed = true; child.kill(); }
   });
   child.on("error", () => { failed = true; });
-  const closed = new Promise(resolve => child.once("close", (_, signal) => resolve(signal)));
+  const closed = new Promise(resolve => {
+    child.once("close", (_, signal) => resolve(signal));
+  });
   return async () => {
     child.kill();
     return await closed === "SIGTERM" && !failed ? advertisements(dump) : null;

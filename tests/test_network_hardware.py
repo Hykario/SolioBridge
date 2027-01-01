@@ -65,7 +65,7 @@ def wait_recovery(targets, cert, seconds, check=probe, sleep=time.sleep, now=tim
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         while now() < deadline:
-            for ip, online in zip(targets, pool.map(available, targets)):
+            for ip, online in zip(targets, pool.map(available, targets), strict=True):
                 missed[ip] = 0 if online else missed[ip] + 1
                 if missed[ip] >= 2:
                     interrupted.add(ip)
@@ -117,11 +117,12 @@ def main():
                 probe(ip, 8080, cert, "/data", 401)
                 check_redirect(ip)
 
-                def observe(sample, devices):
+                def observe(sample, devices, *, link=dev, after_outage=repeat):
                     nonlocal previous
                     try:
-                        previous = verify(sample, devices, dev, addresses, macs, args.security, args.static,
-                                          previous, args.watch if repeat and dev == "wlan0" else None)
+                        watch = args.watch if after_outage and link == "wlan0" else None
+                        previous = verify(sample, devices, link, addresses, macs, args.security,
+                                          args.static, previous, watch)
                     except ValueError as exc:
                         raise SystemExit(str(exc)) from None
 

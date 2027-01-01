@@ -5,9 +5,21 @@ const crypto = require("node:crypto");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { signRelease, signPackage } = require("./sign-update.cjs");
-const { names } = require("../linux/app-update.cjs");
+const { signRelease, signPackage, signDevelopment, applicationFiles } = require("./sign-update.cjs");
 const { target, verify } = require("../linux/updates.cjs");
+
+test("personal firmware requires a beta or RC tag, while release signing requires a stable tag", () => {
+  const { privateKey, publicKey } = crypto.generateKeyPairSync("ed25519");
+  const pin = publicKey.export({ type: "spki", format: "pem" });
+  for (const tag of ["v1.2.1", "v9.9.9", "v1.2.1-beta.0", "v1.2.1-rc.01"]) {
+    assert.throws(() => signDevelopment(tag, "unused", privateKey, { version: tag, publicKey: pin }), /beta or RC/);
+  }
+  for (const tag of ["v1.2.1-beta.1", "v1.2.1-rc.2"]) {
+    assert.throws(() => signRelease(tag, "unused", privateKey, { version: tag, publicKey: pin }), /release tag/);
+    assert.throws(() => signDevelopment(tag, "unused", privateKey, { version: "v1.2.1", publicKey: pin }),
+      /Wrong firmware version/);
+  }
+});
 
 test("the signer refuses a missing or changed Matter worker before packaging", t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "solio-worker-"));
@@ -21,7 +33,7 @@ test("the signer refuses a missing or changed Matter worker before packaging", t
   const paths = require("../installer/firmware.json");
   assert.equal(paths["matter.mjs"], "opt/matter.mjs");
   fs.writeFileSync(path.join(root, "installer/firmware.json"), JSON.stringify({"matter.mjs":paths["matter.mjs"]}));
-  for (const name of names) fs.writeFileSync(path.join(root, "linux", name), "// fixture");
+  for (const name of applicationFiles) fs.writeFileSync(path.join(root, "linux", name), "// fixture");
   fs.writeFileSync(path.join(root, "linux/matter/SHA256SUMS"), "0".repeat(64) + "  matter.mjs\n");
   const sign = () => signPackage(trust.version, output, privateKey, trust, root);
   assert.throws(sign, /matter\.mjs/);

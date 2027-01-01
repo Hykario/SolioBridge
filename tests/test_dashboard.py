@@ -24,7 +24,7 @@ def check_lab(page):
     expect(page.locator("#logs")).to_contain_text("System")
     page.go_back()
     active(page, "diagnostics")
-    page.click("#theme")
+    page.get_by_role("switch", name="Dark mode").check()
     page.reload()
     expect(page.locator("html")).to_have_class(re.compile(r"\bdark\b"))
     active(page, "diagnostics")
@@ -38,7 +38,7 @@ def check_lab(page):
 
     dark = tile_colors()
     assert dark
-    page.click("#theme")
+    page.get_by_role("switch", name="Dark mode").uncheck()
     for (icon, background), (light_icon, light_background) in zip(dark, tile_colors(), strict=True):
         assert icon != light_icon and background != light_background, (icon, background)
     visit(page, "updates")
@@ -73,15 +73,16 @@ if __name__ == "__main__":
         check_lab(page)
         with page.expect_download() as dl:
             page.click("#backup")
-        page.on("dialog", lambda d: d.accept())
         page.set_input_files("#upload", dl.value.path())
+        page.click("#confirmAction")
         expect(page.locator("#message")).to_contain_text("Settings saved", timeout=30000)
         visit(page, "gateway")
         expect(page.locator('[name="port"]')).to_have_value(state["config"]["port"])
         visit(page, "activity")
-        page.click("#pause")
-        expect(page.locator("#pause")).to_have_text("Resume")
-        page.click("#pause")
+        live = page.get_by_role("switch", name="Live")
+        live.uncheck()
+        expect(live).not_to_be_checked()
+        live.check()
         assert not errors, errors
         assert call()["config"] == state["config"]
         print("Dashboard layout, theme, backup download, restore and pause passed")

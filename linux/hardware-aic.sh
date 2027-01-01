@@ -27,4 +27,4 @@ for name in aic_load_fw aic8800_fdrv; do
 done
 cp -r "$temp/fw/aic8800D80" "$temp/LICENSE" "$out/"
 cd "$out"
-sha256sum *.ko aic8800D80/* > SHA256SUMS
+sha256sum -- *.ko aic8800D80/* > SHA256SUMS

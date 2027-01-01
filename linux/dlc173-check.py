@@ -55,6 +55,8 @@ def check_kernel(data, image, tree):
 
 
 def main():
+    from overlay import LAB_ASSETS
+
     manifest = BUILD / "offline-review.json"
     manifest.unlink(missing_ok=True)
     kernel = BUILD / "uImage.xz-unsigned"
@@ -66,8 +68,9 @@ def main():
     root_hash = hashlib.sha256(root.read_bytes()).hexdigest()
     require(f"{root_hash}  root.squashfs" in (root.parent / "SHA256SUMS").read_text().splitlines(),
             "Root checksum mismatch")
-    for src, name in [("board-init", "linuxrc"), ("manager.cjs", "opt/manager.cjs"),
-                      ("gateway-settings.cjs", "opt/gateway-settings.cjs")]:
+    sources = {"board-init": "linuxrc", "board-selftest.sh": "opt/board-selftest.sh"}
+    sources.update({name: f"opt/{name}" for name in LAB_ASSETS})
+    for src, name in sources.items():
         content = subprocess.check_output(["unsquashfs", "-cat", root, name])
         require(content == (HERE / src).read_bytes(), f"Rebuild root for {name}")
     report = {

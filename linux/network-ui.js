@@ -2,11 +2,7 @@
 window.deNetwork = {
   "Cable connected": "Kabel verbunden",
   "Cable disconnected": "Kein Kabel angeschlossen",
-  "Bridge-MT V1.1 · Wi-Fi": "Bridge-MT V1.1 · WLAN",
-  "Bridge-MT V1.1 · Setup": "Bridge-MT V1.1 · Einrichtung",
-  "Wi-Fi unavailable": "WLAN nicht verfügbar",
   "Wi-Fi unavailable.": "WLAN nicht verfügbar.",
-  "Wi-Fi disabled": "WLAN deaktiviert",
   "Connected": "Verbunden",
   "Not connected": "Nicht verbunden",
   "Waiting for an IPv4 address": "Warte auf eine IPv4-Adresse",
@@ -14,17 +10,16 @@ window.deNetwork = {
   "Saved network": "Gespeichertes Netzwerk",
   "Switching networks resets Wi-Fi addressing to DHCP.": "Beim Netzwerkwechsel wird WLAN auf DHCP zurückgesetzt.",
   "Scanning for networks…": "Suche nach Netzwerken…",
-  "Networks refresh automatically.": "Die Netzwerkliste wird automatisch aktualisiert.",
-  "No networks found. Choose Other network to enter an SSID.": "Keine Netzwerke gefunden. Wähle „Anderes Netzwerk“, um eine SSID einzugeben.",
+  "No networks found.": "Keine Netzwerke gefunden.",
   "Use the secure SolioBridge connection.": "Verwende die sichere SolioBridge-Verbindung.",
-  "Joining Wi-Fi… If setup closes, reconnect to your router and open SolioBridge at its new IP address.":
-    "Verbinde mit dem WLAN… Wenn die Einrichtung endet, verbinde dich wieder mit deinem Router und öffne SolioBridge über die neue IP-Adresse.",
+  "Joining Wi-Fi…": "WLAN wird verbunden…",
   "Connection interrupted. Check the bridge’s network address.": "Verbindung unterbrochen. Prüfe die Netzwerkadresse der Bridge.",
   "Use an SSID of 1–32 bytes.": "Verwende eine SSID mit 1–32 Byte.",
   "Use 8–63 bytes or 64 hexadecimal digits.": "Verwende 8–63 Byte oder 64 Hexadezimalziffern.",
   "Use 8–63 bytes.": "Verwende 8–63 Byte.",
-  "Forget the saved Wi-Fi network and disconnect from it?": "Gespeichertes WLAN löschen und Verbindung trennen?",
-  "Wi-Fi will return to DHCP.": "WLAN wird auf DHCP zurückgesetzt.",
+  "Forget network?": "Netzwerk entfernen?",
+  "Wi-Fi will disconnect.": "Die WLAN-Verbindung wird getrennt.",
+  "Wi-Fi will disconnect and return to DHCP.": "WLAN wird getrennt und auf DHCP zurückgesetzt.",
   "Wi-Fi scan failed. Try again.": "WLAN-Suche fehlgeschlagen. Versuche es erneut.",
   "Setup Wi-Fi unavailable. Reconnect Ethernet.": "Einrichtungsnetz nicht verfügbar. Schließe das Netzwerkkabel wieder an.",
   "Waiting for a Wi-Fi address.": "Warte auf eine WLAN-Adresse.",
@@ -41,25 +36,23 @@ window.deNetwork = {
   "Radio service unavailable.": "Funkdienst nicht verfügbar.",
   "Static": "Statisch",
   "Temporary DHCP": "Vorübergehend DHCP",
-  "Automatic · DHCP": "Automatisch · DHCP",
+  "Automatic": "Automatisch",
   "DHCP → Static": "DHCP → Statisch",
   "Static → DHCP": "Statisch → DHCP",
-  "Ethernet IPv4 settings": "IPv4-Einstellungen für Ethernet",
-  "Wi-Fi IPv4 settings": "IPv4-Einstellungen für WLAN",
+  "Ethernet network details": "Ethernet-Netzwerkdetails",
+  "Wi-Fi network details": "WLAN-Netzwerkdetails",
   "Use a prefix from 1 to 30 or a matching subnet mask.": "Verwende ein Präfix von 1 bis 30 oder eine passende Subnetzmaske.",
   "Choose a usable IPv4 host outside the 192.168.4.0/24 setup subnet.": "Wähle eine nutzbare IPv4-Adresse außerhalb des Einrichtungsnetzes 192.168.4.0/24.",
   "Ethernet and Wi-Fi need different addresses.": "Ethernet und WLAN benötigen unterschiedliche Adressen.",
   "Use a different host on the same subnet for the gateway.": "Verwende für das Gateway eine andere Adresse im selben Subnetz.",
   "Enter one or two DNS addresses separated by a comma or space.": "Gib eine oder zwei DNS-Adressen ein, getrennt durch Komma oder Leerzeichen.",
   "Confirmation expired": "Bestätigungsfrist abgelaufen",
-  "Reconnect using the previous settings if you did not confirm the change.": "Falls du die Änderung nicht bestätigt hast, verbinde dich wieder mit den vorherigen Einstellungen.",
-  "Open the new address in another tab and sign in to check it. Without confirmation the previous settings return automatically.":
-    "Öffne die neue Adresse in einem anderen Tab und melde dich zur Prüfung an. Ohne Bestätigung gelten wieder die vorherigen Einstellungen.",
-  "Check your router for the new DHCP address and sign in there. Without confirmation the previous settings return automatically.":
-    "Suche im Router nach der neuen DHCP-Adresse und melde dich dort an. Ohne Bestätigung gelten wieder die vorherigen Einstellungen.",
+  "Reconnect at the previous address.": "Verbinde dich über die bisherige Adresse.",
+  "Confirm to keep this address.": "Bestätige die neue Adresse.",
+  "Sign in at the new address to confirm.": "Melde dich zur Bestätigung unter der neuen Adresse an.",
+  "Find the new address on your router and sign in.": "Suche die neue Adresse im Router und melde dich dort an.",
   "Finish verifying the current change first.": "Prüfe zuerst die aktuelle Änderung.",
   "The saved static address is unavailable. Apply and confirm to keep DHCP.": "Die gespeicherte statische Adresse ist nicht verfügbar. Übernimm und bestätige DHCP, um es beizubehalten.",
-  "Your router assigns the address and DNS servers. The address may change.": "Dein Router weist Adresse und DNS-Server zu. Die Adresse kann sich ändern.",
   "Use a prefix from 1 to 30 or a contiguous subnet mask.": "Verwende ein Präfix von 1 bis 30 oder eine zusammenhängende Subnetzmaske.",
   "Use a unicast IPv4 address outside the setup network (192.168.4.0/24).": "Verwende eine IPv4-Unicast-Adresse außerhalb des Einrichtungsnetzes (192.168.4.0/24).",
   "The network and broadcast addresses cannot be assigned.": "Netzwerk- und Broadcast-Adresse können nicht zugewiesen werden.",
@@ -84,10 +77,11 @@ window.deNetwork = {
   "Bridge time": "Uhrzeit der Bridge",
   "Time zone": "Zeitzone",
   "Host name": "Hostname",
-  "NTP server (optional)": "NTP-Server (optional)",
+  "Time server (optional)": "Zeitserver (optional)",
+  "Time sync": "Zeitsynchronisierung",
   "Synchronized": "Synchronisiert",
   "Waiting for synchronization": "Warten auf Synchronisierung",
-  "Waiting for mDNS": "Warten auf mDNS",
+  "Pending": "Ausstehend",
   "Disabled": "Deaktiviert",
   "Enter a host name with letters, digits and internal hyphens.":
     "Gib einen Hostnamen aus Buchstaben, Ziffern und Bindestrichen im Inneren ein.",
@@ -95,15 +89,9 @@ window.deNetwork = {
   "Enter an NTP server name or IPv4 address, or leave it empty.":
     "Gib einen NTP-Servernamen oder eine IPv4-Adresse ein oder lasse das Feld leer.",
   "Network and time settings saved.": "Netzwerk- und Zeiteinstellungen gespeichert.",
-  "Save name and time": "Name und Uhrzeit speichern",
-  "Leave the server blank to disable NTP. The time zone applies to new service events.":
-    "Lasse das Serverfeld leer, um NTP zu deaktivieren. Die Zeitzone gilt für neue Dienstereignisse.",
-  "This name is in use. The bridge added a number to its local address.":
-    "Dieser Name wird bereits verwendet. Die Bridge hat eine Nummer an die lokale Adresse angehängt.",
-  "A rename keeps the same certificate. Verify its fingerprint before signing in again.":
-    "Das Zertifikat bleibt beim Umbenennen gleich. Prüfe vor der nächsten Anmeldung den Fingerabdruck.",
-  "Name changed. Reopen the bridge by IP to check the local address.":
-    "Name geändert. Öffne die Bridge über ihre IP-Adresse, um die lokale Adresse zu prüfen.",
+  "Name taken. A number was added.": "Name vergeben. Eine Nummer wurde ergänzt.",
+  "After renaming, verify the certificate fingerprint.": "Prüfe nach dem Umbenennen den Zertifikatsfingerabdruck.",
+  "Reconnect by IP address": "Über die IP-Adresse neu verbinden",
 };
 (() => {
   const tr = text => window.tr ? window.tr(text) : text;
@@ -114,13 +102,10 @@ window.deNetwork = {
   let saved;
   function mount(send) {
     for (const dev of ["eth0", "wlan0"]) {
-      const list = dev === "eth0" ? byId("wiredAddress").parentElement : document.createElement("dl");
-      if (dev === "wlan0") {
-        list.className = "managed-only";
-        byId("wifiNetworks").before(list);
-      }
+      const list = byId(dev + "IPv4").querySelector("dl");
       const labels = { mac: "MAC address", ipv6: "IPv6 addresses" };
       if (dev === "wlan0") labels.security = "Wi-Fi security";
+      else labels.resolver = "DNS server";
       for (const [key, title] of Object.entries(labels)) {
         const label = document.createElement("dt"), value = document.createElement("dd");
         label.textContent = tr(title);
@@ -135,19 +120,22 @@ window.deNetwork = {
     section.innerHTML =
       '<h2>Local name and clock</h2><dl>' +
       '<dt>Local address</dt><dd><a id="localAddress"></a></dd>' +
-      '<dt>Bridge time</dt><dd id="bridgeTime"></dd><dt>NTP</dt><dd id="ntpStatus"></dd></dl>' +
-      '<p id="nameConflict" class="sub" hidden>This name is in use. The bridge added a number to its local address.</p>' +
+      '<dt>Bridge time</dt><dd id="bridgeTime"></dd><dt>Time sync</dt><dd id="ntpStatus"></dd></dl>' +
+      '<p id="nameConflict" class="sub" hidden>Name taken. A number was added.</p>' +
       '<div class="fields"><label>Host name<input id="localHostname" maxlength="63" autocapitalize="off" spellcheck="false"></label>' +
-      '<label>Time zone<select id="localZone"></select></label>' +
-      '<label>NTP server (optional)<input id="localNtp" maxlength="253" autocapitalize="off" spellcheck="false"></label></div>' +
-      '<p class="sub">Leave the server blank to disable NTP. The time zone applies to new service events.</p>' +
-      '<p class="sub">A rename keeps the same certificate. Verify its fingerprint before signing in again.</p>' +
-      '<div class="actions"><button type="button" class="primary" id="saveNetwork">Save name and time</button></div>' +
+      '<label>Time zone<select id="localZone"></select></label></div>' +
+      '<p class="sub" id="renameNotice" hidden>After renaming, verify the certificate fingerprint.</p>' +
+      '<details class="advanced"><summary>Advanced</summary><div class="editor">' +
+      '<label>Time server (optional)<input id="localNtp" maxlength="253" autocapitalize="off" spellcheck="false"></label></div></details>' +
+      '<div class="actions"><button type="button" class="primary" id="saveNetwork">Save</button></div>' +
       '<p class="sub" id="nameChanged" role="status" hidden></p>';
     for (const node of section.querySelectorAll("h2, dt, p, label, button")) {
       if (node.firstChild?.nodeType === Node.TEXT_NODE) node.firstChild.data = tr(node.firstChild.data);
     }
     byId("general").append(section);
+    byId("localHostname").oninput = () => {
+      byId("renameNotice").hidden = byId("localHostname").value.trim().toLowerCase() === saved.hostname;
+    };
     const zones = ["UTC", ...(Intl.supportedValuesOf?.("timeZone") || ["Europe/Berlin"])];
     for (const zone of zones) byId("localZone").add(new Option(zone, zone));
     byId("saveNetwork").onclick = async () => {
@@ -156,13 +144,13 @@ window.deNetwork = {
       const ntp = byId("localNtp").value.trim().toLowerCase();
       const reconnect = hostname !== saved.hostname && location.hostname.endsWith(".local");
       if (await send({ action: "network", hostname, zone, ntp }) && reconnect) {
-        put("nameChanged", tr("Name changed. Reopen the bridge by IP to check the local address.") +
+        put("nameChanged", tr("Reconnect by IP address") +
           " " + [...saved.links.eth0.ipv4, ...saved.links.wlan0.ipv4].join(" · "));
         byId("nameChanged").hidden = false;
       }
     };
   }
-  window.renderNetwork = (radio, send) => {
+  window.renderNetwork = (radio, send, dns) => {
     const info = radio?.network;
     if (!info) return;
     if (!byId("localNetwork")) mount(send);
@@ -172,8 +160,9 @@ window.deNetwork = {
       put(dev + "-ipv6", link.ipv6.join(" · ") || "—");
     }
     put("wlan0-security", radio.wifi.security || "—");
+    put("eth0-resolver", radio.ipv4?.eth0?.dns || dns || "—");
     const name = info.name + ".local";
-    put("localAddress", info.mdns ? name : tr("Waiting for mDNS"));
+    put("localAddress", info.mdns ? name : tr("Pending"));
     if (info.mdns) byId("localAddress").href = "https://" + name + "/";
     else byId("localAddress").removeAttribute("href");
     byId("nameConflict").hidden = info.name === info.hostname;
@@ -181,6 +170,7 @@ window.deNetwork = {
     put("ntpStatus", tr(!info.ntp ? "Disabled" : info.synced ? "Synchronized" : "Waiting for synchronization"));
     if (!saved || saved.hostname !== info.hostname || saved.zone !== info.zone || saved.ntp !== info.ntp) {
       byId("localHostname").value = info.hostname;
+      byId("renameNotice").hidden = true;
       byId("localZone").value = info.zone;
       if (!byId("localZone").value) byId("localZone").add(new Option(info.zone, info.zone, true, true));
       byId("localNtp").value = info.ntp;

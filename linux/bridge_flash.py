@@ -3,14 +3,12 @@
 import argparse
 from dataclasses import dataclass
 import hashlib
-import ipaddress
 from pathlib import Path
-import re
 import stat
 
 import bridge_data as data
-from bridge_backup import RUN, channel, stage_file, stage_helper
 from bridge_clone import OFFSET, SIZE, check_kernel, check_layout, stock_size
+from bridge_transfer import RUN, stage_file, start_staging
 from bridge_trial import Console, health, load_image, load_public, open_port
 from verify_backup import verify
 
@@ -124,18 +122,8 @@ def plan(folder, previous=None, *, current_data=None):
 def stage(board, ip, job):
     # The new root supplies Node for TLS. Do not start any gateway services.
     build = board.mount_image(ip, job.custom)
-    for fs, subdir in [
-        ("proc", "proc"),
-        ("sysfs", "sys"),
-        ("devtmpfs", "dev"),
-        ("tmpfs -o size=140m,mode=700", "run"),
-    ]:
-        board.shell(f"mount -t {fs} none /tmp/trial/{subdir}")
-    stage_helper(board)
-    with channel(board, ip, "stage") as conn:
-        conn.sendall(job.original)
-        conn.unwrap().close()
-    board._verify(f"{RUN}/original", hashlib.sha256(job.original).hexdigest())
+    start_staging(board, ip, job.original)
+    board.verify_digest(f"{RUN}/original", hashlib.sha256(job.original).hexdigest())
     return build
 
 
@@ -201,12 +189,13 @@ def finish_restore(board, ip, folder, job, saved):
     _write_restore(board, ip, folder, job, saved)
 
 
-def run_staged(board, ip, folder, previous, job, action):
+def run_staged(board, ip, folder, previous, job, action) -> None:
     """After first persistent boot, treat live p8 as data, never as stock."""
     if not data.persistent(folder):
         if previous and data.persistent(previous):
             raise ValueError("A persistent upgrade needs a persistent release archive")
-        return execute(board, job, action)
+        execute(board, job, action)
+        return
     if action in ("restore", "check-restore"):
         saved = rehearse_restore(board, ip, folder, job)
         if action == "restore":
@@ -216,29 +205,18 @@ def run_staged(board, ip, folder, previous, job, action):
     if not (previous and data.persistent(previous)):
         # First use: p8 must still be byte-for-byte identical to both stock reads.
         data.guard(board)
-        return execute(board, job, action)
+        execute(board, job, action)
+        return
     saved = data.snapshot(board, ip, folder)
     _check_volume(folder, saved)
     execute(board, plan(folder, previous, current_data=saved), action)
 
 
-def restart(board, build=None):
-    board.uart.reset_input_buffer()
-    board.uart.write(b"reboot -f\r")
-    boot = board._read(rb"Starting kernel \.\.\.", 45, "normal boot")
-    if b"[U-Boot] Authenticate pass!" not in boot:
-        raise ValueError("Kernel authentication not confirmed")
-    if build is None:
+def restart(board: Console, build: str | None = None):
+    ip = board.reboot(build)
+    if ip is None:
         print("Factory kernel started. Check the stock console after startup.")
-        return
-    state = board._read(rb"Bridge-MT (?:DHCP|STATIC) eth0 [0-9.]+\r*\n", 150, "wired address")
-    if f"BRIDGE_STOCK_ROOT build={build} kernel=6.1.111-rt42".encode() not in state:
-        raise ValueError("Missing custom root marker")
-    ip = str(
-        ipaddress.IPv4Address(
-            re.search(rb"Bridge-MT (?:DHCP|STATIC) eth0 ([0-9.]+)", state)[1].decode()
-        )
-    )
+        return None
     print(f"Booted {build} at http://{ip}:8082/health", flush=True)
     result = health(ip, build)
     print(result["gateway"], "MQTT", result["broker"])
@@ -281,14 +259,13 @@ def main():
     transport = args.backup / "transport/root.squashfs"
     bootstrap = load_public(transport) if transport.exists() else None
     with open_port(args.port) as uart:
-        board = Console(uart)
+        board = Console(uart, bootstrap=bootstrap)
         print(
             f"Mode {action}. Connect wired LAN and power-cycle the bridge now.",
             flush=True,
         )
         board.boot(recovery=True)
         ip = board.prepare()
-        board.bootstrap = bootstrap
         print("Read-only recovery boot confirmed. Staging both payloads.", flush=True)
         build = stage(board, ip, job)
         run_staged(board, ip, args.backup, args.previous, job, action)

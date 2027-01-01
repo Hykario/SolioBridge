@@ -2,9 +2,9 @@
 
 ## Receive BTHome v2 readings
 
-On a personalized Bridge-MT V1.1 build, sign in over Ethernet or your home Wi-Fi. Open **Integrations → Bluetooth**, enable Bluetooth and choose **Scan for BLE devices**. A sensor must advertise during the five-second scan. A device in the general BLE list may use a different protocol.
+On a personalized Bridge-MT V1.1 build, sign in over Ethernet or your home Wi-Fi. Open **Integrations → Bluetooth**, turn on Bluetooth and select **Scan**. A sensor must advertise during the five-second scan. Devices in the general Bluetooth list may use a different protocol.
 
-1. Under **BTHome sensors**, choose the matching Bluetooth address. For an encrypted sensor, enter its own 32-digit hexadecimal bindkey. **Save sensor** checks a recent advertisement before storing anything. Check the key and scan again if the sensor is rejected.
+1. Under **BTHome sensors**, choose the matching Bluetooth address in **Nearby sensor**. For an encrypted sensor, enter its own 32-digit hexadecimal bindkey. **Save sensor** checks a recent advertisement before storing anything. Check the key and scan again if the sensor is rejected.
 2. Verify the readings and observation time. With at least one selection, the bridge repeats five-second scans with a short variable pause. Brief events can be missed. The decoder handles common measurements such as battery, temperature, humidity, pressure, illuminance, voltage and motion. See the [object table](bthome.cjs) for supported fields. Parsing stops at an unknown object.
 3. Check the configured MQTT broker. A saved sensor with address `00:00:5E:00:53:55` publishes non-retained JSON on `soliobridge/bthome/00005E005355`. Each message contains the latest accepted sample from a scan. The `at` field uses the bridge clock in milliseconds since the Unix epoch. MQTT and the dashboard use the same units.
 
@@ -20,7 +20,7 @@ Selections and keys live in root-only `/bridgemax/wireless.json` on p8. The dash
 
 The local Matter bridge is included in the installed firmware and [full system updates](recovery.md#dashboard-updates). Updating Zigbee2MQTT alone leaves the Matter worker unchanged. RAM trials lack the persistent storage needed to keep a pairing.
 
-Connect the installed bridge to Ethernet or home Wi-Fi. Under **Integrations → MQTT broker**, enable **Run Mosquitto on this gateway** and save. Use a controller that accepts Matter developer devices. The bridge uses [matter.js](https://github.com/matter-js/matter.js) directly. Zigbee2MQTT keeps exclusive control of the MG24.
+Connect the installed bridge to Ethernet or home Wi-Fi. Under **Integrations → MQTT broker**, turn on **Local broker** and select **Save & restart**. Use a controller that accepts Matter developer devices. The bridge uses [matter.js](https://github.com/matter-js/matter.js) directly. Zigbee2MQTT keeps exclusive control of the MG24.
 
 1. Open **Integrations → Matter**. If the list is empty, follow **Zigbee2MQTT** to pair a supported device or **Bluetooth** to save a BTHome sensor.
 2. Search the quick list by device name, type or source. **Shared** shows what your controller can access. **Available** shows what you can add. Turn on **Share** beside a device or reading. The first selection starts Matter. Each change saves immediately and restarts the Matter worker.

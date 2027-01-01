@@ -1,16 +1,19 @@
 """Try the Bridge-MT stock-kernel root in RAM over UART and trusted wired LAN."""
 
 import argparse
+from contextlib import suppress
 import hashlib
 import ipaddress
 import json
 from pathlib import Path
 import re
 import secrets
+from shlex import quote
 import socket
 import time
 
 from bridge_clone import ROOT, replacement
+from bridge_transfer import start_staging
 from check_lan_boot import get
 
 
@@ -106,10 +109,9 @@ def health(ip, build, timeout=150):
 
 
 class Console:
-    bootstrap = None
-
-    def __init__(self, uart):
+    def __init__(self, uart, *, bootstrap: bytes | None = None):
         self.uart = uart
+        self.bootstrap = bootstrap
 
     def _read(self, pattern, timeout, stage, poll=None):
         # Keep serial contents in memory. Never print an environment or a shell log.
@@ -174,7 +176,22 @@ class Console:
             if not found:
                 raise ValueError("Unconfirmed kernel authentication or read-only root")
 
-    def shell(self, line, timeout=10):
+    def reboot(self, build: str | None = None) -> str | None:
+        """Check kernel authentication and return the wired address for a custom root."""
+        self.uart.reset_input_buffer()
+        self._send(b"reboot -f\r")
+        boot = self._read(rb"Starting kernel \.\.\.", 45, "normal boot")
+        if b"[U-Boot] Authenticate pass!" not in boot:
+            raise ValueError("Kernel authentication not confirmed")
+        if build is None:
+            return None
+        address = rb"Bridge-MT (?:DHCP|STATIC) eth0 ([0-9.]+)\r*\n"
+        state = self._read(address, 150, "wired address")
+        if f"BRIDGE_STOCK_ROOT build={build} kernel=6.1.111-rt42".encode() not in state:
+            raise ValueError("Missing custom root marker")
+        return str(ipaddress.IPv4Address(re.search(address, state)[1].decode()))
+
+    def shell(self, line: str, timeout: int = 10) -> str:
         """Run one checked line, including on an already-open maintenance prompt."""
         if not line.isascii() or not line.isprintable():
             raise ValueError("Expected one printable ASCII command")
@@ -192,10 +209,8 @@ class Console:
     def quiet_console(self):
         # A late kernel line can interrupt the first reply. Do not retry
         # the mount. Verify its effect with a distinct read-only response.
-        try:
+        with suppress(ValueError, TimeoutError):
             self.shell("mount -t proc proc /proc && dmesg -n 3")
-        except (ValueError, TimeoutError):
-            pass
         if self.shell(
             'test "$(cat /proc/1/comm)" = sh && '
             """test "$(grep -c '^proc /proc proc ' /proc/mounts)" = 1 && """
@@ -248,8 +263,8 @@ class Console:
             raise ValueError("Expected a private IPv4 lease on the trusted LAN")
         return str(ip)
 
-    def _verify(self, path, digest):
-        if self.shell(f"sha256sum {path}", timeout=90).split() != [digest, path]:
+    def verify_digest(self, path: str, digest: str) -> None:
+        if self.shell(f"sha256sum {quote(path)}", timeout=90).split() != [digest, path]:
             raise ValueError(f"SHA-256 mismatch on {path}")
 
     def upload(self, ip, data):
@@ -277,7 +292,7 @@ class Console:
             run('kill "$rx" 2>/dev/null || true')
             raise
         digest = hashlib.sha256(data).hexdigest()
-        self._verify("/tmp/bridge.sq", digest)
+        self.verify_digest("/tmp/bridge.sq", digest)
         return digest
 
     def mount_image(self, ip, data):
@@ -291,26 +306,16 @@ class Console:
 
     def _private_upload(self, ip, data):
         """Only the earlier, non-personalized RAM root travels over raw TCP."""
-        from bridge_backup import channel, stage_helper
-
         if not self.bootstrap or self.bootstrap == data:
             raise ValueError("A separate public transfer image is required")
         public = self.upload(ip, self.bootstrap)
         self._mount_received(len(self.bootstrap), public)
         run = self.shell
         run("test ! -e /tmp/trial/etc/bridge-web")
-        for mount, target in [
-            ("proc", "proc"), ("sysfs", "sys"), ("devtmpfs", "dev"),
-            ("tmpfs -o size=140m,mode=700", "run"),
-        ]:
-            run(f"mount -t {mount} none /tmp/trial/{target}")
-        stage_helper(self)
-        with channel(self, ip, "stage") as conn:
-            conn.sendall(data)
-            conn.unwrap().close()
+        start_staging(self, ip, data)
         run("cp /tmp/trial/run/original /tmp/bridge.sq", timeout=60)
         digest = hashlib.sha256(data).hexdigest()
-        self._verify("/tmp/bridge.sq", digest)
+        self.verify_digest("/tmp/bridge.sq", digest)
         for subdir in ("/run", "/dev", "/sys", "/proc", ""):
             run("umount /tmp/trial" + subdir)
         run("rmdir /tmp/trial && echo 1 >/sys/block/zram0/reset")
@@ -324,7 +329,7 @@ class Console:
             "dd if=/tmp/bridge.sq of=/dev/zram0 bs=64k",
             timeout=90,
         )
-        self._verify("/dev/zram0", digest)
+        self.verify_digest("/dev/zram0", digest)
         run("mkdir /tmp/trial && mount -t squashfs -o ro /dev/zram0 /tmp/trial")
         run("test -f /tmp/trial/etc/bridge-stock-root")
         build = run("cat /tmp/trial/etc/bridge-hardware")
@@ -377,8 +382,7 @@ def main():
         else:
             data = load_public() if args.published else load_image()
         with open_port(args.port) as uart:
-            board = Console(uart)
-            board.bootstrap = bootstrap
+            board = Console(uart, bootstrap=bootstrap)
             print(
                 "Connect trusted Ethernet and power-cycle the bridge now.", flush=True
             )
@@ -394,7 +398,7 @@ def main():
         else:
             print("Keep power connected for backup. A restart ends the RAM trial.")
     except (OSError, ValueError) as exc:
-        raise SystemExit(f"RAM trial stopped. Power-cycle to restart normally. {exc}")
+        raise SystemExit(f"RAM trial stopped. Power-cycle to restart normally. {exc}") from None
 
 
 if __name__ == "__main__":

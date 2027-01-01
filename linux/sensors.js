@@ -2,40 +2,41 @@
 window.deSensors = {
   "BTHome sensors":"BTHome-Sensoren",
   "BTHome receiver unavailable.":"BTHome-Empfänger nicht verfügbar.",
-  "Scan for nearby BTHome v2 sensors. Saved sensors are scanned automatically.":"Suche nach BTHome-v2-Sensoren. Gespeicherte Sensoren werden automatisch gesucht.",
-  "Saving a sensor publishes its readings and address to the configured MQTT broker.":"Beim Speichern werden Messwerte und Adresse an den konfigurierten MQTT-Broker gesendet.",
+  "Nearby sensor":"Sensor in der Nähe",
+  "Sends readings and the sensor address via MQTT.":"Sendet Messwerte und Sensoradresse per MQTT.",
   "Encrypted":"Verschlüsselt", "Unencrypted":"Unverschlüsselt", "Save sensor":"Sensor speichern",
   "Check the bindkey and supported measurements.":"Prüfe den Bindkey und die unterstützten Messwerte.",
   "Scan again or remove a saved sensor.":"Suche erneut oder entferne einen gespeicherten Sensor.",
   "Bindkey (32 hex digits)":"Bindkey (32 Hex-Zeichen)", "Remove":"Entfernen",
   "Sensor removed.":"Sensor entfernt.", "Sensor saved.":"Sensor gespeichert.",
   "Waiting for a reading":"Warten auf einen Messwert", "Reading rejected":"Messwert abgelehnt",
-  "MQTT connected":"MQTT verbunden", "Waiting for MQTT":"Warten auf MQTT",
-  "Matter needs persistent storage. Start the bridge from its installed firmware.":"Matter benötigt dauerhaften Speicher. Starte die Bridge mit der installierten Firmware.",
-  "This firmware does not include Matter. Install a system update with Matter.":"Diese Firmware enthält kein Matter. Installiere ein Systemupdate mit Matter.",
-  "Cannot read the saved Matter settings. Check /data/app/matter.json before restarting.":"Die gespeicherten Matter-Einstellungen sind nicht lesbar. Prüfe /data/app/matter.json vor dem Neustart.",
+  "Yes":"Ja", "No":"Nein",
+  "Waiting for MQTT":"Warten auf MQTT",
+  "Matter is available after installation.":"Matter ist nach der Installation verfügbar.",
+  "Install a system update to use Matter.":"Installiere ein Systemupdate für Matter.",
+  "Cannot read the saved Matter settings.":"Matter-Einstellungen nicht lesbar.",
   "Waiting for gateway settings.":"Warten auf die Gateway-Einstellungen.",
-  "Enable “Run Mosquitto on this gateway” in MQTT broker settings and save.":"Aktiviere unter MQTT-Broker „Mosquitto auf diesem Gateway ausführen“ und speichere die Einstellungen.",
+  "Turn on “Local broker” and save.":"Aktiviere „Lokaler Broker“ und speichere.",
   "Matter is not ready to pair.":"Matter ist noch nicht bereit zur Kopplung.",
   "Opening the pairing window…":"Kopplung wird vorbereitet…",
   "Pairing is closed.":"Kopplungsfenster geschlossen.",
   "Starting Matter…":"Matter wird gestartet…",
-  "Matter stopped unexpectedly. Retry to restart it without opening pairing.":"Matter wurde unerwartet beendet. Starte Matter erneut, ohne die Kopplung zu öffnen.",
-  "Connect the bridge to Ethernet or home Wi-Fi to use Matter.":"Verbinde die Bridge über Ethernet oder dein WLAN, um Matter zu verwenden.",
-  "No compatible devices yet. Pair a device in Zigbee2MQTT or save a BTHome sensor under Bluetooth.":"Noch keine kompatiblen Geräte. Kopple ein Gerät in Zigbee2MQTT oder speichere einen BTHome-Sensor unter Bluetooth.",
+  "Matter stopped unexpectedly.":"Matter wurde unerwartet beendet.",
+  "Connect to Ethernet or Wi-Fi.":"Verbinde dich über Ethernet oder WLAN.",
+  "No compatible devices":"Keine kompatiblen Geräte",
   "Share a device to start Matter.":"Teile ein Gerät, um Matter zu starten.",
-  "Ready to pair":"Bereit zur Kopplung", "shared":"geteilt", "of":"von", "0 results":"0 Ergebnisse",
+  "Ready to pair":"Bereit zur Kopplung", "of":"von",
   "Controller paired":"Controller gekoppelt",
-  "Scan the QR code or enter the manual code in your controller. Time left":"Scanne den QR-Code oder gib den Kopplungscode in deinem Controller ein. Verbleibende Zeit",
-  "Enter the manual code in your controller. Time left":"Gib den Kopplungscode in deinem Controller ein. Verbleibende Zeit",
+  "Scan or enter the code":"Code scannen oder eingeben",
+  "Enter the manual code":"Kopplungscode eingeben",
   "Check the Matter selection.":"Prüfe die Matter-Auswahl.",
   "Check the network and selected devices.":"Prüfe das Netzwerk und die ausgewählten Geräte.",
   "Matter settings saved.":"Matter-Einstellungen gespeichert.",
-  "Smart button":"Taster", "Waiting for a button press":"Warten auf einen Tastendruck",
+  "Smart button":"Taster", "No presses yet":"Noch kein Tastendruck",
   "On/off light":"Schaltbare Leuchte", "Dimmable light":"Dimmbare Leuchte", "Color light":"Farbleuchte",
   "Contact sensor":"Kontaktsensor", "Occupancy sensor":"Belegungssensor", "Light sensor":"Lichtsensor",
   "Switch":"Schalter", "Temperature":"Temperatur", "Humidity":"Luftfeuchtigkeit",
-  "Last action":"Letzte Aktion", "Single press":"Einmal gedrückt", "Double press":"Zweimal gedrückt",
+  "Single press":"Einmal gedrückt", "Double press":"Zweimal gedrückt",
   "Long press":"Lange gedrückt", "event":"Ereignis", "events":"Ereignisse",
   "switch":"Schalter", "temperature":"Temperatur", "humidity":"Luftfeuchtigkeit", "battery":"Batterie",
   "pressure":"Luftdruck", "illuminance":"Beleuchtungsstärke", "motion":"Bewegung", "voltage":"Spannung",
@@ -61,12 +62,11 @@ window.deSensors = {
     const root = byId("sensors");
     root.innerHTML =
       '<section id="bthome"><hr><h2>BTHome sensors</h2>' +
-      '<p class="sub">Scan for nearby BTHome v2 sensors. Saved sensors are scanned automatically.</p>' +
-      '<div id="btAdd"><div class="fields"><label>BTHome v2<select id="btSensor"></select></label>' +
+      '<div id="btAdd"><div class="fields"><label>Nearby sensor<select id="btSensor"></select></label>' +
       '<label id="btKeyLabel">Bindkey (32 hex digits)<input type="password" maxlength="32" autocomplete="off" id="btKey"></label></div>' +
-      '<p class="sub">Saving a sensor publishes its readings and address to the configured MQTT broker.</p>' +
-      '<div class="actions"><button type="button" id="btSave">Save sensor</button></div></div>' +
-      '<p id="btMqtt" class="sub"></p><div id="btSaved"></div></section>';
+      '<p class="sub" id="btShare">Sends readings and the sensor address via MQTT.</p>' +
+      '<div class="actions"><button type="button" class="primary" id="btSave" aria-describedby="btShare">Save sensor</button></div></div>' +
+      '<p id="btMqtt" class="sub" role="status"></p><div id="btSaved"></div></section>';
     for (const n of root.querySelectorAll("h2,p,label,button"))
       if (n.firstChild?.nodeType === Node.TEXT_NODE) n.firstChild.data = tr(n.firstChild.data);
     byId("btSensor").onchange = () => {
@@ -101,7 +101,8 @@ window.deSensors = {
     for (const {title, detail, remove} of items) {
       const row = create("div", "", "row actions"), body = create("div", "", "sub");
       body.append(create("bdi", title), create("small", detail));
-      const button = create("button", tr("Remove"));
+      const button = create("button", tr("Remove"), "danger");
+      button.setAttribute("aria-label", tr("Remove") + " " + remove.address);
       button.type = "button";
       button.onclick = () => send(remove);
       row.append(body, button);
@@ -115,26 +116,35 @@ window.deSensors = {
     illuminance:"gold", button:"purple"};
   function buttonDetail({press, count}) {
     const actions = {single:"Single press", double:"Double press", hold:"Long press"};
-    if (!Object.hasOwn(actions, press) || !count) return tr("Waiting for a button press");
-    return tr("Last action") + " · " + tr(actions[press]) + " · " + count + " " + tr(count === 1 ? "event" : "events");
+    if (!Object.hasOwn(actions, press) || !count) return tr("No presses yet");
+    return tr(actions[press]) + " · " + count + " " + tr(count === 1 ? "event" : "events");
   }
   const device = s => s.address + " · " + tr(s.encrypted ? "Encrypted" : "Unencrypted");
+  const metrics = {pm2_5:"PM2.5", pm10:"PM10", co2:"CO₂", tvoc:"TVOC"};
+  function readingLabel(field) {
+    // Repeated readings have a numeric suffix. PM2.5 is a single field.
+    const [, name, index] = field.match(/^(pm2_5|.+?)(?:_(\d+))?$/);
+    const label = metrics[name] || tr(name).replaceAll("_", " ");
+    return label[0].toUpperCase() + label.slice(1) + (index ? " (" + index + ")" : "");
+  }
   function format(sensor) {
     if (!sensor.readings) return tr(sensor.error ? "Reading rejected" : "Waiting for a reading");
     return Object.entries(sensor.readings).map(([field, {value, unit}]) => {
-      const text = typeof value === "boolean" ? tr(value ? "On" : "Off") : value + " " + unit;
-      return field.replace(/^(.+?)(_\d+)?$/, (_, name, suffix) => tr(name) + (suffix || "")) + " " + text;
+      const text = typeof value === "boolean" ? tr(value ? "Yes" : "No") : value + (unit ? " " + unit : "");
+      return readingLabel(field) + " " + text;
     }).join(" · ") + " · " + new Date(sensor.at).toLocaleString(document.documentElement.lang);
   }
   window.renderSensors = (bt, state, send) => {
-    if (!bt?.bthome || !state) return;
+    if (!bt?.bthome || !state) {
+      byId("sensors").replaceChildren();
+      return;
+    }
     if (!byId("bthome")) mount(send);
     const {saved, nearby} = bt.bthome;
-    byId("bthome").hidden = !bt.enabled && !saved.length;
-    byId("btAdd").hidden = !nearby.length || saved.length >= 16;
-    byId("btMqtt").hidden = !bt.bthome.error && !saved.length;
-    byId("btMqtt").textContent = tr(bt.bthome.error ? "BTHome receiver unavailable." :
-      state.mqtt ? "MQTT connected" : "Waiting for MQTT");
+    byId("bthome").hidden = !saved.length && (!bt.enabled || (!nearby.length && !bt.bthome.error));
+    byId("btAdd").hidden = !bt.enabled || !nearby.length || saved.length >= 16;
+    byId("btMqtt").hidden = !bt.bthome.error && (!bt.enabled || !saved.length || state.mqtt);
+    setText(byId("btMqtt"), tr(bt.bthome.error ? "BTHome receiver unavailable." : "Waiting for MQTT"));
     options(byId("btSensor"), nearby.map(s => ({label:device(s), id:s.address, encrypted:s.encrypted})));
     list(byId("btSaved"), saved.map(s => ({title:device(s), detail:format(s),
       remove:{action:"bthome-remove", address:s.address}})), send);
@@ -142,18 +152,16 @@ window.deSensors = {
   function matterStatus(state) {
     if (!state) return tr("Gateway offline.");
     if (!state.available) return tr(state.reason);
-    if (!state.online) return tr("Connect the bridge to Ethernet or home Wi-Fi to use Matter.");
-    if (state.failed) return tr("Matter stopped unexpectedly. Retry to restart it without opening pairing.");
+    if (!state.online) return tr("Connect to Ethernet or Wi-Fi.");
+    if (state.failed) return tr("Matter stopped unexpectedly.");
     if (!state.selected.length) {
       if (state.options.length) return tr("Share a device to start Matter.");
-      return state.mqtt ? tr("No compatible devices yet. Pair a device in Zigbee2MQTT or save a BTHome sensor under Bluetooth.") :
-        tr("Waiting for MQTT");
+      return tr(state.mqtt ? "No compatible devices" : "Waiting for MQTT");
     }
     if (state.remaining) {
       if (!state.code) return tr("Opening the pairing window…");
       const time = Math.floor(state.remaining / 60) + ":" + String(state.remaining % 60).padStart(2, "0");
-      return tr(byId("matterQr").hidden ? "Enter the manual code in your controller. Time left" :
-        "Scan the QR code or enter the manual code in your controller. Time left") + " " + time;
+      return tr(byId("matterQr").hidden ? "Enter the manual code" : "Scan or enter the code") + " · " + time;
     }
     if (!state.ready) return tr("Starting Matter…");
     return tr(state.paired ? "Controller paired" : "Ready to pair");
@@ -224,8 +232,9 @@ window.deSensors = {
         }
       });
       byId("matterEmpty").hidden = !!matches.length;
-      setText(byId("matterRange"), items.length ?
-        (start + 1) + "–" + (start + items.length) + " " + tr("of") + " " + matches.length : tr("0 results"));
+      const range = byId("matterRange");
+      range.parentElement.hidden = last === 0;
+      setText(range, last ? (start + 1) + "–" + (start + items.length) + " " + tr("of") + " " + matches.length : "");
       prev.disabled = page === 0;
       next.disabled = page === last;
     }
@@ -288,8 +297,8 @@ window.deSensors = {
     setText(status, text);
     status.classList.toggle("error", !!state?.failed);
     status.classList.toggle("ready", !!(active && state.ready && !state.failed && !pairing));
-    setText(byId("matterCount"), active && !pairing && !state.failed ? state.selected.length + " " + tr("shared") : "");
     byId("matterPair").hidden = !active || state.failed || !state.ready || state.paired || !!pairing;
+    byId("matterHint").hidden = byId("matterPair").hidden && !pairing;
     byId("matterCancel").hidden = !pairing;
     byId("matterRetry").hidden = !active || !state.failed;
     byId("matterList").hidden = !available || !!pairing || empty;

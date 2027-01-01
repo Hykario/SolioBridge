@@ -14,7 +14,7 @@ arch=$(uname -m)
 n=$(grep -c '^processor' /proc/cpuinfo)
 mem=$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)
 echo "Alpine $(cat /etc/alpine-release) | $(uname -r) | $arch | $n CPUs | $mem KiB usable"
-cat /proc/cpuinfo | head -10
+head -n 10 /proc/cpuinfo
 echo "bridge-ram-test" >/tmp/probe
 if [ "$arch" = aarch64 ] && [ "$n" = 4 ] && [ "$mem" -gt 393216 ] && [ "$(cat /tmp/probe)" = bridge-ram-test ]; then
     echo "BRIDGE_LAB_TEST_PASS"

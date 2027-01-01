@@ -25,22 +25,25 @@ async function run() {
   const sample = {address:"00:00:5E:00:53:55", at:1, readings:{temperature:{value:22}}};
   const radio = {lan:false, bluetooth:{enabled:true, bthome:{saved:[sample]}}};
   let zigbee;
-  async function waitFor(test) {
-    for (let i = 0; i < 600; i++) {
+  async function waitFor(stage, test, timeoutSeconds = 150) {
+    const deadline = process.uptime() + timeoutSeconds;
+    while (process.uptime() < deadline) {
       service.tick(settings, radio);
       const state = service.status();
       assert.equal(state.available, true);
       assert.equal(state.failed, false);
       if (test(state)) {
-        console.log("Matter state verified at", Math.round(process.uptime()), "s");
+        console.log("Verified", stage, "at", Math.round(process.uptime()), "s");
         return state;
       }
       await delay(250);
     }
-    throw Error("Timed out waiting for the packaged Matter worker");
+    throw Error("Timed out waiting for " + stage);
   }
+  // Each restart loads the full SDK and reconstructs 32 endpoints under ARM emulation.
+  const waitForWorker = (stage, test) => waitFor(stage, test, 270);
   try {
-    const {options} = await waitFor(s => s.mqtt && s.options.length);
+    const {options} = await waitFor("MQTT and BTHome", s => s.mqtt && s.options.length);
     const sensor = options[0].id;
     zigbee = await mqtt.connectAsync("mqtt://127.0.0.1:1883");
     const publish = (name, data, retain = false) =>
@@ -67,14 +70,14 @@ async function run() {
         {type:"enum", property:"action", access:1, values:["single", "double", "hold"]},
       ]}}, ...probes], true);
     const button = "z-0000000000000001-button";
-    await waitFor(s => s.options.some(d => d.id === button));
+    await waitFor("Zigbee discovery", s => s.options.some(d => d.id === button));
     await publish("Hall", {action:"single"}, true);
     const action = async (name, id) => assert.equal((await service.action({action:name, id}))[0], 200);
     await action("matter-add", button);
     await action("matter-add", sensor);
     for (const {id} of service.status().options) await action("matter-add", id);
     radio.lan = true;
-    const started = await waitFor(s => s.ready);
+    const started = await waitForWorker("worker startup", s => s.ready);
     assert.equal(started.selected.length, 32);
     assert.deepEqual(started.selected[0], {id:button, name:"Hall", type:"button", source:"Zigbee2MQTT"});
     assert.equal(started.selected[1].source, "BTHome");
@@ -87,11 +90,11 @@ async function run() {
         contact:false, occupancy:true, illuminance:180});
     }
     for (const press of ["single", "single", "double", "hold"]) await publish("Hall", {action:press});
-    await waitFor(s => s.selected[0].count === 4 && s.selected[0].press === "hold");
+    await waitFor("button events", s => s.selected[0].count === 4 && s.selected[0].press === "hold");
     await action("matter-pair");
-    await waitFor(s => s.ready && /^\d{11}$/.test(s.code) && /^[01]{441}$/.test(s.qr));
+    await waitForWorker("pairing codes", s => s.ready && /^\d{11}$/.test(s.code) && /^[01]{441}$/.test(s.qr));
     await action("matter-cancel");
-    const closed = await waitFor(s => s.ready);
+    const closed = await waitForWorker("restart after cancellation", s => s.ready);
     assert.equal(closed.remaining, 0);
     assert.equal(closed.code, "");
     assert.equal(closed.qr, "");

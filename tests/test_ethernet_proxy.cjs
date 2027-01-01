@@ -12,6 +12,7 @@ const os = require("node:os");
 const path = require("node:path");
 const WS = require("../dev/work/linux/app/node_modules/ws");
 const { start } = require("../linux/ethernet.cjs");
+const sshControl = require("../linux/ssh.cjs").control(crypto.randomBytes(32));
 const { report } = require("../linux/diagnostics.cjs");
 const icon = fs.readFileSync(path.join(__dirname, "../docs/assets/icon.png"));
 
@@ -193,7 +194,16 @@ async function testSetup(lanCookie) {
   assert.deepEqual((await ap("/soliobridge.png", cookie)).bytes, icon);
   assert.equal((await request(443, "/status", cookie)).status, 401);
   assert.deepEqual(JSON.parse((await request(443, "/status", lanCookie)).body), full);
-  for (const route of ["/", "/inter.woff2"]) assert.equal((await ap(route, cookie)).body, "static asset");
+  const assets = require("../linux/dashboard.json");
+  const paths = ["/", "/inter.woff2", ...[...assets.shared, ...assets.network].map(name => "/" + name)];
+  for (const route of paths) assert.equal((await ap(route, cookie)).body, "static asset");
+  for (const file of assets.managed) {
+    const reply = await ap("/" + file, cookie);
+    assert.equal(reply.status, 200);
+    assert.equal(reply.body, "");
+  }
+  for (const route of ["/dashboard.json", "/manager.cjs", "/dashboard.js?extra=1"])
+    assert.equal((await ap(route, cookie)).status, 403);
   assert.deepEqual(JSON.parse((await ap("/status", cookie)).body), limited);
   active = false;
   assert.equal((await ap("/status", cookie)).status, 503);
@@ -215,11 +225,17 @@ async function testSetup(lanCookie) {
   assert.equal((await ap("/bridge-logout", cookie)).status, 303);
   assert.equal((await ap("/radio", cookie, '{"action":"scan"}')).status, 401);
   await testSystem(lanCookie);
+  const ssh = JSON.stringify({action:"ssh", operation:"root", enabled:true, revision:"one"});
+  assert.equal((await request(443, "/radio", "", ssh)).status, 401);
+  assert.equal((await request(443, "/radio", lanCookie, ssh, {origin})).status, 403);
+  const authorized = await request(443, "/radio", lanCookie, ssh);
+  assert.equal(authorized.status, 200);
+  assert.equal(sshControl.valid(JSON.parse(authorized.body)), true);
   // Rejected requests must never reach the manager, even if it would accept them.
   assert.deepEqual(forwarded, [
-    ["GET", "/status"], ["GET", "/"], ["GET", "/inter.woff2"],
+    ["GET", "/status"], ...paths.map(route => ["GET", route]),
     ["GET", "/setup-status"], ["GET", "/setup-status"], ["POST", "/radio"], ["POST", "/radio"],
-    ["POST", "/backup"], ["POST", "/restore"], ["POST", "/diagnostics"], ["POST", "/updates"],
+    ["POST", "/backup"], ["POST", "/restore"], ["POST", "/diagnostics"], ["POST", "/updates"], ["POST", "/radio"],
   ]);
   console.log("Authenticated large backup round trip, tamper rejection and restricted diagnostics passed.");
   console.log("Setup AP ports, isolated sessions, limited status and Wi-Fi action allowlist passed.");
@@ -244,7 +260,7 @@ async function test() {
   let name = "soliobridge.local";
   const ports = [];
   await start({
-    key, cert, icon, login: "{{service}}", owner, hostname: () => name,
+    key, cert, icon, login: "{{service}}", owner, hostname: () => name, sshControl,
     interfaces: () => ({ eth0: [{ address: host, family: "IPv4", netmask: "255.0.0.0" }] }),
     bind(server, port, address) {
       assert.equal(address, host);

@@ -149,7 +149,7 @@ def console(cmd, test):
         listener.bind(("127.0.0.1", 0))
         listener.listen(1)
         listener.settimeout(15)
-        cmd[cmd.index("stdio")] = "tcp:127.0.0.1:%s" % listener.getsockname()[1]
+        cmd[cmd.index("stdio")] = f"tcp:127.0.0.1:{listener.getsockname()[1]}"
         proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL)
         try:
             conn, _ = listener.accept()

@@ -24,6 +24,7 @@ test("Corrupt settings keep physical reset available without starting enrollment
     };
     const load = (name) => {
       if (name === "node:fs") return fs;
+      if (name === "./gateway-broker.cjs") return require("../linux/gateway-broker.cjs");
       if (name === "./gateway-settings.cjs") return require("../linux/gateway-settings.cjs");
       if (name === "./snapshot.cjs") return { store: () => ({ finish() {} }) };
       if (name === "./panel.cjs") return { start(opts) { panel = opts; } };
@@ -86,7 +87,7 @@ test("Green requires a running gateway and its broker", () => {
     assert.equal(indicator(phase, true), "red");
 });
 
-const settle = () => new Promise((resolve) => setImmediate(resolve));
+const { setImmediate: settle } = require("node:timers/promises");
 function fixture(options = {}, hardware = {}) {
   let time = 0, resets = 0;
   const sounds = [], saved = [];
@@ -192,7 +193,7 @@ test("Only a short tap speaks. Mute or pending approval interrupts a reading", a
         calls.push([name, volume]);
         if (name === "address") {
           playing = signal;
-          return new Promise(resolve => signal.addEventListener("abort", resolve));
+          return new Promise(resolve => { signal.addEventListener("abort", resolve, { once: true }); });
         }
       },
     });

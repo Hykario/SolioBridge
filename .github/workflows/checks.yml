@@ -8,11 +8,12 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+          fetch-depth: 0 # Include the original v1.2.0 loader in the update regression test.
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.13'
@@ -20,17 +21,20 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
-      - name: Verify the pinned base image
-        run: python -B linux/bridge_trial.py --verify-public firmware/root.squashfs
-      - name: Run offline Python tests
+      - name: Install check tools and headless Chromium
         run: |
-          python -B -m unittest discover -s tests
-          python -B -m unittest discover -s ci -p 'test_*.py'
-      - name: Run offline Node tests
-        run: |
-          node --test tests/bridge-bluetooth.test.cjs tests/test_sensors.cjs tests/test_panel.cjs tests/test_quiet.cjs
-          node --test tests/test_ipv4.cjs tests/test_network.cjs tests/test_radio.cjs tests/test_ssh.cjs
-          node --test tests/test_system.cjs tests/test_updates.cjs tests/test_native_settings.cjs ci/test_sign_update.cjs
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends busybox shellcheck device-tree-compiler e2fsprogs openssl
+          python -m pip install -r ci/quality/requirements.txt
+          python -m playwright install --with-deps --only-shell chromium
+      - name: Check whitespace and shell scripts
+        run: bash ci/quality/shell.sh
+      - name: Parse PowerShell scripts
+        run: pwsh -NoLogo -NoProfile -File ci/quality/powershell.ps1
+      - name: Lint Python and test the base image, offline tools and dashboard
+        run: bash ci/quality/python.sh
+      - name: Lint JavaScript, HTML and CSS and run Node tests
+        run: bash ci/quality/web.sh
   installer:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -38,11 +42,13 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - run: rustup component add rustfmt clippy
       - run: cargo fmt --manifest-path installer/Cargo.toml --check
       - name: Check licenses for the desktop installers
         run: |
           cargo fetch --locked --manifest-path installer/Cargo.toml
           python3 -B installer/tools/installer_notices.py --check
+      - run: cargo clippy --release --locked --all-targets --manifest-path installer/Cargo.toml -- -D warnings
       - run: cargo test --release --locked --manifest-path installer/Cargo.toml
   desktop:
     runs-on: ubuntu-24.04

@@ -181,6 +181,8 @@ async function browserFlow() {
   const heading = async text => {
     await page.getByRole("heading", { name: text, exact: true }).waitFor();
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    assert.ok(await page.locator(".actions button").evaluateAll(buttons => buttons.every(button =>
+      button.offsetWidth === button.closest(".actions").clientWidth && button.offsetHeight === 44)));
   };
   const cookie = async name => (await context.cookies(dashboard)).find(c => c.name === "__Host-" + name);
   async function checkLogo() {
@@ -203,6 +205,7 @@ async function browserFlow() {
   await heading("Welcome to SolioBridge");
   await page.getByRole("button", { name: "Start setup" }).click();
   await heading("Tap the bridge button");
+  await page.getByText(/60 seconds/).waitFor();
   now += 60000;
   await page.reload();
   await heading("Setup expired");
@@ -214,26 +217,35 @@ async function browserFlow() {
   assert.ok(!(await cookie("bridge")));
   const other = await (await isolatedContext(1280)).newPage();
   await other.goto(frontend);
-  await other.getByRole("heading", { name: /Another browser/ }).waitFor();
+  await other.getByRole("heading", { name: "Setup in progress" }).waitFor();
+  await other.getByText(/Don’t press the button/).waitFor();
   assert.equal(await other.locator("input,button:not([formaction])").count(), 0);
   await other.close();
   assert.equal(owner.claim(), true); // Simulated physical tap. The page must refresh itself.
+  await heading("Create your password");
+  await page.getByRole("button", { name: "Deutsch" }).click();
+  await heading("Passwort festlegen");
+  await page.getByText(/Schritt 3 von 3 · In 5 Minuten abschließen/).waitFor();
+  await page.getByLabel("Neues Passwort (15–128 Zeichen)").waitFor();
+  await page.getByRole("button", { name: "Speichern und anmelden" }).waitFor();
+  await page.getByRole("button", { name: "English" }).click();
   await heading("Create your password");
   const proof = ticket.name + "=" + ticket.value;
   for (const password of ["x".repeat(14), "x".repeat(129), chosen + "\n"]) {
     const reply = await post("/bridge-enroll", proof, { password, confirm: password });
     assert.match(reply.html, /15–128 characters without control characters/);
   }
-  async function enroll(confirm) {
+  async function fillPasswords(confirm) {
     await page.fill("#password", chosen);
     await page.fill("#confirm", confirm);
-    await page.click("button[type=submit]");
   }
-  await enroll(old);
+  await fillPasswords(old);
+  await page.getByRole("button", { name: "Save and sign in" }).click();
   await page.getByRole("alert").filter({ hasText: /match/ }).waitFor();
   assert.ok(!(await page.locator("#password").inputValue()));
   assert.equal(writes, 0);
-  await enroll(chosen);
+  await fillPasswords(chosen);
+  await page.press("#confirm", "Enter");
   await heading("Dashboard");
   const session = await cookie("bridge");
   assert.ok(session?.secure && session.httpOnly && session.sameSite === "Strict");
@@ -274,7 +286,11 @@ async function browserFlow() {
   await page.goto(dashboard);
   await heading("Dashboard");
   const second = await (await isolatedContext(1280)).newPage();
+  await second.emulateMedia({ colorScheme: "dark" });
   await second.goto(frontend);
+  assert.equal(await second.evaluate(() => getComputedStyle(document.documentElement).colorScheme), "dark");
+  const { width, height } = await second.locator(".actions button").boundingBox();
+  assert.deepEqual([width, height], [176, 44]);
   await second.fill("#password", chosen);
   await second.click("button[type=submit]");
   await second.getByRole("heading", { name: "Zigbee2MQTT", exact: true }).waitFor();

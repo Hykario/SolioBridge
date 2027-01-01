@@ -116,7 +116,7 @@ def screenshot(page, folder, name):
         "input:visible, textarea:visible, select:visible, [role=alert]:visible, "
         "#facts dd:visible, #logs:visible, #message:visible, #network dd:visible, #radios:visible, "
         "#ipv4Pending:visible, #localAddress:visible, #build:visible, #ipValue:visible, "
-        "#hostValue:visible, #localName:visible, #zoneValue:visible, #clock:visible"
+        "#hostValue:visible, #zoneValue:visible, #clock:visible"
     )
     page.screenshot(path=folder / f"{name}.png", mask=[mask], mask_color="#64748b")
 
@@ -280,7 +280,7 @@ def browse(pw, ip, cert, password, screenshots, *, running=False, wifi=False, ob
         version = page.evaluate("""async () => (await (await fetch('/status')).json()).version""")
         if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
             raise SystemExit("Invalid Zigbee2MQTT version")
-        expect(page.locator("#version")).to_contain_text("Zigbee2MQTT " + version)
+        expect(page.locator("#serviceTitle")).to_have_text("Zigbee2MQTT")
         expect(page.locator('link[rel="icon"]')).to_have_attribute("href", "/soliobridge.png")
         expect(page.locator("header .mark")).to_have_attribute("src", "/soliobridge.png")
         stage = "restart availability"
@@ -332,8 +332,11 @@ def browse(pw, ip, cert, password, screenshots, *, running=False, wifi=False, ob
             if tab == "bluetooth":
                 expect(page.locator("#btStatus")).to_be_visible()
             if tab == "updates":
+                expect(page.locator("#zigbeeVersion")).to_have_text(version)
                 expect(page.locator("#updateZigbee")).to_be_hidden()
-                expect(page.locator("#build")).to_have_text(re.compile(r"^v[0-9]+[.][0-9]+[.][0-9]+$"))
+                expect(page.locator("#build")).to_have_text(
+                    re.compile(r"^v[0-9]+[.][0-9]+[.][0-9]+(?:-(?:beta|rc)\.[1-9][0-9]{0,7})?$")
+                )
             if tab == "diagnostics":
                 if running:
                     expect(page.locator("#diskLabel")).to_have_text("Persistent data")
@@ -341,19 +344,20 @@ def browse(pw, ip, cert, password, screenshots, *, running=False, wifi=False, ob
                 expect(page.locator("#temp")).to_be_visible(timeout=10000)
                 expect(page.locator("#temp .line")).to_have_text("Chip temperature")
                 expect(page.locator("#temp b")).to_have_text(re.compile(r"^-?\d{1,3} °C$"))
-                expect(page.locator("#temp small")).to_have_text("SigmaStar SSD2355")
+                if running:
+                    page.locator("details:has(#facts) summary").click()
+                    expect(page.locator('#facts dt:text-is("Button presses") + dd')).to_have_text(re.compile(r"^\d+$"))
             if running and tab == "backup":
                 expect(page.locator("#restore")).to_be_enabled()
             if running and tab == "panel":
                 stage = "light, button and speaker readiness"
                 expect(page.locator("#panel")).to_be_visible()
-                expect(page.locator("#panelCount")).to_have_text(re.compile(r"^\d+$"))
                 for control in ("cycle", "light", "feedback", "volume"):
                     expect(page.locator("#" + control)).to_be_enabled(timeout=10000)
                 level = int(page.locator("#volume").input_value())
                 assert 0 <= level <= 100
                 expect(page.locator("#level")).to_have_text(f"{level} %")
-                expect(page.locator("#panelSpeaker")).to_have_text("Speaker ready" if level else "Muted")
+                expect(page.locator("#panelSpeaker")).to_have_text("" if level else "Muted")
                 expect(page.locator("#beep")).to_be_enabled(enabled=level > 0)
                 light = page.locator("#light").is_checked()
                 expect(page.locator("#panelLed")).to_have_text(
@@ -364,8 +368,9 @@ def browse(pw, ip, cert, password, screenshots, *, running=False, wifi=False, ob
                 expect(page.locator("[name=mode]")).to_have_value("standalone" if running else "setup")
                 if running:
                     expect(page.locator("[name=mode]")).to_be_hidden()
-                    expect(page.locator("#detail")).to_contain_text("saved network")
-                    expect(page.locator("#saveStorage")).to_contain_text("survive reboot")
+                    expect(page.locator("#service")).to_be_checked()
+                    expect(page.locator("#gateway [name=port]")).to_be_hidden()
+                    expect(page.get_by_role("switch", name="Home Assistant discovery")).to_be_visible()
                 expect(page.locator("#test")).to_be_hidden()
             if tab == "mqtt":
                 stage = "local MQTT test"

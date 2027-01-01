@@ -4,13 +4,9 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
-const { policy, target, stable, compare } = require("./updates.cjs");
+const { policy, target, stable, firmwareTag, compare } = require("./updates.cjs");
 
 const MAX_BODY = 1024 * 1024;
-const names = Object.freeze([
-  "index.html", "language.js", "network-ui.js", "sensors.js", "ssh.js", "updates.js",
-  "manager.cjs", "bridge-zigbee.cjs", "diagnostics.cjs", "gateway-settings.cjs", "sensors.cjs",
-]);
 const { board, sdk, kernel } = target;
 const platform = Object.freeze({ format: "soliobridge-sbu-2", board, sdk, kernel, appApi: 2 });
 const limits = [1, 64, 16, 32, 80, 48];
@@ -18,7 +14,7 @@ const digest = data => crypto.createHash("sha256").update(data).digest("hex");
 function verify(pkg, trust = policy) {
   const { tag, z2m, herdsman, sections, signature } = pkg;
   const header = { ...platform, tag, z2m, herdsman, sections };
-  if (!stable(tag) || tag === "v0.0.0" ||
+  if (!firmwareTag(tag) ||
       ![z2m, herdsman].every(v => typeof v === "string" && stable("v" + v)) ||
       !Array.isArray(sections) || sections.length !== limits.length ||
       !sections.every((pair, i) => Array.isArray(pair) && pair.length === 2 &&
@@ -60,23 +56,32 @@ function checkFile(file, [size, hash]) {
   if (fileDigest(file, size) !== hash) throw Error("Package readback failed");
 }
 const section = scope => scope === "system" ? 4 : 5;
-function transfer(dir, current, trust = policy, sync = syncDirectory) {
+// The original p6 loader consumes or deletes .update-* on every boot. A
+// signed RAM supervisor needs its own inbox until it has checked the request.
+function inbox(dir, inRam = fs.existsSync("/run/update-supervisor")) {
+  const prefix = inRam ? ".runtime-" : ".update-";
+  return index => path.join(dir, prefix + index);
+}
+function transfer(dir, current, trust = policy, sync = syncDirectory, file = inbox(dir)) {
   let upload;
-  const file = n => path.join(dir, ".update-" + n);
   function close() {
     if (upload?.fd !== undefined) fs.closeSync(upload.fd);
     upload = undefined;
   }
+  function discard() {
+    close();
+    if (fs.existsSync(file("pending"))) return false;
+    for (const n of [4, 5, "new"]) fs.rmSync(file(n), { force: true });
+    return true;
+  }
   function begin(pkg, scope) {
     inspect(pkg, scope, current, trust);
-    if (fs.existsSync(file("pending"))) throw Error("Reboot pending");
-    close();
-    for (const n of [4, 5, "new"]) fs.rmSync(file(n), { force: true });
+    if (!discard()) throw Error("Reboot pending");
     const index = section(scope);
     const expected = pkg.sections[index];
     const space = fs.statfsSync(dir);
     if (space.bavail * space.bsize < expected[0] + 8 * MAX_BODY) throw Error("Storage full");
-    upload = { pkg, scope, index, expected, id: crypto.randomUUID(), offset: 0 };
+    upload = { pkg, scope, index, expected, id: crypto.randomUUID(), offset: 0, touched: performance.now() };
     return { id: upload.id };
   }
   function chunk(id, offset, bytes) {
@@ -87,6 +92,7 @@ function transfer(dir, current, trust = policy, sync = syncDirectory) {
       u.fd ??= fs.openSync(file(u.index), "wx", 0o600);
       if (fs.writeSync(u.fd, bytes) !== bytes.length) throw Error("Incomplete write");
       u.offset += bytes.length;
+      u.touched = performance.now();
       if (u.offset === u.expected[0]) {
         fs.fsyncSync(u.fd);
         fs.closeSync(u.fd);
@@ -96,18 +102,27 @@ function transfer(dir, current, trust = policy, sync = syncDirectory) {
       return { offset: u.offset };
     } catch (error) { close(); throw error; }
   }
-  async function finish(id, stop) {
+  async function finish(id, stop, onStaged) {
     if (!upload || id !== upload.id || upload.offset !== upload.expected[0]) throw Error("Incomplete transfer");
     const { pkg, scope } = upload;
     close();
     const phase = await stop();
     fs.writeFileSync(file("new"), JSON.stringify({ pkg, scope, phase }), { flag: "wx", mode: 0o600, flush: true });
     fs.renameSync(file("new"), file("pending"));
-    try { sync(dir); }
-    catch (error) { fs.unlinkSync(file("pending")); throw error; }
+    try {
+      sync(dir);
+      onStaged?.();
+    } catch (error) {
+      fs.unlinkSync(file("pending"));
+      sync(dir);
+      throw error;
+    }
   }
-  return { begin, chunk, finish, close };
+  // Give an interactive upload priority, without letting an abandoned browser
+  // session prevent all future scheduled updates.
+  const active = () => !!upload && performance.now() - upload.touched < 10 * 60 * 1000;
+  return { begin, chunk, finish, close, active, discard };
 }
 
-module.exports = { names, platform, limits, digest, MAX_BODY, verify, inspect, section, fileDigest, transfer,
+module.exports = { platform, limits, digest, MAX_BODY, verify, inspect, section, fileDigest, inbox, transfer,
   checkFile, syncDirectory };

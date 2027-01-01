@@ -39,19 +39,10 @@ if [[ -n $private ]]; then
     cd "$tmp/root"
     test -f etc/bridge-stock-root
     test ! -e etc/bridge-web
-    install -m 755 "$here/bridge-hardware.sh" usr/sbin/bridge-hardware
-    install -m 755 "$here/bridge-storage.sh" usr/sbin/bridge-storage
-    install -m 755 "$here/hardware-dhcp.sh" usr/lib/bridge/dhcp
-    install -m 755 "$here/"bridge-{panel,speaker}.sh "$here/ssh-session.sh" opt/
-    install -m 644 "$here/"{panel,bridge-zigbee}.cjs opt/
+    python3 -B "$here/board_assets.py" --private >"$tmp/runtime.sha256"
+    (cd opt && sha256sum --check "$here/matter/SHA256SUMS")
     python3 -B "$here/panel-voice.py"
     python3 -B "$here/radio-pack.py" "$private/first.img"
-    install -m 644 "$here/"{bridge-bluetooth,radio,ssh,ipv4,owner,enrollment}.cjs opt/
-    install -m 644 "$here/update-key.pub" "$here/"{network,sensors,bthome,updates,app-update,boot-update,diagnostics,build-id,snapshot,recovery-export}.cjs opt/
-    install -m 644 "$here/"{network-ui,sensors,updates,language,ssh}.js opt/
-    install -m 644 "$here/../dev/work/linux/matter/matter.mjs" opt/matter.mjs
-    (cd opt && sha256sum --check "$here/matter/SHA256SUMS")
-    install -m 644 "$here/lan-status.cjs" opt/
 else
     if [[ $profile != stock-root ]]; then
         (cd "$out/pcupid-drivers" && sha256sum -c SHA256SUMS)
@@ -62,10 +53,8 @@ else
     mkdir -p data run tmp
     rm -f init linuxrc opt/ram-test.cjs etc/resolv.conf
     touch etc/bridge-board etc/resolv.conf
+    python3 -B "$here/board_assets.py" >"$tmp/runtime.sha256"
 fi
-install -m 755 "$here/board-init" linuxrc
-install -m 644 "$here/"{manager,gateway-settings}.cjs opt/
-install -m 644 "$here/../docs/assets/icon.png" opt/soliobridge.png
 if [[ -z $private && ( $profile = hardware || $profile = stock-root ) ]]; then
     python3 "$here/hardware_root.py" "$PWD"
 fi
@@ -85,18 +74,13 @@ if [[ $profile = stock-root ]]; then
             [[ $addr =~ ^[0-9a-f][02468ace](:[0-9a-f]{2}){5}$ && $addr != 00:00:00:00:00:00 ]]
         done
         [[ $(cat etc/bridge-web/eth0) != "$(cat etc/bridge-web/wlan0)" ]]
-        install -m 644 "$here/"{index.html,ethernet.cjs,login.html} opt/
-        build=$(cat etc/bridge-hardware "$here/board-root.sh" linuxrc usr/sbin/bridge-{hardware,storage} \
-            opt/bridge-{panel,speaker}.sh opt/ssh-session.sh opt/{panel,bridge-zigbee}.cjs \
-            opt/{bridge-bluetooth,radio,ssh,ipv4,owner,enrollment}.cjs "$here/"radio-pack.{json,py} \
-            opt/update-key.pub opt/{network,sensors,bthome,updates,app-update,boot-update,diagnostics,build-id,snapshot,recovery-export}.cjs \
-            opt/{network-ui,sensors,updates,language,ssh}.js opt/matter.mjs \
-            "$here/panel-voice.py" usr/lib/bridge/voice/*.wav \
-            usr/lib/bridge/dhcp opt/{manager.cjs,gateway-settings.cjs,lan-status.cjs,index.html,soliobridge.png,ethernet.cjs,login.html} \
-            etc/bridge-web/{cert.pem,eth0,wlan0,p8.sha256} | sha256sum)
-    else
-        build=$(cat etc/bridge-hardware "$here/board-root.sh" opt/soliobridge.png | sha256sum)
     fi
+    inputs=(etc/bridge-hardware "$here/board-root.sh" "$here/board_assets.py" "$tmp/runtime.sha256")
+    if [[ -n $private ]]; then
+        inputs+=("$here/"radio-pack.{json,py} "$here/panel-voice.py" usr/lib/bridge/voice/*.wav
+                 etc/bridge-web/{cert.pem,eth0,wlan0,p8.sha256})
+    fi
+    build=$(cat "${inputs[@]}" | sha256sum)
     printf 'bridge-mt-%s\n' "${build:0:12}" >etc/bridge-hardware
     cat etc/bridge-hardware
 elif [[ $profile = hardware ]]; then

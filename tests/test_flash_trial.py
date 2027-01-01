@@ -74,13 +74,13 @@ def main():
         with path.open("x+b") as disk:
             initialize(disk)
             before = untouched(disk, ranges)
-            for (start, _), data in zip(ranges, payloads):
+            for (start, _), data in zip(ranges, payloads, strict=True):
                 disk.seek(start)
                 disk.write(data)
             disk.flush()
             os.fsync(disk.fileno())
         with path.open("rb") as disk:
-            for (start, end), data in zip(ranges, payloads):
+            for (start, end), data in zip(ranges, payloads, strict=True):
                 disk.seek(start)
                 if disk.read(end - start) != data:
                     raise ValueError("Readback mismatch")

@@ -1,7 +1,12 @@
 //! Offline disk tests. Private backups are read only in explicitly selected tests.
 
 use super::*;
+use super::{
+    image::sized,
+    restore::{changes, live_outside, EXTENT},
+};
 use std::io::{Cursor, Write};
+use std::path::PathBuf;
 
 fn superblock(inodes: u32, used: u64) -> [u8; 96] {
     let mut sb = [0; 96];
@@ -371,10 +376,11 @@ fn extended_range_only_restores_original_bytes_and_keeps_the_tail_protected() ->
 fn offline_larger_update_restore() -> Result<()> {
     let archive = |name| -> Result<_> {
         let path = PathBuf::from(std::env::var_os(name).expect("Set both test folders"));
-        crate::job::recovery(&path, &crate::activity::Reporter::default())
+        let archive = crate::job::Recovery::verify(&path, &crate::activity::Reporter::default())?;
+        Ok((archive.folder, archive.plan))
     };
-    let (folder, _, old) = archive("SOLIO_TEST_RUN")?;
-    let (new_folder, _, new) = archive("SOLIO_TEST_UPDATE")?;
+    let (folder, old) = archive("SOLIO_TEST_RUN")?;
+    let (new_folder, new) = archive("SOLIO_TEST_UPDATE")?;
     ensure!(new.identity == old.identity && new.custom.len() > old.custom.len());
     let mut disk = fs::read(new_folder.join("first.img"))?;
     let start = OFFSET as usize;

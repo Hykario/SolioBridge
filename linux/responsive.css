@@ -1,0 +1,189 @@
+/* Keep the same navigation on small screens in a collapsible rail. */
+@media (max-height: 830px) {
+  aside { padding-top: 16px; }
+  .brand { padding-bottom: 14px; }
+  nav button { min-height: 36px; margin-bottom: 2px; padding-block: 6px; }
+  .cap { margin-top: 12px; margin-bottom: 5px; }
+  .bottom { padding-top: 10px; }
+}
+@media (max-width: 1220px) {
+  :root { --sidebar: 218px; }
+  main { padding-inline: 23px; }
+  aside { padding-inline: 12px; }
+  .grid { gap: 14px; }
+  .grid .card { padding: 18px 17px; }
+  .hero { padding-inline: 18px; gap: 9px; }
+  .device { width: 104px; }
+  .quick { gap: 8px; }
+  .stats article { padding: 14px; }
+}
+@media (max-width: 1030px) {
+  aside { display: none; }
+  #menu,
+  #closeMenu { display: flex; }
+  #closeMenu { margin-left: auto; }
+  .menu-open aside { display: flex; width: min(280px, 90vw); }
+  .menu-open #scrim { display: block; position: fixed; inset: 0; z-index: 3; background: #0d183d66; }
+  body.menu-open { overflow: hidden; }
+  header { min-height: 76px; }
+  main { margin-left: 0; }
+}
+html.setup main { margin: 0 auto; max-width: 650px; }
+@media (max-width: 810px) {
+  .grid { grid-template-columns: minmax(0, 1fr); }
+  .maintenance { order: 1; }
+  .stats { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stats:has(#temp[hidden]) #disk { grid-column: 1 / -1; }
+  article:nth-child(3) { border-left: 0; }
+  article:nth-child(n + 3) { border-top: 1px solid var(--border); }
+  #clock { display: none; }
+  #reboot { margin-left: auto; }
+  .hero { min-height: 105px; }
+  .hero h2 { font-size: 20px; }
+  .fields { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .row,
+  h2,
+  label,
+  .line,
+  dt,
+  dd,
+  input,
+  select { min-width: 0; }
+  #events span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  #events { width: var(--control-height); }
+  .headTools { gap: 10px; }
+  .headTools .mark { width: 26px; height: 26px; }
+  h1 { font-size: 23px; }
+}
+@media (max-width: 560px) {
+  :root { --action-width: 100%; }
+  .actions,
+  #wifiChoice,
+  .edit { width: 100%; }
+  main { padding-inline: 13px; }
+  .hero { padding: 14px 11px; min-height: 95px; gap: 8px; }
+  .device { width: 67px; height: 72px; }
+  .hero h2 { font-size: 17px; }
+  .hero small { font-size: 11px; }
+  header { min-height: 72px; }
+  h1 { font-size: 20px; line-height: 1.16; overflow-wrap: anywhere; }
+  h2 { font-size: 16px; }
+  .quick { font-size: 13px; }
+  .quick small,
+  #phase { font-size: 12px; }
+  .card,
+  #network .lab-only,
+  #network section,
+  #matter,
+  #localNetwork { padding: 17px 15px; }
+  .card,
+  #network .lab-only,
+  #network section,
+  #matter,
+  #localNetwork,
+  .grid { margin-top: 14px; }
+  .card .row { flex-wrap: wrap; }
+  #languageRow { gap: 10px; }
+  #phase { line-height: 1.25; overflow-wrap: anywhere; }
+  .actions { gap: 7px; }
+  th,
+  td { padding: 10px 4px; font-size: 12px; }
+  th:first-child { width: 72px; }
+  th:nth-child(2) { width: 58px; }
+  .stats article { padding: 11px; }
+  article b { font-size: 22px; }
+  dl { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  input:not([type="checkbox"]),
+  select { font-size: 16px; }
+  #search { font-size: 16px; }
+}
+@media (max-width: 360px) {
+  .hero .device,
+  .headTools .mark { display: none; }
+  .stats .line .icon { display: none; }
+  .hero { padding-inline: 18px; }
+  .headTools { gap: 6px; }
+}
+#credentials { max-width: 640px; }
+#languageRow select { width: auto; min-width: 135px; margin: 0; }
+#languageRow label { font: inherit; }
+html[lang="de"] :is(button, .primary, nav button, dt, h1, h2, label) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+#securityPage {
+  .card .row { flex-wrap: wrap; gap: 15px; }
+  #ssh .row:has(> .radio-toggle) { flex-wrap: nowrap; }
+  .row .actions { margin: 0; }
+  .box { display: flex; align-items: center; gap: 15px; min-width: 0; }
+  .box > div { min-width: 0; }
+  .box .tile { width: 42px; height: 42px; border-radius: 13px; }
+  .tile .icon { width: 21px; height: 21px; }
+  #ssh .radio-toggle { flex: none; }
+  #sshStatus { color: var(--dim); }
+  #sshStatus.live { color: var(--ok); }
+  h3 { margin: 0; font-size: 15px; font-weight: 625; letter-spacing: -0.02em; }
+  #panelBody { border-top: 1px solid var(--border); margin-top: 20px; padding-top: 21px; }
+  #connect { margin-bottom: 22px; border-bottom: 1px solid var(--border); padding-bottom: 19px; }
+  .ssh-command {
+    background: var(--rail);
+    border: 1px solid var(--border);
+    border-radius: 11px;
+    margin: 12px 0;
+    padding: 8px 10px 8px 16px;
+  }
+  .ssh-command code {
+    flex: 1 1 200px;
+    font:
+      14px/1.6 Consolas,
+      monospace;
+    overflow-wrap: anywhere;
+    letter-spacing: 0;
+    border: none;
+    padding: 0;
+    background: transparent;
+    margin: 0;
+  }
+  .ssh-command .icon { width: 15px; height: 15px; }
+  #host { font-size: 13px; color: var(--dim); }
+  #host code,
+  .mono { font: 12px/1.5 Consolas, monospace; overflow-wrap: anywhere; }
+  #host p { margin-top: 7px; }
+  .methods { border: 1px solid var(--border); border-radius: 13px; margin-top: 15px; }
+  .methods > .row { padding: 15px 17px; }
+  .methods > .row + .row,
+  .keyrow { border-top: 1px solid var(--border); }
+  .methods .box > .icon { color: var(--dim); margin-left: 2px; }
+  .methods b,
+  .keyrow b { font-weight: 600; }
+  .methods .box { gap: 13px; }
+  .keyrow { padding: 12px 17px 12px 50px; background: var(--rail); }
+  .keyrow small { display: block; font-size: 12px; overflow-wrap: anywhere; }
+  .keyrow > details { min-width: 0; max-width: 100%; }
+  #draftbar { margin-top: 20px; }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--ok);
+    font-size: 12px;
+    font-weight: 550;
+    margin-left: 10px;
+  }
+  .chip:before { content: ""; width: 6px; height: 6px; background: currentColor; border-radius: 10px; }
+  @media (max-width: 650px) {
+    .card .row { gap: 9px; }
+    .box { gap: 10px; }
+    .box .tile { width: 34px; height: 34px; border-radius: 10px; }
+    .methods > .row { padding: 13px 10px; }
+    .methods .box > .icon { display: none; }
+    .ssh-command { padding: 10px; gap: 7px; }
+    .ssh-command code { font-size: 12px; }
+    .keyrow { padding: 12px; }
+    #panelBody { padding-top: 16px; margin-top: 16px; }
+  }
+  #ssh[data-state="setup"] #sshStatus { color: var(--warn); }
+  #sshError:empty { display: none; }
+  #keys b { overflow-wrap: anywhere; }
+}

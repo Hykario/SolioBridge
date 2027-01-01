@@ -8,6 +8,12 @@ import tarfile
 import os
 from pathlib import Path
 
+LAB_ASSETS = (
+    "manager.cjs", "gateway-settings.cjs", "gateway-http.cjs", "gateway-broker.cjs",
+    "index.html", "dashboard.json", "inter.woff2", "Inter-LICENSE.txt",
+    *json.loads(Path(__file__).with_name("dashboard.json").read_bytes())["shared"],
+)
+
 
 def populate(add, cache, here, checked, portable=False, builtin=False):
     app = cache / "app"
@@ -115,6 +121,6 @@ def populate(add, cache, here, checked, portable=False, builtin=False):
         )
     if portable:
         put("opt/ram-test.cjs", (here / "ram-test.cjs").read_bytes())
-    for name in ("manager.cjs", "gateway-settings.cjs", "index.html", "language.js", "inter.woff2", "Inter-LICENSE.txt"):
+    for name in LAB_ASSETS:
         put("opt/" + name, (here / name).read_bytes())
     put("opt/soliobridge.png", (here.parent / "docs/assets/icon.png").read_bytes())

@@ -84,7 +84,7 @@ async function exercise() {
     await until(() => offline > 0);
     await until(() => connections >= 2 && client.connected);
     await until(async () => {
-      let s = await request("/status");
+      const s = await request("/status");
       return s.broker === "Online" && s.brokerRestarts === state.brokerRestarts + 1;
     });
     await publish("after");

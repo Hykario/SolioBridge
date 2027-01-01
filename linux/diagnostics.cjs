@@ -26,7 +26,7 @@ const events = [
 const known = (value, list) => list.includes(value) ? value : "Unknown";
 function report(s) {
   const recent = s.logs.slice(-120).map(line => {
-    const [time, source] = /^(\d\d:\d\d:\d\d)  (Z2M|MQTT|Panel|Radio)  /.exec(line)?.slice(1) ||
+    const [time, source] = /^(\d\d:\d\d:\d\d) {2}(Z2M|MQTT|Panel|Radio) {2}/.exec(line)?.slice(1) ||
       [/^\d\d:\d\d:\d\d/.exec(line)?.[0], "System"];
     const event = events.find(([pattern]) => pattern.test(line))?.[1] || "Activity";
     return { time, source, event };

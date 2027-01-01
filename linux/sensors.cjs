@@ -174,11 +174,11 @@ function create({dir, write, mqtt, broker, terminate, persistent,
   let subscribed = new Map();
   const values = new Map(), published = new Map(), sent = new Map(), actions = new Map();
   function restriction() {
-    if (!persistent) return "Matter needs persistent storage. Start the bridge from its installed firmware.";
-    if (!installed) return "This firmware does not include Matter. Install a system update with Matter.";
-    if (invalid) return "Cannot read the saved Matter settings. Check /data/app/matter.json before restarting.";
+    if (!persistent) return "Matter is available after installation.";
+    if (!installed) return "Install a system update to use Matter.";
+    if (invalid) return "Cannot read the saved Matter settings.";
     if (!config) return "Waiting for gateway settings.";
-    if (!config.local) return "Enable “Run Mosquitto on this gateway” in MQTT broker settings and save.";
+    if (!config.local) return "Turn on “Local broker” and save.";
     return "";
   }
   const available = () => !restriction();

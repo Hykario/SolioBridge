@@ -4,13 +4,15 @@
 
 ## Installing on Bridge-MT V1.1
 
+Already running SolioBridge v1.2.0 or later? Use [dashboard updates](recovery.md#dashboard-updates) over Ethernet or Wi-Fi. The UART steps below are for initial installation and hardware recovery.
+
 This procedure keeps SONOFF's authenticated Linux 6.1.111-rt42 kernel and device tree on p5. It replaces only the start of p6 with an ARM64 Alpine system. The [measured V1.1 layout and boot settings](../docs/usb-flash.md#firmware-readiness-check) and a matching radio file set are required across stock releases. V1.1.0 was tested on hardware. V1.2.0 and V1.3.0 were tested offline. The p7 factory filesystem is the separate maintenance system.
 
 Use the [bidirectional 3.3 V UART connections](../docs/usb-flash.md#confirmed-u-boot-console-access), reliable USB-C power and a trusted wired network with DHCP. Leave the FLASH pads open. Keep the CH340 (USB ID `1A86:7523`) attached to the PC across reboots. Close other serial tools. See [release prerequisites](../firmware/README.md#requirements) for host setup. Commands below run from the project root. Replace `PORT` with your CH340 port and `<leased-ip>` with the current DHCP address.
 
 ### Build and try the root in RAM
 
-For a first installation use the [bundled image](../firmware/README.md) on an unchanged SONOFF system. A bridge already running custom firmware needs the original backups and the [upgrade procedure](../docs/usb-flash.md#updating-p6-with-a-personalized-ethernet-build). Never take a new custom disk capture as a substitute for stock.
+For a first installation use the [bundled image](../firmware/README.md) on an unchanged SONOFF system. Never take a new custom disk capture as a substitute for stock.
 
 1. Run `python linux/bridge_trial.py --published --port PORT` and power-cycle the bridge **only when prompted**. The launcher waits for the U-Boot banner, checks the saved boot command, changes the console and init for one boot, and runs the unchanged kernel authentication and boot sequence. It never saves the environment.
 2. The bridge receives the pinned public root on a temporary TCP listener. The launcher verifies SHA-256 over UART before mounting it from [zram](https://docs.kernel.org/admin-guide/blockdev/zram.html). The custom startup runs under chroot. Check `http://<leased-ip>:8082/health` for `bridge-mt-c405809beee0`, broker `Online` and gateway `Setup ready`. **Keep power connected for backup.**
@@ -37,7 +39,7 @@ Radio builds include the Wi-Fi and Bluetooth drivers and firmware files in the p
 
 ### Browser access over Ethernet
 
-Use a browser on the same subnet. Try [soliobridge.local](https://soliobridge.local/), find the Ethernet MAC in your router’s leases or read the IPv4 address from the UART startup message. HTTP on port 80 redirects to HTTPS on port 443. **Check the self-signed certificate’s SHA-256 fingerprint against `NEW/access/fingerprint.txt` before entering any password.** Stop if it differs. Upgrades keep the original certificate, so a new [local name](network.md#local-name) can trigger a name warning.
+Use a browser on the same subnet. Try [soliobridge.local](https://soliobridge.local/), find the Ethernet MAC in your router’s leases or use [Read IP address](#light-button-and-speaker). HTTP on port 80 redirects to HTTPS on port 443. **Check the self-signed certificate’s SHA-256 fingerprint against `NEW/access/fingerprint.txt` before entering any password.** Stop if it differs. Upgrades keep the original certificate, so a new [local name](network.md#local-name) can trigger a name warning.
 
 | URL | Function |
 | --- | --- |
@@ -61,27 +63,33 @@ Under **Security → Administrator password**, select **Change**. Enter the curr
 
 SSH is off by default. On an installed bridge, open **Security → SSH access** over HTTPS from your local network. Turn on the switch to configure access. Port 22 stays closed until you select **Enable SSH**. The RAM trial and setup Wi-Fi do not offer SSH.
 
-- **Set password** saves a separate 15–128 character password for the `solio` account. Changing the dashboard password does not change it.
-- **Add key** accepts one OpenSSH Ed25519 public key from a `.pub` file and a name. Keep the private key on your computer. Up to 12 keys can be authorized. With both methods configured, either one works.
+- **Set password** saves a separate 15–128 character SSH password. Changing the dashboard password does not change it.
+- **Add key** accepts a name and one OpenSSH public key from a `.pub` file. The line must start with `ssh-ed25519` or `ecdsa-sha2-nistp384` (ECDSA NIST P-384). Keep the private key on your computer. You can authorize up to 12 keys in any combination and use a password alongside them.
 - Select **Enable SSH** and copy the command, for example `ssh solio@soliobridge.local`. Compare the first connection’s Ed25519 fingerprint with **Verify the bridge fingerprint** before accepting it. Use the dashboard’s current IP if the local name does not resolve.
+- **Allow root login** is off by default. Turn it on to connect with `ssh root@soliobridge.local`. **Everyone with the SSH password or any authorized key then has full control of the bridge.** Both accounts use the same credentials, including any you add later. The dashboard shows a copy button for each command.
 
-The unprivileged shell runs in a separate network namespace. It can inspect system files and processes but cannot connect to network services, including the bridge’s internal listeners. Root login and port forwarding are blocked. The home directory is read-only to the account. Use the session’s temporary `/tmp` for scratch files. The bridge accepts up to four sessions and six connection attempts per minute, with a 15-minute idle timeout.
+The `solio` account stays unprivileged. Its isolated shell can inspect system files and processes but cannot connect to network services, including the bridge’s internal listeners. Its home directory is read-only. Use the session’s temporary `/tmp` for scratch files. Port forwarding is disabled. The bridge accepts up to four sessions and six connection attempts per minute, with a 15-minute idle timeout.
 
-Changing sign-in methods or switching off SSH ends active sessions. Removing the last method also turns SSH off. The switch, password hash, public keys and unique SSH host key persist on p8 across reboots. They stay outside dashboard backups. A factory reset removes all four. Verify the new host fingerprint after setting up again.
+Changing root access, editing sign-in methods or switching off SSH ends active SSH sessions. Removing the last sign-in method turns off SSH and clears root access. Both switches, the password hash, public keys and unique SSH host key persist on p8 across reboots. They stay outside dashboard backups. A factory reset removes them. Verify the new host fingerprint after setting up again.
 
 #### Finding settings
 
-The dashboard opens on **Overview**. Use **Search settings** in the sidebar to filter the available pages. On small screens, open the menu first. With a keyboard, press `/` to focus search, `Enter` to open the first match or `Esc` to clear the search. Select **Activity log** to filter service events by time, source or message.
+The dashboard opens on **Overview**. Use **Search settings** in the sidebar to filter the available pages. On small screens, open the menu first. With a keyboard, press `/` to focus search, `Enter` to open the first match or `Esc` to clear the search. In **Activity log**, filter events by time, source or message. Turn off **Live** to pause the display.
 
-Under **Integrations**, **Zigbee2MQTT** holds the serial port, base topic and Home Assistant discovery switch. **MQTT broker** holds the local broker switch and connection details. Use **Test connection** to check the broker. Review both pages before choosing **Save & restart** on either one. It applies changes from both pages together and preserves other native settings. Open Zigbee2MQTT itself to pair and manage devices.
+Under **Integrations**, the two pages below share a **Save & restart** button. Review both pages before saving. Saving applies both sets of changes together and preserves unrelated Zigbee2MQTT settings.
 
-The blue power button on **Overview** restarts the entire installed bridge after confirmation. It closes both web sessions. Sign in again once the bridge is back. If the control is unavailable, the dashboard explains why. **Restart** under **Service controls** restarts Zigbee2MQTT and leaves the bridge running.
+- In **Zigbee2MQTT**, switch **Home Assistant discovery** on or off. Expand **Advanced** to change the **Base topic** or **Serial port**. Select **Open Zigbee2MQTT** to pair and manage devices.
+- In **MQTT broker**, leave **Local broker** on to use the bridge’s own broker. Turn it off to enter an external server and credentials. Use **Test connection** to check the broker.
+
+On **Overview** or **Zigbee2MQTT**, switch Zigbee2MQTT off to stop it until the next boot. Switch it back on to start it sooner. **Restart** restarts just Zigbee2MQTT.
+
+The **Restart bridge** power button restarts the entire installed bridge after confirmation. It closes both web sessions. Sign in again once the bridge is back. If the control is unavailable, the dashboard explains why.
 
 #### Storage and Zigbee2MQTT
 
 On the installed Ethernet build, [startup](bridge-storage.sh) checks the ext4 identity before mounting partition 8. The existing on-disk directory name is retained for upgrades. Only `/bridgemax/app` on p8 is exposed as `/data/app`. It holds the salted password hash, gateway and panel settings, native Zigbee2MQTT data and the Mosquitto database. Retained MQTT messages are checkpointed every 30 minutes and on orderly broker shutdown. A sudden power cut can lose recent changes. Browser sessions and logs are temporary. RAM trials never mount p8.
 
-On the first installed boot or after reset, SolioBridge [imports the SONOFF database](../docs/software.md#serial-compatibility) and resumes the matching network on the built-in MG24. Existing SolioBridge data takes precedence on subsequent boots. The dashboard should report **Running** and **Mosquitto Online**. Open Zigbee2MQTT from Overview and check **Devices** for previous pairings. Joining stays closed until you choose **Permit join**. The broker listens on loopback only.
+On the first installed boot or after reset, SolioBridge [imports the SONOFF database](../docs/software.md#serial-compatibility) and resumes the matching network on the built-in MG24. Existing SolioBridge data takes precedence on subsequent boots. On **Overview**, check that **Zigbee2MQTT** shows **Running** and **MQTT broker** shows **Online**. Open Zigbee2MQTT and check **Devices** for previous pairings. Joining stays closed until you choose **Permit join**. The broker listens on loopback only.
 
 A RAM trial uses **Setup ready** for a read-only Zigbee2MQTT probe. It cannot access p8 or submit the setup form. Let the installer finish before using the dashboard.
 
@@ -91,19 +99,19 @@ The [web service](ethernet.cjs) binds each address separately and drops privileg
 
 #### Backup and restore
 
-1. On a persistent installation, close joining and wait for **Running**. Open **Backup & restore** from **Overview** or the sidebar. Expand **View Zigbee2MQTT files** to check what the backup covers, then select **Download backup**. Zigbee2MQTT pauses while it saves a fresh coordinator backup and then restarts. Store the encrypted JSON privately alongside a separate copy of the complete installation archive.
-2. On the same bridge with the original HTTPS key, select **Restore file**. Choose the saved JSON and confirm replacement of the gateway and Zigbee2MQTT data. Leave power connected. A changed administrator password does not invalidate the file.
-3. Check **Running**, **Mosquitto Online** and the paired device list. With joining closed, press a previously paired button and verify a new action on its MQTT topic. Stop if the coordinator or network differs.
+1. On a persistent installation, close joining and wait for **Running**. Open **Backup & restore** from **Overview** or the sidebar. Expand **Backup contents** to check what the backup covers, then select **Download backup**. Zigbee2MQTT pauses while it saves a fresh coordinator backup and then restarts. Store the encrypted JSON privately alongside a separate copy of the complete installation archive.
+2. On the same bridge with the original HTTPS key, select **Restore file**. Choose the saved JSON and select **Restore** to replace the gateway and Zigbee2MQTT data. Leave power connected. A changed administrator password does not invalidate the file.
+3. Check that Zigbee2MQTT is **Running**, the broker is online and the paired devices are listed. With joining closed, press a previously paired button and verify a new action on its MQTT topic. Stop if the coordinator or network differs.
 
-The [backup service](snapshot.cjs) includes the gateway configuration, including MQTT credentials, and the saved internal Ember network’s `configuration.yaml`, `coordinator_backup.json`, `database.db` and optional `state.json`. Before a network exists, the backup contains gateway settings alone. The maximum plaintext size is 4 MiB and the upload limit is 8 MiB. Keep a separate native backup for external device files, custom extensions or separate secrets. Administrator and SSH access, panel and network settings, Bluetooth keys, Matter data, broker messages and the MG24 chip itself are outside this export.
+The [backup service](snapshot.cjs) includes the gateway configuration, including MQTT credentials, and the saved internal Ember network’s `configuration.yaml`, `coordinator_backup.json`, `database.db` and optional `state.json`. Before a network exists, the backup contains gateway settings alone. The maximum plaintext size is 4 MiB and the upload limit is 8 MiB. Keep a separate native backup for external device files, custom extensions or separate secrets. Administrator and SSH access, both [update schedules](recovery.md#automatic-updates), panel and network settings, Bluetooth keys, Matter data, broker messages and the MG24 chip itself are outside this export.
 
 Restore checks the coordinator identity recorded on p8. A running network must also match the freshly saved network parameters. A missing identity after reset can prevent restore. The service stages the new files, saves the previous data to private `/data/app/before-restore.json` and records a durable intent before switching files. An interrupted commit resumes before services start on reboot. Treat p8 images as sensitive. They include unencrypted application data.
 
 **Diagnostics → Resources** shows **Chip temperature** in °C. If the [SSD2355 sensor](../docs/software.md#hardware-budget) misses a reading, the card displays **Unavailable** and retries on the next refresh. The downloaded report includes the current reading as `chipTemperatureC` or `null` when unavailable. This measures the processor inside the bridge. Use a separate sensor for room temperature.
 
-**Diagnostics → Download diagnostics** gives software identifiers, service state and up to 120 categorized events. It excludes raw log lines, credentials, names and network addresses.
+Expand **Gateway info** in **Diagnostics** for uptime, network settings, radio, broker status and restart counts. **Download diagnostics** gives software identifiers, service state and up to 120 categorized events. It excludes raw log lines, credentials, names and network addresses.
 
-Open **Updates** for the bridge system or **Zigbee2MQTT → Update Zigbee2MQTT** for the service alone. Both [update options](recovery.md#dashboard-updates) accept a GitHub release or a signed local `.sbu` file. Older installations need a one-time personalized p6 upgrade.
+Open **Updates** for the bridge system or **Zigbee2MQTT → Update** for the service alone. Both [update options](recovery.md#dashboard-updates) accept a GitHub release or a signed local `.sbu` file. Each page has its own [automatic update schedule](recovery.md#automatic-updates) in the bridge’s local time. On v1.2.0, install the stable system release with [prerelease support](recovery.md#development-firmware) before trying a later beta or RC.
 
 #### Browser tests
 
@@ -128,21 +136,21 @@ Join the open `SolioBridge-Setup-XXXX` network, stay connected if the phone repo
 
 If the fingerprint differs, stop before signing in. Check that the selected setup network is still connected and that the client has a `192.168.4.20` to `192.168.4.49` address. On a PC with multiple adapters, verify the route to `192.168.4.1` uses that Wi-Fi interface and check the fingerprint again.
 
-Enable **Bluetooth** and select **Scan for BLE devices** for a five-second scan. Results show signal strength and advertised names when available. Follow the [sensor guide](sensors.md) to save BTHome devices, check MQTT readings or share selected endpoints with a local Matter controller. For interface details, changing the local name, time zone and optional NTP server see [network settings](network.md).
+Enable **Bluetooth** and select **Scan**. The five-second scan lists devices by signal strength, strongest first. Addresses identify unnamed devices and distinguish duplicate names. Follow the [sensor guide](sensors.md) to save BTHome devices, check MQTT readings or share devices with a Matter controller. For the local name, time zone and optional time server, see [network settings](network.md).
 
 ### IPv4 settings
 
 Ethernet and Wi-Fi default to DHCP. For router reservations, use the separate MAC addresses in `NEW/access/eth0` and `NEW/access/wlan0`. When both links are up, Ethernet takes priority for the default route and DNS. Unplugging Ethernet removes its routes and DNS until it reconnects.
 
-1. Open **Network** and expand **IPv4 settings** for a connected interface. Ethernet needs a cable link and Wi-Fi must be associated. Change one interface at a time.
+1. Open **Network** and expand **Network details** under Ethernet or Wi-Fi. Connect the cable or join a Wi-Fi network first. Change one interface at a time.
 2. Select **Automatic (DHCP)** or **Static address**. For static, choose an unused host address outside the DHCP pool and the reserved `192.168.4.0/24` setup network. Use a prefix from 1 to 30 or a contiguous mask such as `255.255.255.0`. The optional gateway must be another host in the same subnet. Enter up to two IPv4 DNS servers separated by a comma or space.
-3. Select **Apply IPv4 settings**. Open the new address from the same subnet, verify the certificate and sign in again if prompted. For DHCP, check the router for the assigned address. Select **Keep these settings** within **90 seconds**. The target interface must have a working link and an assigned address.
+3. Select **Apply**. Open the new address from the same subnet, verify the certificate and sign in again if prompted. For DHCP, check the router for the assigned address. Select **Keep these settings** within **90 seconds**. The target interface must have a working link and an assigned address.
 
 Without confirmation the previous profile returns automatically. A DHCP server may assign a different address. If a saved static address fails its conflict check on boot or reconnection, the bridge shows **Temporary DHCP**. Apply and confirm DHCP to remove the conflicting profile. Confirmed settings live in root-only `/bridgemax/ipv4.json` on p8 and are excluded from the dashboard export.
 
 ### Light, button and speaker
 
-Under **Lights & sound**, use **Test LED colors** to cycle red, green and blue. Green normally means running, amber indicates startup or setup, and red calls for checking the gateway and broker. Hold the device button for **two seconds** and release **before five seconds** to toggle the status light.
+Under **Lights & sound**, switch **Status light** on or off. Use **Test LED colors** to cycle red, green and blue. Green normally means running, amber indicates startup or setup, and red calls for checking the gateway and broker. To toggle the light on the device, hold its button for **two seconds** and release **before five seconds**.
 
 Drag **Speaker volume** from 0% to 100% in 1% steps. At **0%**, all tones and voice prompts are silent, including setup and reset instructions. Follow the visual cues below. Raise the slider above zero to restore sound and enable **Play test tone**. The maximum uses the previously tested mixer setting of 463. Preferences persist on p8.
 
@@ -152,7 +160,7 @@ With **Read IP address** enabled, tap once for less than a second to hear the cu
 
 **Back up first.** Save the [encrypted dashboard backup](#backup-and-restore) and a native Zigbee2MQTT backup. Reset erases the bridge password, SSH settings and host key, gateway and panel preferences, Wi-Fi credentials, Bluetooth keys, Matter state, network and clock settings, Zigbee2MQTT files and local MQTT data. It preserves the installed firmware, certificate, hardware addresses, original SONOFF files and the state of the Zigbee coordinator chip. Restoring SONOFF requires the [separate rollback procedure](#write-or-restore-p6).
 
-On a persistent installation, use the physical button even if you have forgotten the password. The dashboard only displays instructions. If the saved administrator or gateway configuration is malformed, the manager keeps the button available and blocks login and enrollment. Restore a verified backup or use the procedure below.
+On a persistent installation, use the physical button even if you have forgotten the password. **Lights & sound → Factory reset** displays instructions only. If the saved administrator or gateway configuration is malformed, the manager keeps the button available and blocks login and enrollment. Restore a verified backup or use the procedure below.
 
 1. Hold the button. At **five seconds** the light turns amber and the speaker asks you to keep holding. Release during this warning to cancel.
 2. At **ten seconds** the light flashes red and the speaker asks you to release. Release before **25 seconds** of total hold time. Continuing to hold for 25 seconds cancels the reset.
@@ -162,6 +170,10 @@ On a persistent installation, use the physical button even if you have forgotten
 ### Optional base rebuild from source
 
 The bundled firmware works without this step. To build a development base, use a regular Linux account with Python 3.12+, Node.js, npm, bsdtar, GNU cpio, squashfs-tools with XZ and network access. The stock kernel supplies the drivers. The PCUPID development kernel and its SDK are separate.
+
+The [board builder](board_assets.py) uses the [installer manifest](../installer/firmware.json) for personalized images. The public lab image uses [the lab file list](overlay.py) and adds [QEMU startup checks](board-selftest.sh). Keep those checks out of the personalized image.
+
+When adding dashboard scripts or styles, register them in both the installer manifest and [dashboard.json](dashboard.json). The lab loads only shared files. Wi-Fi setup adds the network scripts. The authenticated dashboard on Ethernet or Wi-Fi also loads the management scripts. The [gateway tests](../tests/test_gateway.cjs) compare these lists with the HTML and signed application.
 
 ```bash
 (cd linux && BSDTAR=bsdtar python3 -c 'from lab import build; build(z2m=True, portable=True)')

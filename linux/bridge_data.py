@@ -6,8 +6,8 @@ import struct
 import sys
 import tempfile
 
-from bridge_backup import RUN, channel, receive, stage_file
 from bridge_clone import LOGICAL, SECTOR, SIZE
+from bridge_transfer import RUN, receive, stage_file, stage_payload
 
 START, LENGTH = (n * SECTOR for n in LOGICAL[-1])
 EXTENT = 32768 * SECTOR
@@ -62,7 +62,7 @@ def snapshot(board, ip, folder):
     receive(board, ip, dest, mode="data", size=LENGTH)
     with dest.open("rb") as f:
         digest = hashlib.file_digest(f, "sha256").hexdigest()
-    board._verify("/dev/mmcblk0p8", digest)
+    board.verify_digest("/dev/mmcblk0p8", digest)
     dest.with_name("SHA256SUMS").write_text(f"{digest}  data.img\n", encoding="ascii")
     print(f"Verified the current data archive in {dest.parent}", flush=True)
     return dest
@@ -101,16 +101,14 @@ def recover(board, ip, folder, saved, *, write=False):
     ]:
         raise ValueError("Stock disk changed")
     guard(board)
-    board._verify("/dev/mmcblk0p8", digest)
+    board.verify_digest("/dev/mmcblk0p8", digest)
     board.shell(f"mv {RUN}/original {RUN}/p6.saved")
     mode = "restore" if write else "check"
     marker = "BRIDGE_P8_VERIFIED" if write else "BRIDGE_P8_CHECKED"
     count = 0
     for index, before, payload in changes(stock, saved):
         after = hashlib.sha256(payload).hexdigest()
-        with channel(board, ip, "stage") as conn:
-            conn.sendall(payload)
-            conn.unwrap().close()
+        stage_payload(board, ip, payload)
         result = board.shell(
             f"sh /tmp/p8.sh {mode} {index} {before} {after}", timeout=120
         )

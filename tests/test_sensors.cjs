@@ -134,9 +134,9 @@ test("Matter reports each prerequisite separately and rejects actions while bloc
   }
   await check(createService(), /Waiting for gateway/);
   for (const [options, local, expected] of [
-    [{persistent:false}, true, /persistent storage/],
+    [{persistent:false}, true, /after installation/],
     [{installed:false}, true, /system update/],
-    [{}, false, /Run Mosquitto/],
+    [{}, false, /Local broker/],
   ]) {
     const service = createService(options);
     service.tick({...cfg, local}, radio);
@@ -550,7 +550,10 @@ test("MQTT.js sends the same authenticated readings over loopback after reopenin
   {skip:missing && "Prepare the lab app cache", timeout:8000}, async t => {
     const packet = app("mqtt-packet"), net = require("node:net");
     const broker = net.createServer();
-    await new Promise(resolve => broker.listen(0, "127.0.0.1", resolve));
+    await new Promise((resolve, reject) => {
+      broker.once("error", reject);
+      broker.listen(0, "127.0.0.1", resolve);
+    });
     const gateway = create({mqtt:app("mqtt"), installed:false, dir:tmpdir(),
       broker:() => ({server:"mqtt://127.0.0.1:" + broker.address().port})});
     t.after(async () => { await gateway.stop(); broker.close(); });
