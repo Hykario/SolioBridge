@@ -392,6 +392,7 @@ dialog {
 dialog::backdrop { background: #091a3e80; }
 dialog .actions { justify-content: flex-end; }
 dialog p { margin-top: 9px; font-size: 13px; }
+.actions bdi,
 #packageName { overflow-wrap: anywhere; }
 #languageRow label { margin-top: 0; }
 #backupPage dt { overflow-wrap: anywhere; }

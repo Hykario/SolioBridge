@@ -1,22 +1,20 @@
 "use strict";
 
-window.createBridgeMqttUI = function ({ $, action, session, message }) {
+window.createBridgeMqttUI = function ({ $, action, session }) {
   const enabled = $("bridgePublish"), discovery = $("bridgeDiscovery"), control = $("bridgeControl");
-  const form = $("bridgeIdentity"), name = $("bridgeName"), topic = $("bridgeTopic");
-  let current, pending = false, editing = false;
+  const dialog = $("renameDialog"), name = $("bridgeName"), ids = $("renameIds");
+  let current, pending = false;
+
+  function notice(text) {
+    $("renameError").hidden = !text;
+    $("renameError").textContent = tr(text);
+  }
 
   function indicator(id, state) {
     const label = $(id);
     const value = session.online ? state : "Offline";
     if (label.textContent !== tr(value)) label.textContent = tr(value);
     label.classList.toggle("paused", value !== "Connected");
-  }
-
-  function draft() {
-    const m = current.bridgeMqtt;
-    editing = name.value !== m.name || topic.value !== m.topic;
-    $("bridgeIdentityActions").hidden = !editing;
-    $("bridgeTopicHint").hidden = topic.value === m.topic;
   }
 
   function draw() {
@@ -30,41 +28,47 @@ window.createBridgeMqttUI = function ({ $, action, session, message }) {
       : "Publish bridge status to the saved broker.");
     const locked = pending || !!current.updateTrial || !session.online;
     enabled.disabled = discovery.disabled = control.disabled = locked;
-    for (const field of form.elements) field.disabled = locked;
+    $("renameBridge").disabled = $("confirmRename").disabled = name.disabled = ids.disabled = locked;
+    $("cancelRename").disabled = pending;
+    $("renameDiscovery").hidden = !m.discovery;
+    if (!m.discovery) ids.checked = false;
+    $("renameWarning").hidden = !ids.checked;
     if (pending) return;
     enabled.checked = m.enabled;
     discovery.checked = m.discovery;
     control.checked = m.control;
     $("bridgeMqttOptions").hidden = !m.enabled;
-    if (!editing) {
-      name.value = m.name;
-      topic.value = m.topic;
-    }
-    draft();
+    $("bridgeFriendlyName").textContent = m.topic;
   }
 
   async function save(data) {
     if (pending || session.busy || !session.online || current.updateTrial) return draw();
     pending = true;
     draw();
-    try { await action("bridge-mqtt", data); }
+    try { return await action("bridge-mqtt", data); }
     finally { pending = false; draw(); }
   }
 
-  form.oninput = draft;
-  form.onreset = event => {
-    event.preventDefault();
-    editing = false;
-    draw();
+  $("renameBridge").onclick = () => {
+    name.value = current.bridgeMqtt.topic;
+    ids.checked = false;
+    $("renameWarning").hidden = true;
+    notice("");
+    dialog.showModal();
+    name.select();
   };
-  form.onsubmit = event => {
+  $("cancelRename").onclick = () => dialog.close();
+  dialog.oncancel = event => { if (pending) event.preventDefault(); };
+  ids.onchange = () => { $("renameWarning").hidden = !ids.checked; };
+  $("renameForm").onsubmit = async event => {
     event.preventDefault();
-    if (!editing) return;
-    if (!name.value.trim()) return message("Enter a bridge name.");
-    if (!/^[A-Za-z0-9_-]+$/.test(topic.value)) return message("Use letters A-Z, numbers, underscores or hyphens.");
-    if (topic.value === "homeassistant" || topic.value === current.config.topic) return message("Use a different base topic.");
-    name.value = name.value.trim();
-    return save({name:name.value, topic:topic.value});
+    if (pending) return;
+    const friendlyName = name.value.trim();
+    if (!friendlyName) return notice("Enter a friendly name.");
+    notice("");
+    const response = await save({friendlyName, updateEntityIds:ids.checked});
+    if (response?.ok) dialog.close();
+    else notice(response?.result || "Gateway unavailable.");
   };
   enabled.onchange = discovery.onchange = control.onchange = () => save({
     enabled:enabled.checked, discovery:enabled.checked && discovery.checked,

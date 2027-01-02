@@ -1,10 +1,14 @@
 "use strict";
 
 // Home Assistant device discovery groups every entity under one stable bridge ID.
-function discovery(id, topic, state, control) {
+function discovery(id, state, control) {
+  const topic = state.name;
+  const prefix = topic.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") || id;
   const components = {};
   function entity(key, platform, name, path, extra = {}) {
     components[key] = { platform, unique_id: id + "_" + key, name,
+      default_entity_id: platform + "." + prefix + "_" + key,
       value_template: "{{ value_json." + path + " }}", ...extra };
   }
   function metric(key, name, path, unit, deviceClass) {
