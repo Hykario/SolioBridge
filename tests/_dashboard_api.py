@@ -5,6 +5,55 @@ from playwright.sync_api import expect
 from _dashboard import display_modes, refresh
 
 
+def bridge_mqtt(page, state):
+    settings = state["bridgeMqtt"]
+    before = state["config"].copy()
+
+    def save(route):
+        data = route.request.post_data_json
+        assert set(data) == {"enabled", "discovery", "control"}
+        settings.update(data, connected=data["enabled"])
+        return route.fulfill(json="Bridge MQTT settings saved.")
+
+    page.route("**/bridge-mqtt", save)
+    page.goto("https://soliobridge.local/#mqtt")
+    toggle = page.locator("#bridgePublish")
+    options = page.locator("#bridgeMqttOptions")
+    for german in (False, True):
+        if german:
+            page.evaluate("window.setLanguage('de')")
+            expect(page.locator("html")).to_have_attribute("lang", "de")
+        expect(page.locator("#bridgeMqttTitle")).to_have_text(
+            "SolioBridge über MQTT" if german else "SolioBridge on MQTT")
+        state["updateTrial"] = True
+        refresh(page)
+        expect(toggle).to_be_disabled()
+        state["updateTrial"] = False
+        refresh(page)
+        for width, dark in display_modes(page):
+            expect(toggle).not_to_be_checked()
+            expect(options).to_be_hidden()
+            toggle.press("Space")
+            expect(options).to_be_visible()
+            expect(page.locator("#bridgeTopic")).to_have_text(settings["topic"])
+            for name in ("Discovery", "Control"):
+                field = page.locator("#bridge" + name)
+                expect(field).not_to_be_checked()
+                field.press("Space")
+                expect(field).to_be_enabled()
+                expect(field).to_be_checked()
+            assert settings["discovery"] and settings["control"]
+            assert page.locator("#bridgeMqtt").evaluate("""card =>
+                document.documentElement.scrollWidth <= innerWidth && card.scrollWidth <= card.clientWidth &&
+                [...card.querySelectorAll('input')].every(c => c.offsetWidth === 38 && c.offsetHeight === 22 &&
+                    c.parentElement.offsetHeight >= 44)
+            """), (width, dark, german)
+            toggle.press("Space")
+            expect(options).to_be_hidden()
+            assert not settings["control"] and not settings["discovery"]
+            assert state["config"] == before
+
+
 def tokens(page, state):
     entries = state["apiTokens"]
     name = "X" * 48
@@ -13,8 +62,8 @@ def tokens(page, state):
     def change(route):
         data = route.request.post_data_json
         if data["action"] == "create":
-            assert data["name"] == name and data["control"] is True
-            entries.append(dict(id="test", name=name, control=True))
+            assert data["name"] == name and data["scope"] == "bridge"
+            entries.append(dict(id="test", name=name, scope="bridge"))
             return route.fulfill(status=201, json={"token": secret})
         assert data == dict(action="revoke", id="test")
         entries.clear()
@@ -56,7 +105,7 @@ def tokens(page, state):
             page.keyboard.press("Escape")
             expect(value).to_have_value("")
             expect(page.locator("#apiList b")).to_have_text(name)
-            expect(page.locator("#apiList p")).to_have_text("Lesen und steuern" if german else "Read and control")
+            expect(page.locator("#apiList p")).to_have_text("Bridge-Steuerung" if german else "Bridge control")
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             revoke = page.locator("#apiList button")
             revoke.press("Enter")

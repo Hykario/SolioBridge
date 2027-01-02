@@ -123,7 +123,7 @@ cd /opt
 su -s /bin/sh nobody -c 'node -' <<'JS'
 const fs = require("node:fs");
 for (const name of ["mqtt", "js-yaml", "./snapshot.cjs", "./gateway-http.cjs", "./gateway-broker.cjs",
-  "./wifi.cjs", "ws", "./bridge-api.cjs"])
+  "./wifi.cjs", "./bridge-api.cjs", "./bridge-mqtt.cjs"])
   require(name);
 const dashboard = require("./dashboard.json");
 for (const name of ["index.html", "inter.woff2", ...Object.values(dashboard).flat()]) {
@@ -207,7 +207,8 @@ def rehearse(package, zram_kernel=None):
             boot = boot.replace('"/sys/block/zram" + id + "/disksize"', '"/tmp/disksize" + id')
             boot = boot.replace("/sys/class/zram-control/hot_add", "/tmp/hot_add")
         with tarfile.open(staging, "w") as archive:
-            archive.add(ROOT / "tests/matter-worker.cjs", arcname="matter-worker.cjs")
+            for worker_name in ["matter-worker.cjs", "bridge-mqtt-worker.cjs"]:
+                archive.add(ROOT / "tests" / worker_name, arcname=worker_name)
             for name in ["updates.cjs", "app-update.cjs"]:
                 archive.add(ROOT / "linux" / name, arcname=name)
             archive.add(package / "update-key.pub", arcname="update-key.pub")

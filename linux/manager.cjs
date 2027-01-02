@@ -246,6 +246,7 @@ async function stop(all = false) {
   closeTCP();
   await terminate(old);
   if (all) {
+    await bridgeMqtt?.stop();
     await sensors?.stop();
     await localBroker.stop();
   }
@@ -316,6 +317,7 @@ function status() {
     radio: radio?.status(),
     sensors: sensors?.status(),
     apiTokens: api?.list(),
+    bridgeMqtt: bridgeMqtt?.view(cfg),
     board,
     persistent,
     hasPassword: !!password,
@@ -360,11 +362,22 @@ const software = !recovery && appUpdate && {
   herdsman: require(modules + "zigbee-herdsman/package.json").version,
 };
 const transfer = software ? appUpdate.transfer("/data/app", software) : null;
+const bridgeMqtt = !recovery && appUpdate ? require("./bridge-mqtt.cjs").create({
+  file: dir + "bridge-mqtt.json", write, status, run, mqtt,
+  mac: fs.existsSync("/sys/class/net/eth0/address") ? read("/sys/class/net/eth0/address").trim() : "",
+}) : null;
 if (recovery) return;
-const api = appUpdate && require("./bridge-api.cjs").create({
-  file: dir + "api-tokens.json", write, status,
-  ready: () => phase === "Running" && !locked() && !rebootPending && !trial() && !snapshots.pending(),
-});
+async function handle(route, data, send) {
+  busy = true;
+  try { await performAction(route, data, send); }
+  finally { busy = false; }
+}
+function run(route, data, send) {
+  if (locked() || rebootPending || trial() || snapshots.pending() || phase === "Stopping")
+    return send(409, "Busy");
+  return handle(route, data, send);
+}
+const api = appUpdate && require("./bridge-api.cjs").create({file: dir + "api-tokens.json", write, status, run});
 if (appUpdate) {
   automatic = require("./updates.cjs").schedule({
     dir, write, software, transfer, log,
@@ -422,6 +435,7 @@ async function performAction(route, data, send) {
     return send(409, "Restore interrupted. Reboot to finish.");
   if (trial() && route !== "/diagnostics") return send(409, "Validating the update.");
   if (route === "/api-tokens" && api) return api.manage(data, send);
+  if (route === "/bridge-mqtt" && bridgeMqtt) return bridgeMqtt.configure(cfg, data, send);
   if (route === "/updates" && appUpdate) {
     const releases = require("./updates.cjs");
     if (data?.action === "check") return releases.handle(data, send, software);
@@ -514,6 +528,13 @@ async function performAction(route, data, send) {
   const options = route === "/restore" ? data.settings : data;
   if (route !== "/restore" && options.password === null) options.password = cfg.password;
   const next = validate(options);
+  if (route !== "/test" && bridgeMqtt) {
+    const integration = bridgeMqtt.view(cfg);
+    if (integration.enabled && next.topic === integration.topic) return send(400, "Use a different base topic.");
+    if (integration.enabled && bridgeMqtt.changed(cfg, next))
+      return send(409, "Turn off bridge MQTT before changing brokers.");
+    if (!cfg.local && (cfg.password !== next.password || cfg.user !== next.user)) await bridgeMqtt.stop();
+  }
   if (route === "/restore" && snapshots) {
     snapshots.valid(data);
     const resume = !!child || phase.startsWith("Retry in ");
@@ -564,6 +585,10 @@ setInterval(() => {
   }
   if (automatic && !locked() && !rebootPending && !trial() && !snapshots.pending())
     automatic.tick(current.radio?.network).catch(() => log("Automatic update schedule unavailable."));
+  if (bridgeMqtt && !locked() && !rebootPending && !trial() && !snapshots.pending()) {
+    try { bridgeMqtt.tick(cfg, current); }
+    catch { log("Bridge MQTT unavailable."); }
+  }
 }, 1500);
 log(board
   ? persistent ? "Persistent storage mounted at /data" : "Temporary storage in RAM · Settings last until reboot"
@@ -576,14 +601,7 @@ if (snapshots) limits.set("/restore", require("./snapshot.cjs").MAX_BODY);
 const request = require("./gateway-http.cjs").createHandler({
   host, wired, read: fs.readFileSync, status, radio, owner, api, limits,
   blocked: auth => rebootPending || (!auth && locked()),
-  async handle(route, data, send) {
-    busy = true;
-    try {
-      await performAction(route, data, send);
-    } finally {
-      busy = false;
-    }
-  },
+  handle,
 });
 http.createServer(request).listen(8081, board ? "127.0.0.1" : "0.0.0.0");
 

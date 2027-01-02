@@ -291,7 +291,7 @@ async function start({ key, cert, login, icon, owner = ownerRequest, interfaces 
           return res.writeHead(result === "ok" ? 200 : 400, {"Content-Type": "application/json"})
             .end(JSON.stringify(error[result] || "Password changed. Sign in again."));
         }
-        if (post && !["/test","/apply","/restore","/backup","/diagnostics","/updates","/stop","/restart","/reboot","/panel","/radio","/api-tokens"].includes(req.url))
+        if (post && !["/test","/apply","/restore","/backup","/diagnostics","/updates","/stop","/restart","/reboot","/panel","/radio","/api-tokens","/bridge-mqtt"].includes(req.url))
           return deny(403);
         let payload = post ? await body(req,
           req.url === "/updates" ? require("./app-update.cjs").MAX_BODY :

@@ -7,7 +7,7 @@ python -B linux/bridge_trial.py --verify-public firmware/root.squashfs
 cargo test --locked --release --manifest-path installer/Cargo.toml
 python -B tests/run_offline.py
 python -B -m unittest discover -s ci -p 'test_*.py'
-node --test tests/bridge-bluetooth.test.cjs tests/test_sensors.cjs tests/test_api.cjs tests/test_panel.cjs tests/test_quiet.cjs
+node --test tests/bridge-bluetooth.test.cjs tests/test_sensors.cjs tests/test_api.cjs tests/test_bridge_mqtt.cjs tests/test_panel.cjs tests/test_quiet.cjs
 node --test tests/test_ipv4.cjs tests/test_network.cjs tests/test_radio.cjs tests/test_ssh.cjs
 node --test tests/test_gateway.cjs tests/test_system.cjs tests/test_native_settings.cjs
 node --test tests/test_updates.cjs tests/test_update_slots.cjs tests/test_update_schedule.cjs tests/test_installed_loader.cjs ci/test_sign_update.cjs
@@ -23,7 +23,7 @@ Check the skip count on each platform. Shell tests need a POSIX shell and GNU ut
 
 | Area | Offline coverage |
 | --- | --- |
-| [Local API](../docs/api.md) | Token persistence and revocation, redaction, device capabilities, bounded WebSocket snapshots and command validation. The HTTPS proxy test covers session isolation and setup restrictions. |
+| [Bridge integrations](../docs/api.md) | Token permissions, redaction, bridge control validation, rejection of Zigbee routes, discovery, retained commands and broker isolation. The HTTPS proxy test covers session isolation and setup restrictions. |
 | Network | Simulated static boot, address conflicts, DHCP recovery, stalled Wi-Fi control replies, WPA2/WPA3 profiles, mDNS name collisions, NTP status and daylight-saving transitions |
 | Bluetooth and panel | Synthetic plain and encrypted BTHome advertisements, wrong keys and duplicate counters, MQTT mapping, Heart audio format and peak limits, short-tap IP speech, network selection, speaker volume, mute and visual setup and reset cues |
 | System | Import of the installer’s encrypted JSON through the dashboard backup service, rejection of altered or mismatched networks, interrupted restore, diagnostic redaction, password changes and session revocation |
@@ -85,7 +85,7 @@ With the same fixture, run `python -B tests/test_update_boot.py` using the [stoc
 
 The test checks both system readbacks, the supervisor handoff, the application bind mount and database rollback. It also mounts the signed service archive read-only over simulated older versions and loads its startup guard and driver as the gateway account. It also loads the gateway modules and reads the dashboard HTML, font, scripts and stylesheets as the unprivileged `nobody` account.
 
-The [worker test](matter-worker.cjs) uses a private virtual Ethernet link and loopback Mosquitto. It starts the packaged Matter worker with 32 synthetic endpoints, exercises light and sensor reports, checks live and retained Zigbee button actions, and verifies that cancellation clears the manual and QR codes. No physical devices or external network are attached.
+The [worker test](matter-worker.cjs) uses a private virtual Ethernet link and loopback Mosquitto. The [bridge MQTT test](bridge-mqtt-worker.cjs) checks discovery, availability, retained command rejection, volume and cleanup on the packaged broker. The Matter test starts the packaged worker with 32 synthetic endpoints, exercises light and sensor reports, checks live and retained Zigbee button actions, and verifies that cancellation clears the manual and QR codes. No physical devices or external network are attached.
 
 For an optional local rebuild, set `SOLIO_TEST_RUN` to a trusted installer folder containing `stock/` and `SOLIO_TEST_SBU` to a signed firmware file. Run the following from the repository root.
 

@@ -79,7 +79,7 @@
         <section>
           <div class="cap">Integrations</div>
           <button data-tab="gateway" data-terms="gateway zigbee z2m topic discovery home assistant radio coordinator updates version schedule automatic sbu"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-mesh"/></svg>Zigbee2MQTT</button>
-          <button data-tab="mqtt" data-terms="mosquitto server test connection password username"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-mqtt"/></svg>MQTT broker</button>
+          <button data-tab="mqtt" data-terms="mosquitto server test connection password username bridge control home assistant discovery"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-mqtt"/></svg>MQTT broker</button>
           <button data-tab="bluetooth" class="board-only" data-terms="bthome sensors bindkey ble scan"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-bt"/></svg>Bluetooth</button>
           <button data-tab="matter" class="board-only" data-terms="pair commission controller qr code share switch button temperature humidity light dimmer color contact occupancy illuminance lux"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-matter"/></svg>Matter</button>
         </section>
@@ -311,7 +311,7 @@
           <section class="card" id="api" hidden>
            <div class="row"><div class="box"><span class="tile"><svg class="icon" aria-hidden="true"><use href="#key"/></svg></span><h2>API tokens</h2></div>
             <button id="newToken">Create token</button></div>
-           <p class="sub">Give local apps access to bridge status and Zigbee devices.</p>
+           <p class="sub">Give local apps access to bridge status and controls.</p>
            <div class="row copy-line"><code id="apiUrl"></code><button id="copyUrl" aria-label="Copy API address"><svg class="icon" aria-hidden="true"><use href="#copyIcon"/></svg><span>Copy</span></button></div>
            <div id="apiList" class="methods" hidden></div>
           </section>
@@ -320,8 +320,8 @@
             <h2 id="tokenTitle">Create token</h2>
             <div id="tokenSettings">
              <label>Token name<input id="tokenName" maxlength="48" placeholder="Home automation" required></label>
-             <label class="radio-toggle setting">Allow device control<input id="tokenControl" type="checkbox" role="switch" aria-describedby="controlHint"></label>
-             <p class="sub" id="controlHint">Allows switching devices and adjusting brightness.</p>
+             <label class="radio-toggle setting">Allow bridge control<input id="tokenControl" type="checkbox" role="switch" aria-describedby="controlHint"></label>
+             <p class="sub" id="controlHint">Allows changes to lights and sound, and restarting the bridge.</p>
             </div>
             <div id="tokenResult" hidden>
              <p>Save this token now. You can only see it once.</p>
@@ -532,6 +532,22 @@
             <button id="apply" class="primary">Save &amp; restart</button>
           </div>
         </form>
+        <div data-view="mqtt" class="managed-only board-only" hidden>
+          <section class="card" id="bridgeMqtt" hidden>
+            <div class="row">
+              <div><h2 id="bridgeMqttTitle">SolioBridge on MQTT</h2>
+                <span class="indicator paused" id="bridgeMqttStatus" role="status"></span></div>
+              <label class="radio-toggle"><input id="bridgePublish" type="checkbox" role="switch" aria-labelledby="bridgeMqttTitle" aria-describedby="bridgeMqttHint"></label>
+            </div>
+            <p class="sub" id="bridgeMqttHint">Publish bridge status to the saved broker.</p>
+            <div id="bridgeMqttOptions" hidden>
+              <small>Base topic</small><code id="bridgeTopic"></code>
+              <label class="radio-toggle setting">Home Assistant discovery<input id="bridgeDiscovery" type="checkbox" role="switch"></label>
+              <label class="radio-toggle setting">Allow panel control<input id="bridgeControl" type="checkbox" role="switch" aria-describedby="bridgeControlHint"></label>
+              <p class="sub" id="bridgeControlHint">Anyone who can publish commands can change the status light, volume and spoken IP setting.</p>
+            </div>
+          </section>
+        </div>
         <div data-view="bluetooth" class="card managed-only board-only" hidden>
                 <section class="managed-only" aria-labelledby="btHeading">
                   <div class="row">
@@ -746,6 +762,7 @@
     <script src="/language.js"></script>
     <script src="/ssh.js"></script>
     <script src="/api.js"></script>
+    <script src="/bridge-mqtt.js"></script>
     <script src="/updates.js"></script>
     <script src="/network-ui.js"></script>
     <script src="/sensors.js"></script>

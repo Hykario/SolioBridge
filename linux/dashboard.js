@@ -101,6 +101,7 @@ window.dashboard = (() => {
     : null;
   const ssh = window.createSshUI?.({ send: radio?.send, message });
   const api = window.createApiUI?.({ $, message, confirmAction, refresh });
+  const bridgeMqtt = window.createBridgeMqttUI?.({ $, action, session });
   const sidebar = window.createNavigation({
     $,
     put,
@@ -360,6 +361,7 @@ window.dashboard = (() => {
       window.renderMatter?.(s, radio?.send);
       ssh?.render(s);
       api?.render(s);
+      bridgeMqtt?.render(s);
       return;
     }
     put("slot", s.slot);

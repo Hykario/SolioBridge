@@ -46,6 +46,7 @@ async function run() {
     const {options} = await waitFor("MQTT and BTHome", s => s.mqtt && s.options.length);
     const sensor = options[0].id;
     zigbee = await mqtt.connectAsync("mqtt://127.0.0.1:1883");
+    await require("./bridge-mqtt-worker.cjs")(mqtt, zigbee, dir);
     const publish = (name, data, retain = false) =>
       zigbee.publishAsync("zigbee2mqtt/" + name, JSON.stringify(data), {retain});
     await publish("bridge/state", {state:"online"}, true);

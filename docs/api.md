@@ -1,18 +1,56 @@
-# Local bridge API
+# SolioBridge API and MQTT
 
-Use the API to monitor the bridge, collect recent Zigbee readings and control supported lights and switches. It runs on the dashboard’s HTTPS port on Ethernet and Wi-Fi. Connect from the same subnet. The setup network and RAM trial do not provide API access.
+Use HTTPS for direct requests from a local app or MQTT for continuous status updates and Home Assistant. Both integrations manage the bridge itself. Zigbee device readings, pairing and device commands stay in Zigbee2MQTT.
 
-## Connect an app
+## MQTT and Home Assistant
+
+1. Open **Integrations → MQTT broker**. For Home Assistant, save the same external broker used by its [MQTT integration](https://www.home-assistant.io/integrations/mqtt/). The built-in broker listens only on the bridge.
+2. Enable **SolioBridge on MQTT**. The card shows the connection status and the bridge’s unique base topic. Changes in this card take effect immediately using the saved broker.
+3. Enable **Home Assistant discovery** to add a single SolioBridge device with gateway status, firmware version, CPU usage, chip temperature, uptime, available memory and free storage. This uses the default `homeassistant` discovery prefix. The discovery switch on the Zigbee2MQTT page is independent.
+4. Optionally enable **Allow panel control** for two switches and a volume slider. **Limit command publishing to trusted clients using your broker’s access rules.** MQTT clients use broker permissions. They do not need an HTTPS token.
+
+All three switches start off. The base topic stays stable across renames and reboots. Substitute the displayed value for `<base>`.
+
+| Topic | Payload |
+| --- | --- |
+| `<base>/availability` | Retained `online` or `offline`, with an offline last will |
+| `<base>/state` | Retained JSON with `health`, `system`, `updates` and `panel`, refreshed about every 30 seconds and on panel changes |
+| `<base>/set/light` | `ON` or `OFF` for the status light |
+| `<base>/set/feedback` | `ON` or `OFF` for the spoken IP address on a short button press |
+| `<base>/set/volume` | Integer from 0 to 100. Zero mutes the speaker. |
+
+Publish commands without retention. The bridge ignores retained messages replayed on subscription. Check the reported state for confirmation. Restart is available only through the dashboard and authorized HTTPS requests.
+
+Allow the bridge to publish state and availability and subscribe to the three command topics if enabled. Discovery also needs publish access to `homeassistant/device/<base>/config` and subscribe access to `homeassistant/status`. SolioBridge announces itself on connection and when Home Assistant sends `online`.
+
+Turn off bridge MQTT before switching brokers. Disabling discovery removes the retained discovery record. Disabling publishing also clears state and availability and turns off both options. If the broker was offline, clear stale retained records there with empty retained payloads. Bridge integration preferences are separate from dashboard backups.
+
+## HTTPS access
+
+Connect from the same subnet over Ethernet or Wi-Fi. The setup network and RAM trial do not provide API access.
 
 1. Open **Bridge → Security → API tokens**. Copy the API address.
-2. Select **Create token** and name the app. Leave **Allow device control** off for monitoring. Enabling it lets the app operate **all supported lights and switches** on this bridge.
-3. Save the token in the app’s secret store before closing the dialog. Send it as `Authorization: Bearer <token>` on every request. Keep it out of URLs, logs and source code.
+2. Choose **Create token** and name the app. Keep monitoring tokens read-only. **Allow bridge control** also grants permission to restart the bridge.
+3. Save the token before closing the dialog. Send it as `Authorization: Bearer <token>`. Keep it out of URLs, logs and source code.
 
-Use one token per integration, up to eight. **Revoke** removes access immediately. To rotate a token, create a replacement under a new name, update your app and revoke the old one. Tokens have no automatic expiry. Dashboard sign-out and password changes leave them active. The bridge stores token hashes on persistent storage, excludes them from dashboard backups and removes them on factory reset.
+Use one token per app, up to eight. **Revoke** removes access immediately. Tokens stay valid until revoked or a factory reset. Changing the password or signing out leaves tokens active. Only hashes are stored on the bridge and dashboard backups exclude them. Recreate any development tokens issued before the bridge-only permission was introduced.
 
-## Try it from Bash
+## HTTPS endpoints
 
-Use the public certificate from the original installer backup. Check its SHA-256 fingerprint against `release/access/fingerprint.txt` and use a host name covered by that certificate. Keep the private key in the backup.
+All paths start at `/api/v1`. Send a `GET` request to that address to discover the routes available to your token.
+
+| Method and path | Result |
+| --- | --- |
+| `GET /health` | Gateway phase, uptime in seconds, restart count, local broker status and update flags |
+| `GET /system` | Installed versions, CPU usage, temperature in °C, RAM and storage in MiB, network and clock status |
+| `GET /updates` | System and Zigbee2MQTT schedules, time zone and update flags |
+| `GET /panel` | Status light, speaker volume, spoken IP setting and button press count. Unavailable values are `null`. |
+| `POST /panel` | Change one setting with `{"light":true}`, `{"feedback":false}` or `{"volume":35}`. Returns the updated panel state. |
+| `POST /restart` | Requires `{"confirm":true}`. HTTP 202 indicates a scheduled restart. Both web apps disconnect. |
+
+## Try HTTPS from Bash
+
+Use the public certificate from the installer backup and a host name covered by that certificate. Check its SHA-256 fingerprint against `release/access/fingerprint.txt` before connecting.
 
 ```bash
 base=https://soliobridge.local/api/v1
@@ -24,47 +62,19 @@ bridge_api() {
     curl --silent --show-error --fail-with-body --cacert "$cert" --header @- "$@"
 }
 bridge_api "$base/health"
-bridge_api "$base/devices"
-```
-
-Copy a device’s `id` from the response. Use the lowercase IEEE address, which stays the same when you rename the device. Check the device’s `controls` list before sending a command.
-
-```bash
-id=0x00124b0000000001
-bridge_api "$base/devices/$id"
-# A control token and a dimmable light are required for this example.
-bridge_api --header 'Content-Type: application/json' \
-  --data '{"on":true,"brightness":128}' "$base/devices/$id/set"
+bridge_api "$base/panel"
+# Optional, with a bridge control token
+bridge_api --header 'Content-Type: application/json' --data '{"volume":35}' "$base/panel"
 unset token
 ```
 
-## Endpoints
-
-All paths below start at `/api/v1`. Request that address with `GET` to discover the routes available to your token.
-
-| Method and path | Result |
-| --- | --- |
-| `GET /health` | Gateway phase, uptime in seconds, restart count, local broker status and update flags. Check `phase` for `Running` even if HTTP returns 200. |
-| `GET /system` | Installed SolioBridge, Zigbee2MQTT and herdsman versions, CPU usage, chip temperature in °C, RAM and storage in MiB, network and clock status |
-| `GET /updates` | System and Zigbee2MQTT schedules with local time, time zone, running state and update trial or failure flags |
-| `GET /zigbee` | Coordinator address, type, firmware revision and build, channel, joining status and paired device count |
-| `GET /devices` | Array of paired Zigbee devices, excluding the coordinator |
-| `GET /devices/{id}` | One device with its name, model, vendor, support status, controls and last known state |
-| `POST /devices/{id}/set` | Submit a JSON command with a control token. Accepts `on` as a boolean and `brightness` as an integer from 0 to 254 where supported. |
-
-State contains available readings such as `temperature`, `humidity`, `battery`, `contact`, `occupancy`, `power`, `linkquality` and `last_seen`. Missing values mean no reading is available. These are cached Zigbee2MQTT values and can be stale. For monitoring many devices, request the full list once per polling interval. Use MQTT for continuous events.
-
-A **202** means the bridge sent the command to Zigbee2MQTT. Read the device again to check the reported result. A brightness-only command leaves the on/off choice unspecified. The API does not expose arbitrary MQTT commands, pairing, credentials, backups or firmware installation.
-
-## Troubleshooting
-
-- **400 / 413** — Check the JSON content type, field names, value types and device controls. The request limit is 1 KiB.
+- **400 / 413** — Check the JSON content type, field and value. The request limit is 1 KiB.
 - **401 / 403** — Check the token and its permissions. Browser clients must use the bridge’s own origin. Dashboard cookies alone cannot authorize API requests.
-- **404 / 405** — Check the exact route, device ID and method. Omit query parameters.
-- **429 / 503** — Back off and retry. The bridge handles up to two concurrent Zigbee snapshots. Device access pauses while the gateway starts, validates an update or performs another operation.
+- **404 / 405** — Check the exact route and method. Omit query parameters.
+- **409 / 503** — Wait for startup, panel activity or a pending operation to finish. Check health before retrying.
 
 ## Verification
 
-On a Bridge-MT V1.1 running v1.2.2-beta.5 with Zigbee2MQTT 2.15.0 and herdsman 11.4.3, the LAN API returned all 59 paired devices with readings in one 0.46-second request. Of these, 27 advertised controls. The coordinator stayed on MG24 8.0.2 build 397. MQTT publishing resumed after the signed update.
+A Bridge-MT V1.1 running signed v1.2.2-beta.6 over Ethernet returned the four status resources and rejected Zigbee device routes for both permission levels. The panel settings changed and were restored through HTTPS. A control token survived an API restart and stopped working after revocation. Zigbee2MQTT 2.15.0, herdsman 11.4.3, the MG24 coordinator on 8.0.2 build 397 and 59 pairings were unchanged.
 
-The bridge rejected writes with a read-only token, invalid values with a control token and reads with both revoked tokens. The [offline tests](../tests/test_api.cjs) verified the command sent to a simulated frontend. Physical switching and dimming remain [open tests](roadmap.md#network-and-dashboard).
+The [ARM64 broker test](../tests/bridge-mqtt-worker.cjs) verified discovery, Home Assistant birth handling, retained command rejection, volume and cleanup with an isolated Mosquitto instance. Testing with a live Home Assistant instance remains on the [roadmap](roadmap.md#network-and-dashboard).

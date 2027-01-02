@@ -80,14 +80,15 @@ window.createApiUI = function ({ $, message, confirmAction, refresh }) {
   }
   form.onsubmit = event => {
     event.preventDefault();
-    if (!secret.value) manage({action: "create", name: $("tokenName").value, control: $("tokenControl").checked});
+    if (!secret.value) manage({action: "create", name: $("tokenName").value,
+      scope: $("tokenControl").checked ? "bridge" : "read"});
   };
   function row(token) {
     const item = document.createElement("div");
     item.className = "row";
     item.innerHTML = '<div class="box"><div><b translate="no"></b><p class="sub"></p></div></div><button class="danger">Revoke</button>';
     item.querySelector("b").textContent = token.name;
-    item.querySelector("p").textContent = tr(token.control ? "Read and control" : "Read only");
+    item.querySelector("p").textContent = tr(token.scope === "bridge" ? "Bridge control" : "Read only");
     const button = item.querySelector("button");
     button.setAttribute("aria-label", tr("Revoke") + " " + token.name);
     button.onclick = () => confirmAction("Revoke token?", tr("Access will stop immediately.") + " (" + token.name + ")",

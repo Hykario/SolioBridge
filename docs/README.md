@@ -14,7 +14,8 @@ Open [soliobridge.local](https://soliobridge.local/) on the same network. If the
 | [Pair Zigbee devices](../linux/README.md#storage-and-zigbee2mqtt) | **Overview → Open Zigbee2MQTT → Permit join** |
 | [Set up Wi-Fi](../linux/README.md#wi-fi-and-bluetooth) or [change the IP address](../linux/README.md#ipv4-settings) | **Bridge → Network** |
 | [Change the local name or clock](../linux/network.md) | **Bridge → General** |
-| [Read bridge and device status or control lights using the local API](api.md) | **Bridge → Security → API tokens** |
+| [Monitor, configure or restart the bridge from an app](api.md) | **Bridge → Security → API tokens** |
+| [Add SolioBridge to MQTT and Home Assistant](api.md#mqtt-and-home-assistant) | **Integrations → MQTT broker → SolioBridge on MQTT** |
 | [Adjust the light or speaker](../linux/README.md#light-button-and-speaker) | **Bridge → Lights & sound** |
 | [Connect BTHome sensors](../linux/sensors.md) | **Integrations → Bluetooth** |
 | [Share lights, switches, buttons and sensors with Matter](../linux/sensors.md#local-matter-bridge) | **Integrations → Matter → Share** |

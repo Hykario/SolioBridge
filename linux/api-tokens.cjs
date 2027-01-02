@@ -12,7 +12,7 @@ function create({ file, write }) {
   try {
     const saved = JSON.parse(readFileSync(file, "utf8"));
     if (!Array.isArray(saved) || saved.length > limit ||
-        !saved.every(t => validName(t.name) && typeof t.control === "boolean" &&
+        !saved.every(t => validName(t.name) && ["read", "bridge"].includes(t.scope) &&
           typeof t.id === "string" && /^[a-f0-9]{24}$/.test(t.id) &&
           typeof t.hash === "string" && /^[a-f0-9]{64}$/.test(t.hash))) throw Error();
     entries = saved;
@@ -37,17 +37,17 @@ function create({ file, write }) {
       save(next);
       return send(200, "Token revoked.");
     }
-    if (data?.action !== "create" || !validName(data.name) || typeof data.control !== "boolean")
+    if (data?.action !== "create" || !validName(data.name) || !["read", "bridge"].includes(data.scope))
       return send(400, "Enter a token name.");
     if (entries.length >= limit) return send(409, "Revoke a token before adding another.");
     const name = data.name.trim();
     if (entries.some(t => t.name === name)) return send(409, "Choose a different token name.");
     const token = "sb_" + randomBytes(32).toString("base64url");
-    save([...entries, { id: randomBytes(12).toString("hex"), name, control: data.control,
+    save([...entries, { id: randomBytes(12).toString("hex"), name, scope: data.scope,
       hash: digest(token).toString("hex") }]);
     return send(201, { token });
   }
-  return { authorize, manage, list: () => entries.map(({id, name, control}) => ({id, name, control})) };
+  return { authorize, manage, list: () => entries.map(({id, name, scope}) => ({id, name, scope})) };
 }
 
 module.exports = { create };

@@ -1,0 +1,55 @@
+// Run against the packaged Mosquitto and MQTT.js inside the isolated ARM64 guest.
+"use strict";
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const {setTimeout: delay} = require("node:timers/promises");
+
+module.exports = async function check(mqtt, observer, dir) {
+  const panel = {led:true, light:true, speaker:true, volume:35, key:true, voice:true, feedback:true};
+  const status = () => ({panel, phase:"Running", release:"v1.2.2-beta.6", uptime:60});
+  const cfg = {local:true, topic:"zigbee2mqtt"};
+  const bridge = require("/opt/bridge-mqtt.cjs").create({
+    mqtt, file:dir + "/mqtt-test.json", write:fs.writeFileSync, status, mac:"02:00:00:00:00:11",
+    run(route, data, send) {
+      assert.equal(route, "/panel");
+      assert.equal(data.action, "volume");
+      panel.volume = data.volume;
+      send(200);
+    },
+  });
+  const retained = new Map(), id = bridge.view(cfg).topic;
+  const config = "homeassistant/device/" + id + "/config";
+  const receive = (topic, bytes) => retained.set(topic, bytes.toString());
+  observer.on("message", receive);
+  async function waitFor(test) {
+    for (let n = 0; n < 100; n++) {
+      if (test()) return;
+      await delay(150);
+    }
+    throw Error("Bridge MQTT message timeout");
+  }
+  async function configure(enabled) {
+    await bridge.configure(cfg, {enabled, control:enabled, discovery:enabled}, code => assert.equal(code, 200));
+  }
+  try {
+    await observer.subscribeAsync([config, id + "/#"]);
+    await observer.publishAsync(id + "/set/volume", "99", {retain:true});
+    await configure(true);
+    bridge.tick(cfg, status());
+    await waitFor(() => retained.get(id + "/availability") === "online" && retained.get(config));
+    assert.equal(JSON.parse(retained.get(config)).components.volume.command_topic, id + "/set/volume");
+    retained.delete(config);
+    await observer.publishAsync("homeassistant/status", "online");
+    await waitFor(() => retained.has(config));
+    assert.equal(panel.volume, 35);
+    await observer.publishAsync(id + "/set/volume", "42");
+    await waitFor(() => JSON.parse(retained.get(id + "/state")).panel.volume === 42);
+    await configure(false);
+    await waitFor(() => [config, id + "/state", id + "/availability"].every(key => retained.get(key) === ""));
+    await observer.publishAsync(id + "/set/volume", "", {retain:true});
+    console.log("Verified bridge MQTT discovery, state, volume and cleanup");
+  } finally {
+    observer.off("message", receive);
+    await bridge.stop();
+  }
+};

@@ -1,5 +1,5 @@
 {
   "shared": ["dashboard.css", "settings.css", "responsive.css", "language.js", "navigation.js", "dashboard.js"],
   "network": ["network-ui.js", "ipv4-ui.js", "radio-ui.js"],
-  "managed": ["sensors.js", "updates.js", "ssh.js", "api.js"]
+  "managed": ["sensors.js", "updates.js", "ssh.js", "api.js", "bridge-mqtt.js"]
 }

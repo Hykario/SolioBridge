@@ -135,7 +135,7 @@ async function testSetup(lanCookie) {
   let active = true;
   const {createHandler, apiPath} = require("../linux/gateway-http.cjs");
   const api = require("../linux/bridge-api.cjs").create({
-    file: path.join(dir, "tokens.json"), write() {}, status: () => ({phase:"Running"}), ready: () => false,
+    file: path.join(dir, "tokens.json"), write() {}, status: () => ({phase:"Running"}), run: (_route, _data, send) => send(409),
   });
   const handler = createHandler({host:"127.0.0.1:8081", wired:true, read:() => "", api,
     blocked:() => false, limits:new Map(), handle:(_route, data, send) => api.manage(data, send)});
@@ -230,7 +230,10 @@ async function testSetup(lanCookie) {
     assert.equal((await ap("/radio", cookie, JSON.stringify({ action }))).status, 403);
   assert.equal((await ap("/radio", cookie, "{")).status, 400);
   assert.equal((await ap("/radio", cookie, '{"action":"scan"}', { origin })).status, 403);
-  const create = JSON.stringify({action:"create", name:"Local", control:true});
+  assert.equal((await ap("/bridge-mqtt", cookie, "{}")).status, 403);
+  assert.equal((await request(443, "/bridge-mqtt", "", "{}")).status, 401);
+  assert.equal((await request(443, "/bridge-mqtt", lanCookie, "{}", {origin})).status, 403);
+  const create = JSON.stringify({action:"create", name:"Local", scope:"bridge"});
   assert.equal((await ap("/api-tokens", cookie, create)).status, 403);
   assert.equal((await request(443, "/api-tokens", "", create)).status, 401);
   assert.equal((await request(443, "/api-tokens", lanCookie, create, {origin})).status, 403);
@@ -249,10 +252,10 @@ async function testSetup(lanCookie) {
   assert.equal(health.status, 200);
   assert.equal(JSON.parse(health.body).phase, "Running");
   assert.equal(health.headers["cache-control"], "no-store");
-  const set = "/api/v1/devices/0x0000000000000001/set";
+  const set = "/api/v1/restart";
   assert.equal((await request(443, set, "", "{}", {...auth, origin})).status, 403);
   assert.equal((await request(443, set, "", "x".repeat(1025), auth)).status, 413);
-  assert.equal((await request(443, set, "", "{}", auth)).status, 503);
+  assert.equal((await request(443, set, "", '{"confirm":true}', auth)).status, 409);
   assert.equal((await ap("/bridge-logout", cookie)).status, 303);
   assert.equal((await ap("/radio", cookie, '{"action":"scan"}')).status, 401);
   await testSystem(lanCookie);

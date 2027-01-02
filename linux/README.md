@@ -82,6 +82,8 @@ Under **Integrations**, the two pages below share a **Save & restart** button. R
 - In **Zigbee2MQTT**, switch **Home Assistant discovery** on or off. Expand **Advanced** to change the **Base topic** or **Serial port**. Select **Open Zigbee2MQTT** to pair and manage devices.
 - In **MQTT broker**, leave **Local broker** on to use the bridge’s own broker. Turn it off to enter an external server and credentials. Use **Test connection** to check the broker.
 
+The separate [SolioBridge on MQTT](../docs/api.md#mqtt-and-home-assistant) card applies immediately to the saved broker. Use it for bridge telemetry, Home Assistant discovery and optional panel controls. Turn off publishing before switching brokers.
+
 On **Overview** or **Zigbee2MQTT**, switch Zigbee2MQTT off to stop it until the next boot. Switch it back on to start it sooner. **Restart** restarts just Zigbee2MQTT.
 
 The **Restart bridge** power button restarts the entire installed bridge after confirmation. It closes both web sessions. Sign in again once the bridge is back. If the control is unavailable, the dashboard explains why.
