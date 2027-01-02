@@ -97,6 +97,7 @@ async function bridge({saved, persistent = true, conflict = false, wifi = true, 
     "node:child_process":{execFile, spawn}, "node:timers/promises":{setTimeout:async () => {}},
     "./ssh.cjs": {service:() => ({status:() => ({enabled:false})})},
     "./wifi.cjs": require("../linux/wifi.cjs"),
+    "./cpu-power.cjs": require("../linux/cpu-power.cjs"),
     "./bridge-bluetooth.cjs":require("../linux/bridge-bluetooth.cjs"),
     "./ipv4.cjs":{...ipv4, settings:(opts) => ipv4.settings({...opts, now:() => now})},
   };

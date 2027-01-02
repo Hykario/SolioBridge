@@ -48,6 +48,62 @@ On V1.1, the Heart startup sample played at mixer setting 463 during a read-only
 
 Reset uses a durable request on the verified p8 volume. At boot, before binding the app directory or starting services, [storage initialization](../linux/bridge-storage.sh) clears SolioBridge data, recreates the private app directory and syncs before removing the request. An interrupted cleanup can run again. [Temporary-directory tests](../tests/test_factory_reset.py) cover interruption, scope and mount guards. [Panel tests](../tests/test_panel.cjs) cover hold and confirmation timing. [Browser tests](../tests/test_enrollment.cjs) cover ownership, password validation and sign-in after restart. These tests do not erase the physical bridge.
 
+### Real-time clock and sensor inputs
+
+On Bridge-MT V1.1 with the signed `6.1.111-rt42` kernel, the PCB photos show an eight-pin chip beside a crystal near the button, plus a `VRTC` pad and a 3.0 V, 2 F capacitor on the opposite side. The device tree declares `nxp,pcf8563` on I²C bus 2 at the 7-bit address `0x51`. No driver was bound and both `/sys/class/rtc` and the list of `/dev/rtc*` devices were empty.
+
+Two SSH checks confirmed a working [PCF8563-compatible clock](https://www.nxp.com/products/PCF8563). Each check used three 16-byte reads from that address two seconds apart, without writing a register or setting the clock. A current-address read can start anywhere in the register sequence. The decoded time advanced from 17:41:57 through 17:41:59 to 17:42:01 while Linux UTC advanced from 17:41:39 to 17:41:43. The second check showed the same 18-second offset. The exact chip vendor, capacitor wiring and time retention after power loss remain unverified.
+
+| Interface | Physical bridge observations |
+| --- | --- |
+| CPU | `/sys/class/sstar/msys/TEMP_R` reported 39–40 °C. Under `/sys/devices/system/cpu/cpu0/cpufreq/`, `scaling_cur_freq` reported 1,500,000 kHz. `/sys/bus/voltage/devices/cpu_power/voltage_current` showed a CPU frequency driver setpoint of 1,030 mV. The actual supply voltage remains unmeasured. |
+| Audio | The V1.1 enclosure and PCB photos show a two-wire speaker connected to `SPK`. No microphone was identifiable on either side or in the lid. Both ALSA capture endpoints used `sstar-dummy-codec` and were closed during inspection. |
+| Other buses | Four ES8326 audio entries and a GT911 touch controller entry had no bound I²C drivers. Both SPI devices used generic `spidev`. These entries alone cannot establish what is fitted. |
+
+#### CPU frequency scaling
+
+On V1.1, the signed `6.1.111-rt42` kernel's `sstar cpufreq` driver exposed one policy for CPUs 0–3. In `/sys/devices/system/cpu/cpufreq/policy0/`, `cpuinfo_max_freq` reported 1,500,000 kHz, matching the [SSD2355 reference board specification](https://doc.comake.online/Pcupid_DLC173V2.3.3_disp_sigdoc_zh/customer/DispCam/EnvironmentSetup/Comake_Pi_D1_zh.html). Higher operating points up to 1,800 MHz appear in the device tree but are unavailable on this bridge. [CPU power settings](../linux/README.md#cpu-power) use the kernel's available frequencies and cap requests at 1,500 MHz.
+
+Performance uses `performance`, Manual uses `userspace`, and both automatic modes use [Linux ondemand](https://docs.kernel.org/6.1/admin-guide/pm/cpufreq.html#ondemand) with different ceilings. This governor selects the shared frequency using the busiest core's load. The kernel's `powersave` governor would request the minimum constantly.
+
+With the beta.10 settings, Balanced reached 1,500 MHz and Power saving reached 1,000 MHz for all 30 samples during a single busy loop per mode. Both returned to 600 MHz between bursts, with occasional increases as background work ran. Performance ran at 1,500 MHz.
+
+Manual held 1,200 MHz across controller recreation with the selection in memory. In a separate sweep, `cpuinfo_cur_freq` matched all 13 manual settings after 120 ms each, from 1,500 down to 400 MHz in 100 MHz steps, then 200 MHz. Both tests restored the original `userspace` policy at 1,500 MHz. They did not measure power consumption or test a cold boot.
+
+After the signed Ethernet update from v1.2.2-beta.9 to beta.10, the 45,948,928-byte zram0 image matched the signed system digest. The installed bridge started in Performance. With Balanced subsequently saved on p8, the dashboard and kernel agreed on the 600–1,500 MHz range. Of 50 hardware frequency samples spaced 100 ms apart, 45 were at 600 MHz and the peak was 1,500 MHz. Persistence across a cold boot remains untested.
+
+On beta.10, `ondemand/sampling_rate` was 10,000 µs. During a short Power saving observation before switching to Manual, the differences in `policy0/stats/time_in_state` for 600–1,000 MHz were 1,600, 12, 19, 1 and 29 ticks respectively. Thus 96% of that interval was at 600 MHz and under 2% at 1,000 MHz. That build sampled frequency separately from its 1.5-second, four-core CPU load average.
+
+The [CPU sampler](../linux/cpu-metrics.cjs) reads the aggregate `/proc/stat` counters and `policy0/stats/time_in_state` once per second. It computes the average in MHz as the sum of each frequency in kHz times its elapsed ticks, divided by total elapsed ticks and 1,000. The separate `scaling_cur_freq` snapshot reports a kernel setting. Neither value measures oscillator drift. The manager keeps one minute in RAM for all viewers.
+
+On V1.1 at Manual 200 MHz, beta.10 returned the wait page twice at the 12-second password deadline. Restarting Zigbee2MQTT after backup also encountered MG24 acknowledgement timeouts (`ERROR_EXCEEDED_MAXIMUM_ACK_TIMEOUT_COUNT`). With Manual 1,500 MHz selected temporarily, Zigbee2MQTT started and the signed beta.11 system update passed validation. The first gateway start after reboot also encountered an adapter disconnect at 1,500 MHz. The retry succeeded. Clock speed alone does not establish the cause. The 45,961,216-byte zram0 readback matched the signed image, and all 59 pairings matched the pre-update inventory.
+
+After restoring Manual 200 MHz, persistent settings, `scaling_setspeed` and `scaling_cur_freq` agreed. Six consecutive HTTPS graph samples reported 200 MHz for both current and average frequency. Over a ten-second check the 200 MHz counter advanced by 1,007 ticks and every other counter stayed unchanged. Dashboard sign-in succeeded in 12.7 seconds with the extended password timeout. A reliable cold start at 200 MHz remains unverified.
+
+With Power saving subsequently selected, the beta.11 graph reported one-second averages including 315, 431 and 501 MHz, as well as two full intervals at 1,000 MHz. This observation confirms that the graph shows intermediate averages on hardware. The workload was uncontrolled.
+
+The [controller](../linux/cpu-power.cjs) sets the shared sampling interval after selecting `ondemand`. Balanced uses 100,000 µs. Power saving uses 200,000 µs and a 200 MHz minimum. To evaluate the change on hardware, compare time at each frequency and the change in `stats/total_trans` over equal idle and loaded intervals.
+
+The startup policy introduced after beta.11 keeps the saved selection separate from the active governor. The radio supervisor starts in Performance. The manager signals readiness on the Zigbee2MQTT startup message, independently of MQTT connectivity. It requests Performance again before a scheduled stop or after a child exit. A periodic status check reconciles an independently restarted supervisor. To verify the handoff, save Manual 200 MHz, record the governor and `scaling_cur_freq` alongside gateway status during a restart, and repeat with Power saving. Check for 1,500 MHz during startup, the selected mode once Running and an unchanged saved preference. Repeat after a cold boot.
+
+#### Analog input measurements
+
+On the powered V1.1 bridge, all 29 Linux IIO voltage files returned data over SSH. Under `/sys/bus/iio/devices/`, `iio:device0` through `iio:device4` corresponded to ADCLP0–4 by `of_node`. The two `iio:adcmp*` devices exposed 22 and 2 channels. The device tree specified a 1,800 mV reference for each group and contained no named rail mapping.
+
+The test temporarily set each idle device's `in_voltage_en` to 1, read `in_voltage*_raw` and multiplied by `in_voltage_scale` for nominal ADC input millivolts. The scales were 1.75953 mV/count for ADCLP and 0.43956 mV/count for ADCMP. With sampling disabled, ADCMP returned zeros while ADCLP still returned varying counts. Check the enable flags before interpreting readings.
+
+| CPU frequency | Requested CPU voltage | ADCLP0 | ADCLP1 | ADCLP2 | ADCLP3 | ADCLP4 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1,500 MHz | 1,030 mV | 510 | 458 | 428 | 411 | 390 |
+| 1,200 MHz | 930 mV | 475 | 433 | 412–413 | 400 | 382 |
+| 1,000 and 900 MHz | 890 mV | 459 | 423 | 406 | 396 | 379 |
+
+Values are median raw counts. Two 1,500 → 1,200 → 1,500 MHz cycles used 32 samples per step. A separate sweep used 25 per step, including 1,000 → 900 → 1,000 MHz at the same voltage request. The kernel selected voltages through its operating points. All five channels tracked the request. Common coupling could also explain this result. ADCLP0 had the largest change, from about 897 to 808 mV across the full sweep.
+
+ADCMP0 channel 0 stayed near 816 mV. Channels 5 and 21 stayed at 4,094 of 4,095 counts, indistinguishable from saturation. Channels 1 and 6 were around 25 and 65 mV. The other ADCMP0 channels had medians below 6 mV, with occasional peaks around 65 mV on channel 12. Both ADCMP1 channels stayed at 15 counts (6.6 mV). The test ended at the original 1,500 MHz and 1,030 mV request with all seven enable flags back at zero.
+
+No channel is verified as a direct rail or supercapacitor measurement. Establish the circuit and any divider ratio from a schematic or independent measurements at the [board test points](hardware.md#other-shield-side-markings) before assigning a voltage label. The bridge stayed powered throughout, so the test did not observe a supercapacitor discharge.
+
 ### Wi-Fi and Bluetooth
 
 The V1.1 USB adapter enumerated as `a69c:8d80` and changed to `a69c:8d81` after firmware loading. The personalized build uses the original [AIC8800D80 modules and firmware](usb-flash.md#updating-p6-with-a-personalized-ethernet-build) for ARM64 Linux `6.1.111-rt42`. [Startup](../linux/bridge-hardware.sh) follows the V1.1.0 load order in `/etc/init.d/S36load_wifibt_modules`. Load `aic_load_fw.ko`, wait for the operational USB ID, then load `aic8800_fdrv.ko` and `aic_btusb.ko`. Check for `wlan0` and `hci0`.

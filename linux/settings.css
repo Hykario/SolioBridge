@@ -138,6 +138,57 @@ time { font-family: ui-monospace, Consolas, monospace; letter-spacing: 0; }
   border: 1px solid var(--border);
   border-radius: 10px;
 }
+#cpuChart { margin: 20px 0; color: var(--dim); font-size: 13px; }
+#powerChart #cpuChart { margin-bottom: 0; }
+#cpuChart figcaption { display: flex; flex-wrap: wrap; gap: 12px 32px; }
+#cpuChart strong { display: block; color: var(--ink); font-size: 19px; font-weight: 590; }
+#cpuChart figcaption > span:last-child { margin-left: auto; text-align: right; }
+.clock-key::before,
+.load-key::before {
+  content: "";
+  display: inline-block;
+  width: 14px;
+  margin-right: 6px;
+  vertical-align: middle;
+  border-top: 3px solid var(--plot);
+}
+.load-key::before { border-color: var(--ok); border-top-style: dashed; }
+.cpu-history {
+  margin-top: 20px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 10px;
+  font-size: 11px;
+}
+.cpu-history svg { width: 100%; height: 120px; overflow: visible; }
+.cpu-history path {
+  fill: none;
+  stroke: var(--border);
+  vector-effect: non-scaling-stroke;
+}
+#clockFade stop { stop-color: var(--plot); }
+#clockArea { stroke: none; fill: url(#clockFade); }
+#clockLine,
+#loadLine { stroke: var(--plot); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+#loadLine { stroke: var(--ok); stroke-dasharray: 4 4; }
+.clock-scale,
+.load-scale,
+.time-scale { display: flex; justify-content: space-between; }
+.clock-scale,
+.load-scale { flex-direction: column; margin-block: -0.75em; }
+.clock-scale { color: var(--accent); text-align: right; }
+.load-scale { color: var(--ok); }
+.time-scale { grid-column: 2; }
+@media (max-width: 640px) {
+  #cpuChart figcaption { justify-content: space-between; gap: 8px; }
+  #cpuChart figcaption > span:last-child {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+  }
+  #cpuChart #cpuCurrent { font-size: 14px; }
+}
 article { display: flex; flex-direction: column; min-width: 0; padding: 19px 22px; }
 article + article { border-left: 1px solid var(--border); }
 article .line { font-size: 13px; overflow-wrap: anywhere; color: var(--dim); font-weight: 500; gap: 8px; }

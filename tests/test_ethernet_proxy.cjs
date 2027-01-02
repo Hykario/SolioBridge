@@ -200,6 +200,7 @@ async function testSetup(lanCookie) {
   assert.equal(login.headers.location, "/#network");
   const cookie = login.headers["set-cookie"][0].split(";")[0];
   assert.deepEqual((await ap("/soliobridge.png", cookie)).bytes, icon);
+  assert.equal((await request(443, "/cpu-live", "")).status, 401);
   assert.equal((await request(443, "/status", cookie)).status, 401);
   assert.deepEqual(JSON.parse((await request(443, "/status", lanCookie)).body), full);
   const assets = require("../linux/dashboard.json");
@@ -221,12 +222,12 @@ async function testSetup(lanCookie) {
     assert.equal(reply.status, 200);
     assert.deepEqual(JSON.parse(reply.body), payload);
   }
-  for (const route of ["/setup-status", "/status?extra=1", "/api", "/radio", "/data"])
+  for (const route of ["/setup-status", "/status?extra=1", "/cpu-live", "/api", "/radio", "/data"])
     assert.equal((await ap(route, cookie)).status, 403);
   for (const route of ["/test", "/apply", "/restore", "/backup", "/stop", "/restart", "/reboot", "/panel",
       "/password", "/diagnostics", "/updates"])
     assert.equal((await ap(route, cookie, "{}")).status, 403);
-  for (const action of ["wifi", "bluetooth", "ble-scan", "forget", "ipv4", "ipv4-confirm", "network", "ssh", "unknown", null])
+  for (const action of ["wifi", "bluetooth", "ble-scan", "forget", "ipv4", "ipv4-confirm", "network", "cpu", "ssh", "unknown", null])
     assert.equal((await ap("/radio", cookie, JSON.stringify({ action }))).status, 403);
   assert.equal((await ap("/radio", cookie, "{")).status, 400);
   assert.equal((await ap("/radio", cookie, '{"action":"scan"}', { origin })).status, 403);

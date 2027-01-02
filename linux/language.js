@@ -2,6 +2,19 @@
 // One catalog for the script-free HTTPS enrollment pages and the dashboard.
 (() => {
   const de = {
+    "CPU power": "CPU-Leistung", "Current frequency": "Aktuelle Frequenz",
+    "Average frequency": "Mittlere Frequenz", "Now": "Jetzt",
+    "Time-weighted average over the last sample interval": "Zeitgewichteter Mittelwert im letzten Messintervall",
+    "Clock setting reported by the kernel at the last sample": "Vom Kernel gemeldete Taktstufe bei der letzten Messung",
+    "Average frequency and CPU load over the last minute": "Mittlere Frequenz und CPU-Last der letzten Minute",
+    "Power mode": "Leistungsmodus", "Frequency": "Frequenz", "Performance": "Höchstleistung",
+    "Balanced": "Ausgewogen", "Power saving": "Energiesparen", "Manual": "Manuell",
+    "Fixed": "Fest", "Automatic scaling": "Automatische Anpassung",
+    "CPU runs at 1500 MHz until the gateway is running.": "Die CPU läuft mit 1500 MHz, bis das Gateway bereit ist.",
+    "CPU settings saved.": "CPU-Einstellungen gespeichert.",
+    "CPU control unavailable.": "CPU-Steuerung nicht verfügbar.",
+    "Could not apply CPU settings.": "CPU-Einstellungen konnten nicht übernommen werden.",
+    "Choose a supported CPU mode and frequency.": "Wähle einen unterstützten CPU-Modus und eine gültige Frequenz.",
     "API tokens": "API-Token", "API token": "API-Token", "Create token": "Token erstellen",
     "Give local apps access to bridge status and controls.": "Gib lokalen Apps Zugriff auf Status und Steuerung der Bridge.",
     "Copy API address": "API-Adresse kopieren", "API address copied.": "API-Adresse kopiert.",
@@ -258,7 +271,7 @@
     localStorage.getItem("language") === "de";
   window.searchTerms = german ? {
     overview: "startseite status zusammenfassung",
-    general: "sprache deutsch englisch lokaler name hostname adresse uhrzeit uhr datum zeitzone zeitserver synchronisierung",
+    general: "sprache deutsch englisch lokaler name hostname adresse uhrzeit uhr datum zeitzone zeitserver synchronisierung cpu leistung frequenz höchstleistung ausgewogen energiesparen manuell",
     network: "wlan wi-fi funknetz kabel netzwerkname verbindung sicherheit verschlüsselung mac adresse ip-adresse statisch automatisch",
     panel: "statuslicht led farben taste knopf lautsprecher lautstärke stummschalten stumm sprachansagen testton signalton",
     security: "api token zugriff integration ssh schlüssel fernzugriff konsole anmeldung root-anmeldung administratorpasswort passwort ändern kennwort zugang",

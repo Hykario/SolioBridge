@@ -14,6 +14,7 @@ Open [soliobridge.local](https://soliobridge.local/) on the same network. If the
 | [Pair Zigbee devices](../linux/README.md#storage-and-zigbee2mqtt) | **Overview → Open Zigbee2MQTT → Permit join** |
 | [Set up Wi-Fi](../linux/README.md#wi-fi-and-bluetooth) or [change the IP address](../linux/README.md#ipv4-settings) | **Bridge → Network** |
 | [Change the local name or clock](../linux/network.md) | **Bridge → General** |
+| [Choose a CPU power mode](../linux/README.md#cpu-power) | **Bridge → General → CPU power** |
 | [Monitor, update or restart the bridge from an app](api.md) | **Bridge → Security → API tokens** |
 | [Add SolioBridge to MQTT and Home Assistant](api.md#mqtt-and-home-assistant) | **Integrations → MQTT broker → SolioBridge on MQTT** |
 | [Firmware updates in Home Assistant](api.md#firmware-updates-in-home-assistant) | [Optional notification automation](soliobridge-update.yaml) |

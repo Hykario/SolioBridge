@@ -159,6 +159,7 @@ def ram_trial(page, state):
     )
     page.set_viewport_size(dict(width=320, height=720))
     visit(page, "general")
+    expect(page.locator("#cpuPower")).to_be_hidden()
     page.select_option("#language", "de")
     expect(page.locator("#reboot")).to_have_accessible_description("Im RAM-Testbetrieb ist kein Neustart möglich.")
     expect(page.locator("#reboot")).to_be_disabled()
@@ -293,6 +294,7 @@ def verify():
     from playwright.sync_api import sync_playwright
 
     from _dashboard_api import bridge_mqtt, tokens
+    from _dashboard_cpu import cpu_power
     from _dashboard_gateway import installed_gateway, service_and_activity
     from _dashboard_system import restart, ssh_settings
 
@@ -304,6 +306,10 @@ def verify():
             restricted_setup(page)
         with trial.page(browser) as page:
             ram_trial(page, trial.state)
+
+        power = Dashboard()
+        with power.page(browser) as page:
+            cpu_power(page, power.state)
 
         bridge = Dashboard()
         with bridge.page(browser) as page:

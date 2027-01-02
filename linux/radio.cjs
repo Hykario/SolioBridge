@@ -51,7 +51,8 @@ async function stop(p) {
   if (alive(p)) p.kill("SIGKILL");
 }
 function request(data, internal = false) {
-  if (!internal && data.action === "name-conflict") return Promise.resolve([400, "Invalid wireless action."]);
+  if (!internal && ["name-conflict", "gateway-running"].includes(data.action))
+    return Promise.resolve([400, "Invalid wireless action."]);
   return new Promise((resolve, reject) => {
     const client = net.createConnection(socket);
     client.setTimeout(5000, () => client.destroy(Error("Timeout")));
@@ -96,7 +97,19 @@ function announce() {
   update();
   setInterval(update, 1000).unref();
 }
-module.exports = { request, status, announce, timestamp };
+// Serialize lifecycle changes so an old Running notification cannot arrive
+// after a stop. A supervisor restart is reconciled by the manager's next tick.
+let gatewayUpdate = Promise.resolve(), pendingState;
+function gatewayRunning(running) {
+  if (pendingState === running) return gatewayUpdate;
+  pendingState = running;
+  const update = gatewayUpdate.then(() => request({ action: "gateway-running", running }, true))
+    .catch(() => undefined)
+    .finally(() => { if (gatewayUpdate === update) pendingState = undefined; });
+  gatewayUpdate = update;
+  return update;
+}
+module.exports = { request, status, announce, timestamp, gatewayRunning };
 
 async function supervise() {
   const bt = require("./bridge-bluetooth.cjs");
@@ -125,6 +138,9 @@ async function supervise() {
       prefs = saved;
     } catch { prefs.wifi = false; }
   }
+  const cpu = persistent && require("./cpu-power.cjs").service({
+    read, write: fs.writeFileSync, saved: prefs.cpu, save: selection => save({cpu:selection}),
+  });
   let local = network.defaults, duplicate = 1;
   if (prefs.local) {
     try { local = network.settings(prefs.local); }
@@ -258,7 +274,8 @@ async function supervise() {
     wifi.ip = wifi.connected ? ip("wlan0") || "" : wifi.setup ? "192.168.4.1" : "";
     const info = {...local, name:name(), links:network.linkDetails(os.networkInterfaces(), read),
       synced:!!alive(ntpd) && network.synchronized(read(ntpStatus), instance, os.uptime())};
-    const text = JSON.stringify({wifi, bluetooth, ssh:ssh?.status(), lan:carrier(), ipv4:addresses.status(), network:info});
+    const text = JSON.stringify({wifi, bluetooth, ssh:ssh?.status(), cpu:cpu ? cpu.status() : undefined,
+      lan:carrier(), ipv4:addresses.status(), network:info});
     if (text !== last) { replace(statePath, text, true); last = text; }
   }
   function save(changes) {
@@ -450,6 +467,18 @@ async function supervise() {
         publish();
         return result;
       } catch { return [503,"Cannot apply SSH settings."]; }
+    }
+    if (action === "gateway-running") {
+      if (typeof data.running !== "boolean") return [400, "Invalid gateway state."];
+      cpu?.gatewayRunning(data.running);
+      publish();
+      return ok("Gateway state updated.");
+    }
+    if (action === "cpu") {
+      if (!cpu) return [503, "CPU control unavailable."];
+      const result = cpu.change(data);
+      publish();
+      return result;
     }
     if (action === "network") {
       let next;

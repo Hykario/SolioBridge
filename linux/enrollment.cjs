@@ -6,11 +6,15 @@ const { setTimeout: delay } = require("node:timers/promises");
 // the manager already applied it. Keep both reads inside a dashboard poll.
 async function ownerRequest(data) {
   const lookup = data.action === "state" || data.action === "session";
+  // At 200 MHz one password check can exceed 12 seconds. Changing a
+  // password verifies the old one and derives the new one in sequence.
+  const timeout = lookup ? 2000 : data.action === "change" ? 90000 :
+    ["login", "create"].includes(data.action) ? 45000 : 12000;
   async function send() {
     const response = await fetch("http://127.0.0.1:8081/_owner", {
       method: "POST",
       headers: { Origin: "http://127.0.0.1:8081", "Content-Type": "application/json" },
-      body: JSON.stringify(data), signal: AbortSignal.timeout(lookup ? 2000 : 12000), redirect: "error",
+      body: JSON.stringify(data), signal: AbortSignal.timeout(timeout), redirect: "error",
     });
     if (!response.ok) {
       await response.body?.cancel();

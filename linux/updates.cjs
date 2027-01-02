@@ -11,7 +11,7 @@ const target = { format: 1, board: "Bridge-MT V1.1", sdk: 197, kernel: "6.1.111-
 // Set these together in a reviewed build. No trust on first use and no key
 // supplied by GitHub, the dashboard, the update file or writable storage.
 const policy = Object.freeze({
-  version: "v1.2.2-beta.9",
+  version: "v1.2.2-beta.12",
   publicKey: fs.readFileSync(require("node:path").join(__dirname, "update-key.pub"), "ascii"),
 });
 // Local system packages may be prereleases. GitHub offers and both dependency

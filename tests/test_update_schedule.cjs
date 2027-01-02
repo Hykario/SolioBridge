@@ -371,6 +371,8 @@ test("the installed manager schedules without a browser, serializes writes and r
     flags.add("/data/app/coordinator.ieee");
     const reboot = "/run/bridge-control/reboot";
     let tick, handle, child, revision = 0, backups = 0, starts = 0;
+    const gatewayStates = [];
+    const power = { running:true };
     const modules = {
       "node:fs": {
         existsSync: name => flags.has(name), statfsSync: () => fs.statfsSync(file("app")),
@@ -382,6 +384,7 @@ test("the installed manager schedules without a browser, serializes writes and r
       },
       "node:http": { createServer(fn) { handle = fn; return { listen() {} }; } },
       "node:child_process": { spawn(_file, args, { env }) {
+        assert.equal(power.running, false, "start at the full clock after a manager restart");
         assert.equal(env.BRIDGE_RESUME, "1");
         assert.deepEqual([...args], ["--require", zigbeeRoot + "/bridge-zigbee.cjs",
           zigbeeRoot + "/node_modules/zigbee2mqtt/index.js"]);
@@ -392,6 +395,7 @@ test("the installed manager schedules without a browser, serializes writes and r
         });
         return proc;
       } },
+      "./cpu-metrics.cjs": require("../linux/cpu-metrics.cjs"),
       "./gateway-http.cjs": require("../linux/gateway-http.cjs"),
       "./bridge-api.cjs": require("../linux/bridge-api.cjs"),
       "./bridge-mqtt.cjs": require("../linux/bridge-mqtt.cjs"),
@@ -402,7 +406,14 @@ test("the installed manager schedules without a browser, serializes writes and r
         ...options, dir: file("app"), write: fs.writeFileSync, trust,
         get: (url, max, signal, stream) => stream ? [binary] : json([record]),
       }) },
-      "./radio.cjs": { timestamp: () => "02:30:07", announce() {}, status: () => ({ network: berlin }) },
+      "./radio.cjs": {
+        timestamp: () => "02:30:07", announce() {}, status: () => ({ network: berlin, cpu:power }),
+        async gatewayRunning(running) {
+          gatewayStates.push(running);
+          if (!starts) await Promise.resolve();
+          power.running = running;
+        },
+      },
       "./gateway-settings.cjs": () => ({ defaults: { local: false, mode: "standalone" } }),
       "./snapshot.cjs": { store: () => ({ finish() {}, pending: () => false,
         revision: () => revision, recordCoordinator() { backups++; } }) },
@@ -418,6 +429,7 @@ test("the installed manager schedules without a browser, serializes writes and r
       process: { env: {}, execPath: "node" }, performance, setTimeout, clearTimeout,
       setInterval(fn) { tick = fn; },
     });
+    await settle();
     const request = async data => {
       let code, body;
       await handle({ url: data ? "/updates" : "/status", method: data ? "POST" : "GET",
@@ -427,10 +439,17 @@ test("the installed manager schedules without a browser, serializes writes and r
       return { code, body };
     };
     assert.equal((await request()).body.zigbeeMqtt, "Connecting");
+    child.stdout.write("Starting zigbee-herdsman (11.4.3)\n");
     child.stdout.write("[2027-01-02 12:00:00] info: \tz2m: Connected to MQTT server\n");
+    assert.deepEqual(gatewayStates, [false]);
     child.stdout.write("Zigbee2MQTT started!\n" + JSON.stringify({ bindkey: "ba".repeat(16) }) + "\n");
     const status = (await request()).body;
     assert.equal(status.phase, "Running");
+    assert.deepEqual(gatewayStates, [false, true]);
+    // The supervisor can restart independently while the gateway stays up.
+    power.running = false;
+    tick();
+    assert.deepEqual(gatewayStates, [false, true, true]);
     assert.equal(status.zigbeeMqtt, "Connected");
     child.stdout.write("error: z2m: Not connected to MQTT server!\n");
     assert.equal((await request()).body.zigbeeMqtt, "Not connected");
@@ -461,6 +480,7 @@ test("the installed manager schedules without a browser, serializes writes and r
     await settle();
     clock.mock.restore();
     assert.equal(backups, 1);
+    assert.equal(gatewayStates.at(-1), false);
     assert.equal(flags.has(reboot), !failReboot);
     assert.equal(starts, failReboot ? 2 : 1);
     const schedules = (await request()).body.updateSchedule;

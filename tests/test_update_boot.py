@@ -123,7 +123,7 @@ cd /opt
 su -s /bin/sh nobody -c 'node -' <<'JS'
 const fs = require("node:fs");
 for (const name of ["mqtt", "js-yaml", "./snapshot.cjs", "./gateway-http.cjs", "./gateway-broker.cjs",
-  "./wifi.cjs", "./bridge-api.cjs", "./bridge-mqtt.cjs"])
+  "./wifi.cjs", "./cpu-power.cjs", "./cpu-metrics.cjs", "./bridge-api.cjs", "./bridge-mqtt.cjs"])
   require(name);
 const dashboard = require("./dashboard.json");
 for (const name of ["index.html", "inter.woff2", ...Object.values(dashboard).flat()]) {

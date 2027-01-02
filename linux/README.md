@@ -60,6 +60,27 @@ The password works for both web apps. Use the same IP address or local name on b
 
 Under **Security → Administrator password**, select **Change**. Enter the current password and the new password twice. Changing it signs everyone out of both web apps. Choose **English** or **Deutsch** at sign-in or under **General**. The language is saved in this browser for this host. Voice prompts remain in English. Zigbee2MQTT has its own language setting.
 
+#### CPU power
+
+On an installed Bridge-MT, go to **Bridge → General → CPU power**. Choose a mode and select **Save**. All four cores share the same clock. While the gateway is running, changes take effect immediately.
+
+The bridge uses 1,500 MHz during boot, gateway restarts and automatic retries. When Zigbee2MQTT reports **Running**, the bridge applies the saved mode. If you save a different mode during startup, the bridge uses your latest choice once the gateway is ready. A stopped gateway stays at 1,500 MHz.
+
+| Mode | CPU frequency |
+| --- | --- |
+| **Performance** (default) | Fixed at 1,500 MHz |
+| **Balanced** | Automatically adjusts from 600 to 1,500 MHz with load |
+| **Power saving** | Automatically adjusts from 200 to 1,000 MHz with load |
+| **Manual** | Fixed at the selected kernel-supported frequency. Very low speeds can slow the dashboard and bridge services. |
+
+Balanced checks load every 100 ms and Power saving every 200 ms. The governor responds to the busiest core.
+
+**General** and **Diagnostics** show the last minute of CPU activity. The graph refreshes every second. The blue line shows **Average frequency** in MHz on the left scale. The dashed green line shows **CPU load** across all four cores on the right scale. Both use the same sampling interval. Missing readings leave gaps.
+
+**Current frequency** shows the kernel's clock setting at the latest sample. The bridge has 13 discrete settings. **Average frequency** weights each setting by the time spent there. For example, spending 90% of a second at 200 MHz and 10% at 1,000 MHz gives a 280 MHz average, even if the sample catches the 1,000 MHz boost.
+
+At 200 MHz, sign-in can take over 12 seconds. The mode is stored with bridge preferences and is excluded from dashboard backups. A factory reset restores Performance. See the [physical scaling tests](../docs/software.md#cpu-frequency-scaling).
+
 #### SSH access
 
 SSH is off by default. On an installed bridge, open **Security → SSH access** over HTTPS from your local network. Turn on the switch to configure access. Port 22 stays closed until you select **Enable SSH**. The RAM trial and setup Wi-Fi do not offer SSH.

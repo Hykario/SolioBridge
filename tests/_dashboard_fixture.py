@@ -30,6 +30,8 @@ def installed_state():
     ipv4 = {dev: dict(mode="dhcp", address=info["ipv4"][0], prefix=24, dns="", gateway="")
             for dev, info in links.items()}
     ssh = dict(enabled=False, root=False, password=False, keys=[], revision="r0", listening=False)
+    cpu = dict(mode="performance", running=True, current=1500, rates=[200, 400, 600, 900, 1000, 1200, 1500],
+               ranges=dict(performance=[200, 1500], balanced=[600, 1500], saving=[200, 1000]))
     sensor = dict(address="00:00:5E:00:53:55", encrypted=True)
     nearby = [sensor, dict(address="00:00:5E:00:53:56", encrypted=False)]
     bluetooth = dict(devices=[], available=True, enabled=True, bthome=dict(nearby=nearby, saved=[]))
@@ -38,7 +40,7 @@ def installed_state():
         config=dict(mode="standalone", local=True, port="/dev/ttyS8", topic="zigbee2mqtt",
                     server="mqtt://127.0.0.1:1883", network="dhcp", ha=True, user="",
                     address="10.0.2.15", dns="10.0.2.3"),
-        radio=dict(lan=True, ssh=ssh, wifi=wifi, ipv4=ipv4, network=settings, bluetooth=bluetooth),
+        radio=dict(lan=True, ssh=ssh, wifi=wifi, ipv4=ipv4, network=settings, bluetooth=bluetooth, cpu=cpu),
         sensors=dict(available=True, installed=True, mqtt=True, online=True, selected=[], options=[matter]),
         uptime=350, board=True, phase="Running", storage=256, free=120, build="test", release="v1.2.0", persistent=True,
         hasPassword=True, apiTokens=[],
@@ -158,6 +160,13 @@ class Dashboard:
             if is_setup or is_lab:
                 return route.fulfill(json=self.setup if is_setup else self.lab)
             return route.fulfill(json=state, headers={"X-Bridge-Interface": "wlan0"})
+        if path == "/cpu-live":
+            assert not is_lab and not is_setup and state["persistent"]
+            cpu = state["radio"].get("cpu")
+            if not cpu:
+                return route.fulfill(status=503)
+            return route.fulfill(json=dict(current=cpu["current"], temp=state.get("temp"),
+                                           samples=[[1000, 8, 200], [0, state["cpu"], cpu["current"]]]))
         if path == "/soliobridge.png":
             return route.fulfill(path=ROOT.parent / "docs/assets/icon.png", content_type="image/png")
         if path == "/updates":
@@ -194,6 +203,17 @@ class Dashboard:
         action = data["action"]
         if action == "ssh":
             return route.fulfill(json=self._ssh(data))
+        if action == "cpu":
+            cpu = radio["cpu"]
+            cpu.pop("mhz", None)
+            cpu.update(mode=data["mode"])
+            if data["mode"] == "manual":
+                assert data["mhz"] in cpu["rates"]
+                cpu.update(mhz=data["mhz"], current=data["mhz"])
+            else:
+                assert "mhz" not in data
+                cpu.update(current=cpu["ranges"][data["mode"]][1])
+            return route.fulfill(json="CPU settings saved.")
         if action == "network":
             self.network_saves.append(data)
             settings = radio["network"]

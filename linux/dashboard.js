@@ -102,12 +102,14 @@ window.dashboard = (() => {
   const ssh = window.createSshUI?.({ send: radio?.send, message });
   const api = window.createApiUI?.({ $, message, confirmAction, refresh });
   const bridgeMqtt = window.createBridgeMqttUI?.({ $, action, session });
+  const cpuLive = window.createCpuLive?.({ $, put, session, cpuReadings });
   const sidebar = window.createNavigation({
     $,
     put,
     session,
     onChange(tab, previous) {
       radio?.visit(tab, previous);
+      cpuLive?.sync();
       if (tab !== "security") {
         if (!$("adminEditor").hidden) $("adminBtn").click();
         ssh?.leave();
@@ -243,6 +245,15 @@ window.dashboard = (() => {
     $("beep").disabled = volume.disabled || level === 0;
   }
 
+  function cpuReadings(load, temp, formatted = load) {
+    metric("cpu", formatted, "%", "", load);
+    if (board) {
+      const valid = Number.isSafeInteger(temp);
+      put("chipCelsius", valid ? temp : "—");
+      put("chipUnit", valid ? " °C" : " " + tr("Unavailable"));
+    }
+  }
+
   function render(s) {
     online = true;
     overview(s);
@@ -263,7 +274,7 @@ window.dashboard = (() => {
     $("restart").hidden = !$("service").checked;
     const used = s.total - s.available,
       storage = s.storage - s.free;
-    metric("cpu", s.cpu, "%", "", s.cpu);
+    if (!cpuLive?.active()) cpuReadings(s.cpu, s.temp);
     metric("memory", used, " MiB", s.available + " MiB available", (100 * used) / s.total);
     metric(
       "disk",
@@ -273,11 +284,6 @@ window.dashboard = (() => {
       s.storage ? (100 * storage) / s.storage : null,
     );
     $("temp").hidden = !board;
-    if (board) {
-      const valid = Number.isSafeInteger(s.temp);
-      put("chipCelsius", valid ? s.temp : "—");
-      put("chipUnit", valid ? " °C" : " " + tr("Unavailable"));
-    }
     put("phase", s.phase);
     const installed = board && s.persistent;
     const configError = installed && s.phase === "Configuration error";
@@ -359,6 +365,7 @@ window.dashboard = (() => {
       window.renderUpdates?.(s);
       put("wiredAddress", s.address || "—");
       radio?.render(s);
+      cpuLive?.sync();
       window.renderMatter?.(s, radio?.send);
       ssh?.render(s);
       api?.render(s);
@@ -403,6 +410,7 @@ window.dashboard = (() => {
       $("phase").classList.add("warn");
       $("open").hidden = true;
       online = false;
+      cpuLive?.sync();
       put("brokerValue", "Offline");
       bridgeMqtt?.offline();
       window.renderMatter?.();

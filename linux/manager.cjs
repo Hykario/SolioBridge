@@ -212,11 +212,15 @@ function launch(edit) {
       zigbeeMqtt = "Not connected";
     }
     if (line.includes("Starting zigbee-herdsman")) phase = "Opening radio";
-    if (line.includes("Zigbee2MQTT started!")) phase = "Running";
+    if (line.includes("Zigbee2MQTT started!") && phase !== "Running") {
+      phase = "Running";
+      if (appUpdate) void radio.gatewayRunning(true);
+    }
   });
   p.once("close", (code, signal) => {
     if (child !== p) return;
     child = null;
+    if (appUpdate) void radio.gatewayRunning(false);
     zigbeeMqtt = "Not connected";
     log("Zigbee2MQTT exited " + (signal || code));
     if (performance.now() - started > 300000) attempt = 0;
@@ -251,6 +255,7 @@ async function stop(all = false) {
   zigbeeMqtt = "Not connected";
   const old = child;
   child = null;
+  if (appUpdate && !recovery) await radio.gatewayRunning(false);
   closeTCP();
   await terminate(old);
   if (all) {
@@ -262,9 +267,7 @@ async function stop(all = false) {
   return !old || old.exitCode === 0;
 }
 let peak = 0,
-  low = Infinity,
-  cpu = null,
-  previous;
+  low = Infinity;
 const panelDriver = wired ? require("./panel.cjs") : null;
 const radio = wired ? require("./radio.cjs") : null;
 const sensors = wired && !recovery
@@ -295,17 +298,8 @@ const panel = panelDriver?.start({
   log,
   write,
 });
-function meter() {
-  const [user, nice, sys, idle, wait, irq, soft, steal] = read("/proc/stat")
-    .split("\n")[0]
-    .trim()
-    .split(/\s+/)
-    .slice(1)
-    .map(Number);
-  const total = user + nice + sys + idle + wait + irq + soft + steal;
-  if (previous && total > previous.total)
-    cpu = Math.round(100 * (1 - (idle + wait - previous.idle) / (total - previous.total)));
-  previous = { total, idle: idle + wait };
+function chipTemperature() {
+  return wired ? require("./diagnostics.cjs").chipTemperature(read) : null;
 }
 function status() {
   const mem = read("/proc/meminfo"),
@@ -332,8 +326,8 @@ function status() {
     hasPassword: !!password,
     fixture,
     phase,
-    cpu,
-    temp: wired ? require("./diagnostics.cjs").chipTemperature(read) : null,
+    cpu: cpu.load(),
+    temp: chipTemperature(),
     restarts,
     available,
     total: mib(mem, "MemTotal"),
@@ -376,6 +370,7 @@ const bridgeMqtt = !recovery && appUpdate ? require("./bridge-mqtt.cjs").create(
   mac: fs.existsSync("/sys/class/net/eth0/address") ? read("/sys/class/net/eth0/address").trim() : "",
 }) : null;
 if (recovery) return;
+const cpu = require("./cpu-metrics.cjs")(read, wired && persistent);
 async function handle(route, data, send) {
   busy = true;
   try { await performAction(route, data, send); }
@@ -588,10 +583,13 @@ async function performAction(route, data, send) {
   return send(200, (persistent ? "Settings saved." : "Settings saved until reboot.") +
     (changed && !board ? " Restart the VM for network changes." : ""));
 }
-meter();
+cpu.sample();
+setInterval(cpu.sample, 1000);
 setInterval(() => {
-  meter();
   const current = status();
+  const power = current.radio?.cpu;
+  if (power && (power.running !== (phase === "Running") || power.failed))
+    void radio.gatewayRunning(phase === "Running");
   if (sensors && !busy && !rebootPending && phase !== "Stopping") {
     try { sensors.tick(cfg, current.radio); }
     catch { log("Sensor integration unavailable."); }
@@ -609,17 +607,26 @@ setInterval(() => {
 log(board
   ? persistent ? "Persistent storage mounted at /data" : "Temporary storage in RAM · Settings last until reboot"
   : "Mounted persistent settings disk · slot " + arg("slot"));
-localBroker.start();
-launch();
 const limits = new Map();
 if (appUpdate) limits.set("/updates", appUpdate.MAX_BODY);
 if (snapshots) limits.set("/restore", require("./snapshot.cjs").MAX_BODY);
 const request = require("./gateway-http.cjs").createHandler({
   host, wired, read: fs.readFileSync, status, radio, owner, api, limits,
+  cpuLive: wired && persistent && (() => ({ ...cpu.live(), temp: chipTemperature() })),
   blocked: auth => rebootPending || (!auth && locked()),
   handle,
 });
-http.createServer(request).listen(8081, board ? "127.0.0.1" : "0.0.0.0");
+async function startGateway() {
+  // The radio supervisor can outlive a manager crash with a low clock selected.
+  if (appUpdate) await radio.gatewayRunning(false);
+  localBroker.start();
+  launch();
+  http.createServer(request).listen(8081, board ? "127.0.0.1" : "0.0.0.0");
+}
+startGateway().catch(() => {
+  console.error("Could not start the gateway manager.");
+  process.exit(1);
+});
 
 if (board && fs.existsSync("/etc/bridge-hardware")) {
   require("./lan-status.cjs")(() => ({

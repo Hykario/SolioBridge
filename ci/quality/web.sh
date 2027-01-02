@@ -20,7 +20,7 @@ fi
 # Keep an explicit offline suite. Other test_*.cjs scripts expect a running VM or browser.
 node --test --test-reporter=./tests/quiet.cjs \
     tests/bridge-bluetooth.test.cjs tests/test_sensors.cjs tests/test_api.cjs tests/test_bridge_mqtt.cjs tests/test_panel.cjs tests/test_quiet.cjs \
-    tests/test_ipv4.cjs tests/test_network.cjs tests/test_radio.cjs tests/test_ssh.cjs \
+    tests/test_ipv4.cjs tests/test_network.cjs tests/test_radio.cjs tests/test_cpu_power.cjs tests/test_cpu_metrics.cjs tests/test_ssh.cjs \
     tests/test_gateway.cjs tests/test_system.cjs tests/test_native_settings.cjs tests/test_zigbee.cjs \
     tests/test_updates.cjs tests/test_update_slots.cjs tests/test_update_schedule.cjs \
     tests/test_installed_loader.cjs ci/test_sign_update.cjs

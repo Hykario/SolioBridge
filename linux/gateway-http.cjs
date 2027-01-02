@@ -51,7 +51,7 @@ function dashboardAssets(wired, read) {
 
 const apiPath = path => path === "/api/v1" || path.startsWith("/api/v1/");
 
-function createHandler({ host, wired, read, status, radio, owner, api, limits, blocked, handle }) {
+function createHandler({ host, wired, read, status, cpuLive, radio, owner, api, limits, blocked, handle }) {
   const serve = dashboardAssets(wired, read);
   return async function request(req, res) {
     function send(code, message) {
@@ -72,6 +72,7 @@ function createHandler({ host, wired, read, status, radio, owner, api, limits, b
       if (serve(req, res)) return;
       if (req.method === "GET") {
         if (req.url === "/status") return send(200, status());
+        if (req.url === "/cpu-live" && cpuLive) return send(200, cpuLive());
         if (req.url === "/setup-status" && radio) {
           const info = radio.status();
           if (!info?.wifi?.setup || info.lan) return send(503, "Setup unavailable.");

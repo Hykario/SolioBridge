@@ -71,7 +71,7 @@
         <button data-tab="overview" data-terms="home status"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-home"/></svg>Overview</button>
         <section>
           <div class="cap">Bridge</div>
-          <button data-tab="general" data-terms="language date time clock timezone zone ntp local name host hostname mdns"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-sliders"/></svg>General</button>
+          <button data-tab="general" data-terms="language date time clock timezone zone ntp local name host hostname mdns cpu power frequency performance balanced saving manual"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-sliders"/></svg>General</button>
           <button data-tab="network" data-terms="ethernet wifi wi-fi wpa2 wpa3 ssid password ipv4 ipv6 dhcp static dns mac"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-globe"/></svg>Network</button>
           <button data-tab="panel" class="board-only" data-terms="led rgb speaker mute volume button reset panel beep voice ip address"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-light"/></svg>Lights &amp; sound</button>
           <button data-tab="security" class="board-only" data-terms="password administrator sign in ssh root login dropbear shell terminal keys ed25519 ecdsa p-384 api tokens integrations rest"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-shield"/></svg>Security</button>
@@ -240,6 +240,50 @@
             <h2><label for="language">Language</label></h2>
             <select id="language"><option value="en">English</option><option value="de">Deutsch</option></select>
           </div>
+          </section>
+          <section class="card managed-only board-only" id="cpuPower" aria-labelledby="cpuHeading" hidden>
+            <h2 id="cpuHeading">CPU power</h2>
+            <div id="powerChart">
+              <figure id="cpuChart" hidden>
+                <figcaption>
+                  <span title="Time-weighted average over the last sample interval"><span class="clock-key">Average frequency</span><strong id="cpuAverage">—</strong></span>
+                  <span><span class="load-key">CPU load</span><strong id="cpuLoad">—</strong></span>
+                  <span title="Clock setting reported by the kernel at the last sample"><span>Current frequency</span><strong id="cpuCurrent">—</strong></span>
+                </figcaption>
+                <div class="cpu-history" role="img" aria-label="Average frequency and CPU load over the last minute">
+                  <div class="clock-scale"><span>1500</span><span>750</span><span>0</span></div>
+                  <svg viewBox="0 0 600 120" preserveAspectRatio="none" aria-hidden="true">
+                    <defs>
+                      <linearGradient id="clockFade" x1="0" x2="0" y1="0" y2="1">
+                        <stop offset="0" stop-opacity=".16"/>
+                        <stop offset="1" stop-opacity=".02"/>
+                      </linearGradient>
+                    </defs>
+                    <path d="M0 0H600 M0 30H600 M0 60H600 M0 90H600 M0 120H600 M150 0V120 M300 0V120 M450 0V120"/>
+                    <path id="clockArea"/>
+                    <path id="clockLine"/>
+                    <path id="loadLine"/>
+                  </svg>
+                  <div class="load-scale"><span>100%</span><span>50%</span><span>0%</span></div>
+                  <div class="time-scale"><span>−60 s</span><span>−30 s</span><span>Now</span></div>
+                </div>
+              </figure>
+            </div>
+            <div class="fields">
+              <label>Power mode
+                <select id="cpuMode" aria-describedby="cpuRange">
+                  <option value="performance">Performance</option>
+                  <option value="balanced">Balanced</option>
+                  <option value="saving">Power saving</option>
+                  <option value="manual">Manual</option>
+                </select>
+              </label>
+              <label id="cpuRateField" hidden>Frequency<select id="cpuRate"></select></label>
+            </div>
+            <p class="sub" id="cpuRange"></p>
+            <p class="sub" id="cpuStartup" hidden>CPU runs at 1500 MHz until the gateway is running.</p>
+            <p class="sub" id="cpuError" role="alert" hidden>Could not apply CPU settings.</p>
+            <div class="actions"><button type="button" class="primary" id="saveCpu">Save</button></div>
           </section>
         </div>
         <div data-view="panel" class="board-only" hidden>
@@ -717,6 +761,7 @@
                 <b><span id="chipCelsius"></span><span id="chipUnit"> °C</span></b>
               </article>
             </div>
+            <div id="resourceChart"></div>
             <details>
               <summary>Gateway info</summary>
               <dl id="facts"></dl>
@@ -788,6 +833,8 @@
     <script src="/bridge-mqtt.js"></script>
     <script src="/updates.js"></script>
     <script src="/network-ui.js"></script>
+    <script src="/cpu-power.js"></script>
+    <script src="/cpu-live.js"></script>
     <script src="/sensors.js"></script>
     <script src="/navigation.js"></script>
     <script src="/ipv4-ui.js"></script>

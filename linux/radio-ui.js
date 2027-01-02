@@ -6,6 +6,7 @@ window.createRadioUI = function ({ $, put, message, confirmAction, session, refr
     radioBusy = false,
     wifiList = "",
     bleList = "";
+  const renderCpu = window.createCpuPower?.({ $, put, send: radioAction });
   const ipv4 = window.createIPv4Editor({
     $,
     put,
@@ -105,6 +106,7 @@ window.createRadioUI = function ({ $, put, message, confirmAction, session, refr
   function render(current) {
     state = current;
     const r = state.radio;
+    renderCpu?.(state.persistent && !session.setupOnly ? r?.cpu : undefined);
     $("radios").hidden = $("lanStatus").hidden = !r;
     if (!session.setupOnly) ipv4.render(r?.ipv4);
     if (!r) return;
@@ -198,7 +200,7 @@ window.createRadioUI = function ({ $, put, message, confirmAction, session, refr
   function lockControls(locked) {
     radioBusy = locked;
     updateRestart();
-    const selector = ':is(#radios,#localNetwork,[data-view="bluetooth"]) :is(button,input,select)';
+    const selector = ':is(#radios,#localNetwork,#cpuPower,[data-view="bluetooth"]) :is(button,input,select)';
     for (const control of document.querySelectorAll(selector)) control.disabled = locked;
   }
 

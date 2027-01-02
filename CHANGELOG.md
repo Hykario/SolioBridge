@@ -4,6 +4,10 @@
 
 ### Features
 
+- [Choose a CPU power mode](linux/README.md#cpu-power) under **Bridge → General**.
+- Track the last minute of CPU load and average clock speed under **General** and **Diagnostics**. Readings refresh every second.
+- Power saving can drop to 200 MHz. Both automatic modes use longer sampling intervals to reduce boosts from brief activity.
+- The bridge starts the gateway at 1,500 MHz and switches to your saved CPU mode once the gateway is running.
 - [Monitor and control SolioBridge](docs/api.md) from local apps with revocable API tokens.
 - Publish bridge status to MQTT with optional Home Assistant discovery and panel controls.
 - Use one friendly name for the bridge MQTT topic and Home Assistant device.
@@ -24,6 +28,7 @@
 
 ### Bug fixes
 
+- Allow more time for dashboard sign-in and password changes at low CPU speeds.
 - Windows and Linux installers now accept signed beta packages with the updated Zigbee software.
 - Checking for bridge updates no longer invalidates a Zigbee2MQTT download on the other page.
 

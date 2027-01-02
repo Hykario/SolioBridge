@@ -147,12 +147,18 @@ test("Supervisor publishes saved Wi-Fi and BTHome identities without credentials
       ["/etc/bridge-web/eth0", "00:00:5e:00:53:ae\n"],
       ["/run/private/p8/bridgemax/wireless.json", JSON.stringify({ wifi: true, bluetooth: false, network, sensors: [sensor] })],
     ]);
+    const policy = "/sys/devices/system/cpu/cpufreq/policy0/scaling_";
+    for (const [name, value] of Object.entries({
+      available_frequencies:"200000 600000 1000000 1500000", available_governors:"performance userspace ondemand",
+      governor:"userspace", min_freq:"200000", max_freq:"1500000", setspeed:"1500000", cur_freq:"1500000",
+    })) files.set(policy + name, value);
     const fs = {
       existsSync: (p) => files.has(p),
       readFileSync: (p) => files.get(p) || "",
       writeFileSync: (p, value) => files.set(p, value),
       renameSync: (a, b) => { files.set(b, files.get(a)); files.delete(a); },
       mkdirSync() {}, chownSync() {}, chmodSync() {}, rmSync() {},
+      openSync() {}, fsyncSync() {}, closeSync() {},
     };
     const module = {};
     const control = require("../linux/ssh.cjs").control(Buffer.alloc(32));
@@ -168,6 +174,7 @@ test("Supervisor publishes saved Wi-Fi and BTHome identities without credentials
       "./wifi.cjs": require("../linux/wifi.cjs"),
       "./bridge-bluetooth.cjs": require("../linux/bridge-bluetooth.cjs"),
       "./network.cjs": require("../linux/network.cjs"),
+      "./cpu-power.cjs": require("../linux/cpu-power.cjs"),
       "node:perf_hooks": require("node:perf_hooks"),
       "./ipv4.cjs": require("../linux/ipv4.cjs"),
     };
@@ -190,6 +197,26 @@ test("Supervisor publishes saved Wi-Fi and BTHome identities without credentials
       accept(peer);
       peer.emit("data", JSON.stringify(data) + "\n");
     });
+    assert.equal(state.cpu.mode, "performance");
+    assert.equal(await submit({action:"cpu", mode:"manual", mhz:300}), 400);
+    assert.equal(await submit({action:"cpu", mode:"saving"}), 200);
+    assert.equal(module.exports.status().cpu.mode, "saving");
+    assert.equal(module.exports.status().cpu.running, false);
+    assert.equal(files.get(policy + "governor").trim(), "performance");
+    assert.equal(files.get(policy + "max_freq").trim(), "1500000");
+    assert.equal((await module.exports.request({action:"gateway-running", running:true}))[0], 400);
+    assert.equal(await submit({action:"gateway-running", running:"yes"}), 400);
+    assert.equal(await submit({action:"gateway-running", running:true}), 200);
+    assert.equal(module.exports.status().cpu.running, true);
+    assert.equal(files.get(policy + "min_freq").trim(), "200000");
+    assert.equal(files.get(policy + "max_freq").trim(), "1000000");
+    assert.equal(files.get("/sys/devices/system/cpu/cpufreq/ondemand/sampling_rate").trim(), "200000");
+    const preferences = JSON.parse(files.get("/run/private/p8/bridgemax/wireless.json"));
+    assert.deepEqual(preferences.cpu, {mode:"saving"});
+    assert.equal(await submit({action:"gateway-running", running:false}), 200);
+    assert.equal(files.get(policy + "max_freq").trim(), "1500000");
+    assert.equal(module.exports.status().cpu.mode, "saving");
+    assert.deepEqual(preferences.network, network);
     const request = {action:"ssh", operation:"root", enabled:true, revision:"one"};
     assert.equal(await submit(request), 403);
     assert.equal(await submit({...control.approve(request), operation:"add"}), 403);

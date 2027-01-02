@@ -59,6 +59,27 @@ test("the dashboard, firmware manifest and signed application agree on scripts a
   }
 });
 
+test("slow password operations get extra time at 200 MHz without delaying session lookups", async t => {
+  const { ownerRequest } = require("../linux/enrollment.cjs");
+  const deadlines = [];
+  t.mock.method(AbortSignal, "timeout", ms => { deadlines.push(ms); return new AbortController().signal; });
+  t.mock.method(globalThis, "fetch", async () => ({ ok: true, json: async () => "ok" }));
+  for (const action of ["state", "session", "login", "create", "change", "logout"])
+    assert.equal(await ownerRequest({ action }), "ok");
+  assert.deepEqual(deadlines, [2000, 2000, 45000, 45000, 90000, 12000]);
+});
+
+test("live CPU samples are uncached and available only with an installed sampler", async () => {
+  const live = { current: 200, samples: [[0, 17.2, 224]] };
+  const request = gateway({ cpuLive: () => live, status: assert.fail });
+  const response = await request("/cpu-live");
+  assert.equal(response.code, 200);
+  assert.deepEqual(JSON.parse(response.content), live);
+  assert.equal(response.headers["Cache-Control"], "no-store");
+  assert.equal((await gateway()("/cpu-live")).code, 403);
+  assert.equal((await request("/cpu-live?x=1")).code, 403);
+});
+
 test("only exact asset paths are served and missing assets do not crash the manager", async () => {
   const request = gateway({
     read(name) {
