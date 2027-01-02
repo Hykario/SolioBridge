@@ -67,7 +67,9 @@ fn header(reader: &mut impl BufRead, key: &[u8]) -> Result<(Value, Vec<u8>)> {
                 .and_then(|tag| firmware.captures(tag))
                 .is_some_and(|parts| &parts[1] != "0.0.0")
             && meta["sections"].as_array().is_some_and(|a| a.len() == 6)
-            && meta["sections"][1][1] == disk::PUBLIC
+            && meta["sections"][1][1]
+                .as_str()
+                .is_some_and(disk::reviewed_root)
     );
     Ok((meta, signature))
 }
@@ -192,7 +194,7 @@ mod tests {
         serde_json::json!({
             "format": "soliobridge-sbu-2", "board": "Bridge-MT V1.1",
             "sdk": 197, "kernel": "6.1.111-rt42", "appApi": 2,
-            "z2m": "2.14.4", "herdsman": "11.3.0", "tag": tag, "sections": sections,
+            "z2m": "2.15.0", "herdsman": "11.4.3", "tag": tag, "sections": sections,
         })
     }
 
@@ -211,6 +213,15 @@ mod tests {
             Ok(header(&mut signed_header(m, &key)?.as_slice(), &pin).is_ok())
         };
         assert!(valid(&meta)?);
+        meta["tag"] = "v1.2.2-beta.3".into();
+        for pin in [disk::PUBLIC, disk::ORIGINAL_PUBLIC] {
+            meta["sections"][1][1] = pin.into();
+            assert!(valid(&meta)?);
+        }
+        // A valid signature alone cannot authorize an unknown RAM helper.
+        meta["sections"][1][1] = disk::digest(b"unreviewed").into();
+        assert!(!valid(&meta)?);
+        meta["sections"][1][1] = disk::PUBLIC.into();
         for tag in ["v0.0.1", "v1.2.3-beta.1", "v12345678.0.0-rc.99999999"] {
             meta["tag"] = tag.into();
             assert!(valid(&meta)?, "{tag}");

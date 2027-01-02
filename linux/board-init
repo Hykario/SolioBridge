@@ -149,6 +149,12 @@ if [ -f /run/bridge-persistent ]; then
         fi
         if [ -f /run/system/linuxrc ]; then exec /run/system/linuxrc updated-runtime; fi
     fi
+    # The selected signed system owns the service verifier, even when the
+    # installed p6 predates independent coordinator library updates.
+    node /opt/boot-update.cjs service || stop_startup
+    if [ -f /run/update-service-watch ]; then
+        (node /opt/boot-update.cjs watch-service || { sync; reboot -f; }) &
+    fi
     # Only the LAN HTTPS binder and the SSH supervisor read this boot's key.
     (umask 077; head -c 32 /dev/urandom > /run/private/ssh-control) || echo "SSH control unavailable"
     # Use the selected runtime's importer, including on a signed system update.

@@ -199,7 +199,7 @@ function launch(edit) {
   const args = [modules + "zigbee2mqtt/index.js"];
   if (wired && persistent && fs.existsSync(coordinator)) {
     env.BRIDGE_RESUME = "1";
-    args.unshift("--require", "./bridge-zigbee.cjs");
+    args.unshift("--require", zigbeeRoot + "/bridge-zigbee.cjs");
   }
   const p = (child = spawn(process.execPath, args, { env }));
   monitor(p, "Z2M", (line) => {
@@ -331,6 +331,7 @@ function status() {
     manager: mib(read("/proc/self/status"), "VmRSS"),
     uptime: Math.round(os.uptime()),
     version: require(modules + "zigbee2mqtt/package.json").version,
+    herdsman: software?.herdsman,
     // Reserved blocks are unavailable to the unprivileged gateway account.
     storage: Math.round(((disk.blocks - disk.bfree + disk.bavail) * disk.bsize) / 1048576),
     free: Math.round((disk.bavail * disk.bsize) / 1048576),
@@ -350,8 +351,8 @@ function status() {
 }
 let busy = false, rebootPending = false, automatic;
 function locked() { return busy || automatic?.running; }
-const modules = !recovery && (appUpdate && fs.existsSync("/run/zigbee/node_modules")
-  ? "/run/zigbee/node_modules/" : __dirname + "/node_modules/");
+const zigbeeRoot = !recovery && (appUpdate && fs.existsSync("/run/zigbee/node_modules") ? "/run/zigbee" : __dirname);
+const modules = zigbeeRoot && zigbeeRoot + "/node_modules/";
 const software = !recovery && appUpdate && {
   tag: require("./updates.cjs").policy.version,
   z2m: require(modules + "zigbee2mqtt/package.json").version,

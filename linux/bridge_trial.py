@@ -18,7 +18,9 @@ from check_lan_boot import get
 
 
 PUBLIC = Path(__file__).resolve().parents[1] / "firmware/root.squashfs"
-PUBLIC_SHA256 = "0901776ff29c6bb3a973154ba884b908d735cf4fa9e3cfc70ebdbb52799449fe"
+PUBLIC_SHA256 = "03f84e339ffb923a6bcc0eeda0d2762bc0c19eabb63c00e30b607b5226a4a73e"
+# Existing private recovery archives carry the earlier, reviewed transfer root.
+ARCHIVED_SHA256 = "0901776ff29c6bb3a973154ba884b908d735cf4fa9e3cfc70ebdbb52799449fe"
 
 
 BANNER = re.compile(
@@ -66,10 +68,20 @@ def load_public(path=PUBLIC):
     return data
 
 
-def send_image(ip, port, data):
+def _check_transport(data: bytes) -> None:
     # Never rely on a filename or removable marker to protect a private root.
-    if hashlib.sha256(data).hexdigest() != PUBLIC_SHA256:
-        raise ValueError("Only the reviewed public image can travel over plain TCP")
+    if hashlib.sha256(data).hexdigest() not in (PUBLIC_SHA256, ARCHIVED_SHA256):
+        raise ValueError("Only a reviewed public image can travel over plain TCP")
+
+
+def load_transport(path: Path) -> bytes:
+    data = load_image(path)
+    _check_transport(data)
+    return data
+
+
+def send_image(ip, port, data):
+    _check_transport(data)
     deadline = time.monotonic() + 10
     while True:
         try:
@@ -377,7 +389,7 @@ def main():
             parser.error("--port is required for a hardware trial")
         bootstrap = None
         if args.ethernet:
-            bootstrap = load_public(args.ethernet / "transport/root.squashfs")
+            bootstrap = load_transport(args.ethernet / "transport/root.squashfs")
             data = load_image(args.ethernet / "release/root.squashfs")
         else:
             data = load_public() if args.published else load_image()

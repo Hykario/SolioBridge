@@ -14,7 +14,7 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 IMAGE = REPO / "firmware/root.squashfs"
-IMAGE_SHA = "0901776ff29c6bb3a973154ba884b908d735cf4fa9e3cfc70ebdbb52799449fe"
+IMAGE_SHA = "03f84e339ffb923a6bcc0eeda0d2762bc0c19eabb63c00e30b607b5226a4a73e"
 
 
 def ensure(ok, text):

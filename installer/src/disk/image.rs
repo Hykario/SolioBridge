@@ -12,7 +12,21 @@ pub const LENGTH: u64 = 609_274 * 512;
 pub(super) const START: u64 = 372_884 * 512;
 pub(crate) const OFFSET: u64 = 60_559 * 512;
 pub(crate) const LIMIT: u64 = 262_337 * 512;
-pub(crate) const PUBLIC: &str = "0901776ff29c6bb3a973154ba884b908d735cf4fa9e3cfc70ebdbb52799449fe";
+pub(crate) const PUBLIC: &str = "03f84e339ffb923a6bcc0eeda0d2762bc0c19eabb63c00e30b607b5226a4a73e";
+// Existing signed packages and private recovery archives carry the original
+// public helper. Never trust a new plain TCP payload just because it is signed.
+pub(crate) const ORIGINAL_PUBLIC: &str =
+    "0901776ff29c6bb3a973154ba884b908d735cf4fa9e3cfc70ebdbb52799449fe";
+
+pub(crate) fn reviewed_root(hash: &str) -> bool {
+    matches!(hash, PUBLIC | ORIGINAL_PUBLIC)
+}
+
+pub(crate) fn public_digest(data: &[u8]) -> Result<String> {
+    let hash = digest(data);
+    ensure!(reviewed_root(&hash), "Unexpected public transfer image.");
+    Ok(hash)
+}
 
 pub(crate) fn digest(data: &[u8]) -> String {
     hex::encode(Sha256::digest(data))
@@ -265,6 +279,6 @@ pub(super) fn replacement(path: &Path) -> Result<Vec<u8>> {
 
 pub fn load_public(path: &Path) -> Result<Vec<u8>> {
     let data = replacement(path)?;
-    ensure!(digest(&data) == PUBLIC, "Unexpected public transfer image.");
+    public_digest(&data)?;
     Ok(data)
 }

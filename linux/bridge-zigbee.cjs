@@ -93,11 +93,11 @@ function editSettings(native, edit) {
   return updated;
 }
 
-// In 11.3.0 a PAN or key mismatch normally leaves the live Ember network,
+// In 11.4.3 a PAN or key mismatch normally leaves the live Ember network,
 // NOT_JOINED leads to network formation, and a channel mismatch triggers
 // a broadcast change. Stop at those decision points, before any such write.
 function protect(ieee, app) {
-  if (!/^0x[0-9a-f]{16}$/.test(ieee) || app("zigbee-herdsman/package.json").version !== "11.3.0")
+  if (!/^0x[0-9a-f]{16}$/.test(ieee) || app("zigbee-herdsman/package.json").version !== "11.4.3")
     throw Error("Check Bridge-MT coordinator identity and supported herdsman version");
   const { Controller } = app("zigbee-herdsman");
   const { Ezsp } = app("zigbee-herdsman/dist/adapter/ember/ezsp/ezsp.js");

@@ -268,6 +268,20 @@ class Trial(unittest.TestCase):
             upload.assert_called_once_with(IP, private)
 
     @patch("bridge_trial.socket.create_connection")
+    def test_archived_transport_is_allowed_only_as_a_reviewed_helper(self, connect):
+        archived = b"archived helper"
+        with (
+            patch.object(trial, "load_image", return_value=archived),
+            patch.object(trial, "ARCHIVED_SHA256", hashlib.sha256(archived).hexdigest()),
+        ):
+            with self.assertRaisesRegex(ValueError, "reviewed public"):
+                trial.load_public()
+            data = trial.load_transport(Path("transport/root.squashfs"))
+            self.assertEqual(data, archived)
+            trial.send_image(IP, 54321, data)
+            connect.return_value.sendall.assert_called_once_with(archived)
+
+    @patch("bridge_trial.socket.create_connection")
     def test_send_all_then_half_close(self, connect):
         trial.send_image(IP, 54321, self.data)
         sock = connect.return_value

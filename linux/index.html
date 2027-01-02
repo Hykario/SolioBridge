@@ -78,7 +78,7 @@
         </section>
         <section>
           <div class="cap">Integrations</div>
-          <button data-tab="gateway" data-terms="gateway zigbee z2m topic discovery home assistant radio coordinator update sbu"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-mesh"/></svg>Zigbee2MQTT</button>
+          <button data-tab="gateway" data-terms="gateway zigbee z2m topic discovery home assistant radio coordinator updates version schedule automatic sbu"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-mesh"/></svg>Zigbee2MQTT</button>
           <button data-tab="mqtt" data-terms="mosquitto server test connection password username"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-mqtt"/></svg>MQTT broker</button>
           <button data-tab="bluetooth" class="board-only" data-terms="bthome sensors bindkey ble scan"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-bt"/></svg>Bluetooth</button>
           <button data-tab="matter" class="board-only" data-terms="pair commission controller qr code share switch button temperature humidity light dimmer color contact occupancy illuminance lux"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-matter"/></svg>Matter</button>
@@ -147,9 +147,6 @@
             <h2 id="serviceTitle">Zigbee2MQTT</h2>
             <div class="actions">
               <a id="open" class="primary" target="_blank" rel="noopener" hidden>Open Zigbee2MQTT <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-ext"/></svg></a>
-              <span class="board-only" data-view="gateway" hidden>
-                <button type="button" id="updateZigbee" aria-label="Update Zigbee2MQTT" aria-controls="zigbeeUpdates" aria-expanded="false" hidden><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-up"/></svg>Update</button>
-              </span>
               <button id="restart"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-restore"/></svg>Restart</button>
             </div>
             <label class="radio-toggle"><input type="checkbox" role="switch" id="service" aria-labelledby="serviceTitle" disabled></label>
@@ -158,6 +155,15 @@
             Check the Activity log or restore a matching backup.
           </p>
         </div>
+        <section data-view="gateway" class="card board-only" id="zigbeeFirmware" aria-labelledby="zigbeeUpdateTitle" hidden>
+          <div class="update-heading">
+            <h2 class="line" id="zigbeeUpdateTitle">
+              <span class="tile"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-mesh"/></svg></span>
+              Zigbee2MQTT updates
+            </h2>
+            <dl><dt>Installed</dt><dd id="zigbeeVersion"></dd></dl>
+          </div>
+        </section>
         <div id="overview" data-view="overview" hidden>
           <div class="grid">
             <section class="card">
@@ -680,16 +686,19 @@
           <button id="more">View all logs<svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-arrow"/></svg></button>
         </div>
         <div class="card" id="updates" data-view="updates" hidden>
-          <h2 class="board-only">Bridge firmware</h2>
-          <h2 class="lab-only">Image management</h2>
-          <dl>
-            <dt class="board-only">Zigbee2MQTT</dt><dd class="board-only" id="zigbeeVersion"></dd>
-            <dt class="lab-only">Active slot</dt>
-            <dd class="lab-only" id="slot"></dd>
-            <dt class="board-only">SolioBridge</dt>
-            <dt class="lab-only">Image ID</dt>
-            <dd id="build"></dd>
-          </dl>
+          <div class="update-heading">
+            <h2 class="board-only line">
+              <span class="tile"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-up"/></svg></span>
+              Bridge firmware
+            </h2>
+            <h2 class="lab-only">Image management</h2>
+            <dl>
+              <dt class="lab-only">Active slot</dt><dd class="lab-only" id="slot"></dd>
+              <dt class="board-only">SolioBridge</dt>
+              <dt class="lab-only">Image ID</dt>
+              <dd id="build"></dd>
+            </dl>
+          </div>
           <div class="lab-only">
           <p class="sub">Power off first. Run these commands from the repository root on the host.</p>
           <small>Build and boot the alternate slot</small><code id="upgrade"></code>

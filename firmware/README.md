@@ -2,15 +2,15 @@
 
 [Install SolioBridge](../docs/install.md) · [Restore SONOFF](../docs/restore.md#restore-sonoff) · [Build the installer](#run-or-package-the-installer) · [Manual setup](#manual-installation-and-upgrades)
 
-The [base image](root.squashfs) is the exact read-only ARM64 Alpine root that booted on a physical **SONOFF Bridge-MT V1.1, V1.1.0, SDK 197**. It uses SONOFF's signed Linux 6.1.111-rt42 kernel and drivers. Installation replaces the beginning of partition 6. The installed Ethernet system stores application data under its own directory on the existing ext4 partition 8. The bootloader, kernel, recovery filesystem and coordinator firmware remain in place.
+The [base image](root.squashfs) is the read-only ARM64 Alpine root for **SONOFF Bridge-MT V1.1, SDK 197**. It includes Zigbee2MQTT 2.15.0 and zigbee-herdsman 11.4.3. It uses SONOFF's signed Linux 6.1.111-rt42 kernel and drivers. Installation replaces the beginning of partition 6. The installed Ethernet system stores application data under its own directory on the existing ext4 partition 8. The bootloader, kernel, recovery filesystem and coordinator firmware remain in place.
 
-The tested [build](SHA256SUMS) is `bridge-mt-c405809beee0` (42,291,200 bytes). It serves wired health status on port 8082 and supplies the RAM helper for encrypted transfers.
+The [current image](SHA256SUMS) is 42,545,152 bytes. It retains the wired RAM helper (`bridge-mt-c405809beee0`, health port 8082) from the physically tested image. The SHA-256 distinguishes the two images. The [Zigbee service](../linux/recovery.md#development-firmware) was tested on hardware. A fresh installation of the updated base still needs a physical test.
 
 **Never submit these files to the SONOFF web updater, copy them to the USB update device or write them over the whole disk.** The installed Ethernet image contains a per-device TLS private key. Never share that image or a stock backup.
 
 ## How the desktop installer works
 
-Windows and Linux use the same signed SBU v2 package as the [dashboard updater](../linux/recovery.md#dashboard-updates). It contains the base image, [Wi-Fi tools and voice prompts](../docs/components.md#desktop-installer-assets). The installer authenticates the package and verifies each section before opening the serial port. **Licenses** opens the bundled [third-party notices](../licensing/README.md).
+Windows and Linux use the same signed SBU v2 package as the [dashboard updater](../linux/recovery.md#dashboard-updates). It contains the base image, [Wi-Fi tools and voice prompts](../docs/components.md#desktop-installer-assets). The installer authenticates numbered betas, RCs and stable packages and verifies each section before opening the serial port. Only the two reviewed public images can be transferred in plain text. The installer uses the selected image’s exact digest for upload, RAM and saved recovery checks. **Licenses** opens the bundled [third-party notices](../licensing/README.md).
 
 1. The installer checks the bootloader, reads the disk twice and verifies both copies, the [partition map](../docs/usb-flash.md#live-storage-inspection) and kernel checksums.
 2. It builds a private image with this bridge’s factory addresses, stock radio drivers and a unique HTTPS identity. It saves the complete recovery folder in Documents before testing. The folder name and `stock-version.txt` record the original SONOFF version from `CUBE_VERSION` in the captured p6 `/etc/profile`. A cached update on p8 has no effect on this label.

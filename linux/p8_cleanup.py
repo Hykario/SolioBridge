@@ -19,7 +19,7 @@ import bridge_data as data
 import bridge_flash as flash
 from bridge_clone import PRIMARY, SECTOR, squashfs
 from bridge_transfer import stage_file
-from bridge_trial import Console, load_public, open_port
+from bridge_trial import Console, load_transport, open_port
 
 
 CACHE = "/.bridge/ota/downloaded/SStarOta.bin.gz"
@@ -267,7 +267,7 @@ if __name__ == "__main__":
         parser.error("Insufficient space to preserve live snapshots")
     os.umask(0o077)
     job = flash.plan(args.archive)
-    bootstrap = load_public(args.archive / "transport/root.squashfs")
+    bootstrap = load_transport(args.archive / "transport/root.squashfs")
     identity, expected = reference(args.archive)
     if args.snapshot:
         review(args.snapshot, identity, expected)

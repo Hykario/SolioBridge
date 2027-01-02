@@ -29,18 +29,14 @@ test -x /run/release/linuxrc
 test -s /opt/recovery-export.cjs
 test -s /opt/manager.cjs
 echo '@WORKER@  /opt/matter.mjs' | sha256sum -c -
-test -s /run/zigbee/node_modules/zigbee2mqtt/index.js
 test "$(readlink /etc/bridge-web)" = /mnt/etc/bridge-web
 test "$(readlink /lib/modules)" = /mnt/lib/modules
 test "$(cat fixture/bridgemax/app/z2m/database.db)" = paired
 test "$(stat -c %u fixture/bridgemax/app)" = "$(id -u nobody)"
 grep -q ' /opt squashfs ro,' /proc/mounts
-grep -q ' /run/zigbee tmpfs ro,' /proc/mounts
 
 # Simulate the installed p6 bind and a second signed system boot. Use the
 # same test image for both disks and an older supervisor version in tmpfs.
-umount /run/zigbee
-rmdir /run/zigbee
 mount -t tmpfs tmpfs /mnt/opt
 mkdir -p /run/private/p8
 mount -t tmpfs -o nodev,nosuid,noexec tmpfs /run/private/p8
@@ -53,7 +49,33 @@ dev=$(awk '$5=="/run/private/p8" {print $3}' /proc/self/mountinfo)
 test -n "$dev"
 sed -i "s/ 259:0 / $dev /g" boot-update.cjs
 sed -i 's/version: "v[0-9.a-z-]*",/version: "v0.0.1",/' updates.cjs
-ln -s /run/release/opt/node_modules node_modules
+# Simulate an older built-in pair. The service candidate is the actual
+# signed ARM64 archive, including its matching startup guard.
+mkdir -p node_modules/zigbee2mqtt node_modules/zigbee-herdsman
+for dep in zigbee2mqtt zigbee-herdsman; do
+    echo '{"version":"0.0.1"}' >"node_modules/$dep/package.json"
+done
+cp part5 /data/app/.zigbee-5
+node -e 'require("fs").writeFileSync("/data/app/.zigbee-pending", JSON.stringify({
+    pkg:require("./header.json"),scope:"z2m",phase:"Running"}))'
+node boot-update.cjs service
+test -f /run/update-service-watch
+test -s /run/zigbee/node_modules/zigbee2mqtt/index.js
+cmp /opt/bridge-zigbee.cjs /run/zigbee/bridge-zigbee.cjs
+grep -q ' /run/zigbee tmpfs ro,' /proc/mounts
+su -s /bin/sh nobody -c 'node --require /run/zigbee/bridge-zigbee.cjs -e "require(\"/run/zigbee/node_modules/zigbee-herdsman\")"'
+test "$(stat -c %i /data/app)" != "$before"
+echo changed >/data/app/database.db
+umount /run/zigbee
+rmdir /run/zigbee
+umount /data/app
+node boot-update.cjs recover
+rm /run/update-service-watch /run/update-trial
+mount -o bind /run/private/p8/bridgemax/app /data/app
+test "$(stat -c %i /data/app)" = "$before"
+test "$(cat /data/app/database.db)" = paired
+node boot-update.cjs service
+test ! -e /run/zigbee
 echo 'exports.firmwareTag = () => true' >/mnt/opt/updates.cjs
 node boot-update.cjs handoff
 test ! -e /run/update-supervisor
@@ -115,11 +137,11 @@ echo SOLIO_UPDATE_PASS
 
 HEALTH = r"""
 const fs = require("node:fs");
-const {tag, z2m} = require("./header.json");
+const {tag, z2m, herdsman} = require("./header.json");
 require("node:http").createServer((req, res) => {
   fs.writeFileSync("/run/bridge-control/https-ready", "1");
   res.end(JSON.stringify({ persistent:true, phase:"Running", config:{local:true},
-    broker:"Online", release:tag, version:z2m }));
+    broker:"Online", release:tag, version:z2m, herdsman }));
 }).listen(8081, "127.0.0.1");
 """
 
@@ -145,21 +167,11 @@ const pkg = require("./header.json");
 const base = {tag:"v0.0.1", z2m:"0.0.0", herdsman:pkg.herdsman};
 const store = slots("fixture", base);
 const pending = "fixture/bridgemax/app/.update-";
-function stage(scope, i) {
-  fs.copyFileSync("part" + i, pending + i);
-  fs.writeFileSync(pending + "pending", JSON.stringify({pkg, scope, phase:"Running"}));
-  const result = store.prepare();
-  if (!result.trial) throw Error("Trial refused");
-  return result.state;
-}
-stage("z2m", 5);
-fs.writeFileSync("fixture/bridgemax/app/z2m/database.db", "changed");
-if (!store.recover()) throw Error("Rollback failed");
-const state = stage("system", 4);
-// Exercise both mounts. The real system only mounts a second module tree
-// after a separately reviewed, newer standalone Zigbee release.
-fs.copyFileSync("part5", store.archive(pkg.sections[5]));
-mountRelease({...state, zigbee:pkg}, store);
+fs.copyFileSync("part4", pending + 4);
+fs.writeFileSync(pending + "pending", JSON.stringify({pkg, scope:"system", phase:"Running"}));
+const result = store.prepare();
+if (!result.trial) throw Error("Trial refused");
+mountRelease(result.state, store);
 store.commit();
 """
 

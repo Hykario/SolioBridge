@@ -6,7 +6,7 @@ const { setImmediate: settle } = require("node:timers/promises");
 const app = require("../linux/app-update.cjs");
 const path = require("node:path");
 const { check, policy } = require("../linux/updates.cjs");
-const { slots, healthy, versions } = require("../linux/boot-update.cjs");
+const { slots, healthy, versions, checkModules } = require("../linux/boot-update.cjs");
 const { base, binary, fixture, json, parts, pkg, record, signed, trust, valid } = require("./update-fixture.cjs");
 
 test("only newer signed system or compatible standalone Zigbee releases qualify", () => {
@@ -15,9 +15,35 @@ test("only newer signed system or compatible standalone Zigbee releases qualify"
   for (const item of [{ ...pkg, z2m: "2.16.0" }, signed({ kernel: "other" }),
     signed({ appApi: 1 }), signed({ z2m: "2.14.3" }), signed({ tag: base.tag })])
     assert.throws(() => app.inspect(item, "system", base, trust));
-  for (const item of [signed({ z2m: base.z2m }), signed({ herdsman: "12.0.0" })])
+  assert.equal(app.inspect(signed({ tag: base.tag }), "z2m", base, trust).herdsman, "11.4.3");
+  assert.equal(app.inspect(signed({ herdsman: base.herdsman }), "z2m", base, trust).tag, pkg.z2m);
+  for (const item of [signed({ z2m: base.z2m }), signed({ tag: "v1.9.8" }), { ...pkg, herdsman: "12.0.0" }])
     assert.throws(() => app.inspect(item, "z2m", base, trust));
+  for (const scope of ["system", "z2m"])
+    assert.throws(() => app.inspect(signed({ herdsman: "11.2.9" }), scope, base, trust), /downgrade/);
   assert.throws(() => app.verify(pkg, policy));
+});
+
+test("the mounted service must use the exact signed driver and include its startup guard", t => {
+  const { root } = fixture(t);
+  const put = (name, value) => {
+    const file = path.join(root, name);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, json(value));
+  };
+  const service = "node_modules/zigbee2mqtt/package.json";
+  const driver = "node_modules/zigbee-herdsman/package.json";
+  const meta = { version: pkg.z2m, dependencies: { "zigbee-herdsman": pkg.herdsman } };
+  put(service, meta);
+  put(driver, { version: pkg.herdsman });
+  assert.throws(() => checkModules(root, pkg));
+  put("bridge-zigbee.cjs", {});
+  checkModules(root, pkg);
+  put(driver, { version: base.herdsman });
+  assert.throws(() => checkModules(root, pkg), /dependency/);
+  put(driver, { version: pkg.herdsman });
+  put(service, { ...meta, dependencies: { "zigbee-herdsman": base.herdsman } });
+  assert.throws(() => checkModules(root, pkg), /dependency/);
 });
 
 test("incomplete or modified transfers never initiate an update", async t => {
@@ -44,11 +70,12 @@ test("failed startup restores the complete pre-migration data tree and previous 
     fs.writeFileSync(file(name), "migrated");
   }
   const status = { persistent:true, phase:"Running", config:{local:true}, broker:"Online",
-    version:pkg.z2m, release:pkg.tag };
+    version:pkg.z2m, herdsman:pkg.herdsman, release:pkg.tag };
   assert.ok(healthy(status, result.state, base));
   assert.ok(!healthy({ ...status, phase:"Setup ready" }, { ...result.state, phase:"Setup ready" }, base));
   for (const change of [{ phase:"Setup ready" }, { broker:"Starting" }, { version:base.z2m },
-    { persistent:false }, { release:base.tag }]) assert.ok(!healthy({ ...status, ...change }, result.state, base));
+    { persistent:false }, { release:base.tag }, { herdsman:base.herdsman }])
+    assert.ok(!healthy({ ...status, ...change }, result.state, base));
   assert.ok(store.recover());
   assert.equal(store.recover(), false);
   for (const name of files) assert.equal(fs.readFileSync(file(name), "utf8"), name);
@@ -57,7 +84,7 @@ test("failed startup restores the complete pre-migration data tree and previous 
 
 test("successful boots commit migrated data, isolated Z2M leaves the system release alone", async t => {
   for (const scope of ["system", "z2m"]) {
-    const { store, file, stage } = fixture(t);
+    const { store, file, stage } = fixture(t, scope);
     await stage(scope);
     assert.ok(store.prepare().trial);
     fs.writeFileSync(file("app/z2m/database.db"), "updated");
@@ -66,24 +93,27 @@ test("successful boots commit migrated data, isolated Z2M leaves the system rele
     const current = versions(store.prepare().state, base);
     assert.equal(current.tag, scope === "system" ? pkg.tag : base.tag);
     assert.equal(current.z2m, pkg.z2m);
+    assert.equal(current.herdsman, pkg.herdsman);
     assert.equal(fs.readFileSync(file("app/z2m/database.db"), "utf8"), "updated");
     assert.equal(fs.readFileSync(file("ssh.host"), "utf8"), "ssh.host");
   }
 });
 
 test("a damaged committed update returns to the built-in dashboard and can be installed again", async t => {
-  for (const kind of ["record", "system", "z2m"]) {
-    const { root, store, files, file, stage } = fixture(t);
-    const scope = kind === "z2m" ? "z2m" : "system";
+  for (const kind of ["record", "system", "z2m", "missing firmware"]) {
+    const scope = kind === "z2m" || kind === "missing firmware" ? "z2m" : "system";
+    const { root, store, files, file, stage } = fixture(t, scope);
     await stage(scope);
     assert.ok(store.prepare().trial);
     store.commit();
     const record = path.join(root, "soliobridge-updates", "active-" + base.tag);
-    fs.writeFileSync(kind === "record" ? record : store.archive(pkg.sections[app.section(scope)]), "{");
+    if (kind === "missing firmware")
+      fs.writeFileSync(path.join(root, "soliobridge-updates", "active-zigbee"), json({ zigbee: pkg }));
+    else fs.writeFileSync(kind === "record" ? record : store.archive(pkg.sections[app.section(scope)]), "{");
     // Do not process a pending package against a different source version.
     await stage(scope);
     assert.deepEqual(store.prepare(), { state: {}, failed: true });
-    assert.equal(fs.existsSync(file("app/.update-pending")), false);
+    assert.equal(fs.existsSync(app.inbox(file("app"), scope)("pending")), false);
     assert.equal(store.recover(), false);
     assert.deepEqual(store.prepare(), { state: {}, failed: true });
     for (const name of files) assert.equal(fs.readFileSync(file(name), "utf8"), name);
@@ -168,7 +198,7 @@ test("a personalized beta base keeps paired data and separates firmware from pre
 });
 
 test("paired routers, end devices and names survive both installs and a failed trial", async t => {
-  const { store, stage, file } = fixture(t);
+  const { root, ops, stage, file } = fixture(t);
   const records = ["Coordinator", "Router", "EndDevice"].map((type, i) => ({
     id: i + 1, type, ieeeAddr: "0x000000000000000" + (i + 1),
   }));
@@ -188,6 +218,7 @@ test("paired routers, end devices and names survive both installs and a failed t
   };
   write(network);
   for (const scope of ["z2m", "system"]) {
+    const store = slots(root, base, trust, ops, scope);
     await stage(scope);
     assert.ok(store.prepare().trial);
     check();
@@ -212,9 +243,12 @@ test("a failed data copy aborts before changing the live database", async t => {
 });
 
 test("online installation streams only the reviewed component to persistent storage", async t => {
-  const { transfer, store } = fixture(t);
+  const { root, ops, transfer, store } = fixture(t);
   const releases = require("../linux/updates.cjs");
-  await check(trust, (url, max, signal, stream) => stream ? [binary] : json([record]));
+  const discover = (url, max, signal, stream) => stream ? [binary] : json([record]);
+  await check(trust, discover, true);
+  // Checking firmware while a service release is on screen must not revoke it.
+  await check(trust, () => json([]));
   assert.throws(() => releases.startDownload("unknown", "system", transfer));
   const { id } = releases.startDownload(pkg.signature, "z2m", transfer, url => {
     assert.ok(url.endsWith("/assets/10"));
@@ -223,8 +257,10 @@ test("online installation streams only the reviewed component to persistent stor
   await settle();
   assert.deepEqual(releases.downloadStatus(id), { id, running:false, length:parts[5].length, offset:parts[5].length });
   await transfer.finish(id, () => "Running");
-  assert.equal(store.prepare().state.zigbee.tag, pkg.tag);
+  assert.equal(slots(root, base, trust, ops, "z2m").prepare().state.zigbee.tag, pkg.tag);
   store.recover();
+  await check(trust, discover);
+  await check(trust, () => json([]), true);
   const system = releases.startDownload(pkg.signature, "system", transfer, () => [binary]);
   await settle();
   assert.equal(releases.downloadStatus(system.id).offset, parts[4].length);
@@ -245,14 +281,23 @@ test("power loss between data directory renames recovers the original on the nex
 });
 
 test("a failed system trial returns to a previously committed independent Zigbee update", async t => {
-  const { store, stage, file } = fixture(t);
+  const { root, ops, store, stage, file } = fixture(t);
+  const service = slots(root, base, trust, ops, "z2m");
   await stage("z2m");
-  assert.ok(store.prepare().trial);
-  store.commit();
+  assert.ok(service.prepare().trial);
+  service.commit();
+  assert.throws(() => service.checkReplacement(), /downgrade/);
   await stage("system");
   assert.ok(store.prepare().trial);
   fs.writeFileSync(file("app/admin.json"), "changed");
   assert.ok(store.recover());
   assert.equal(fs.readFileSync(file("app/admin.json"), "utf8"), "app/admin.json");
-  assert.deepEqual(versions(store.prepare().state, base), { ...base, z2m: pkg.z2m });
+  assert.deepEqual(versions(service.prepare().state, base), { ...base, z2m: pkg.z2m, herdsman: pkg.herdsman });
+  await stage("system");
+  assert.ok(store.prepare().trial);
+  const replacement = slots(root, pkg, trust, ops, "z2m");
+  replacement.checkReplacement();
+  store.commit();
+  assert.deepEqual(replacement.prepare(), { state: {} });
+  assert.equal(fs.existsSync(service.archive(pkg.sections[5])), false);
 });

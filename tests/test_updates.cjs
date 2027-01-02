@@ -75,6 +75,32 @@ test("stable release discovery uses only the fixed GitHub API and compatible, ne
     binary ? [encode({ ...pkg, sdk: 198 })] : json([record])), { state: "rejected", releases: [] });
 });
 
+test("upstream Zigbee2MQTT releases are informational until a signed package is available", async () => {
+  const latest = { tag_name: "2.15.0", draft: false, prerelease: false };
+  const request = release => handle({ action: "check", scope: "z2m" }, (code, body) => [code, body], base, trust,
+    url => {
+      if (url.endsWith("?per_page=30")) return json([]);
+      assert.equal(url, "https://api.github.com/repos/Koenkk/zigbee2mqtt/releases/latest");
+      if (!release) throw Error("offline");
+      return json(release);
+    });
+  const empty = { state: "checked", releases: [] };
+  assert.deepEqual(await request(latest), [200, { ...empty, upstream: latest.tag_name }]);
+  for (const fields of [{ draft: true }, { prerelease: true }, { tag_name: base.z2m },
+    { tag_name: "2.15.0-beta.1" }, { tag_name: "untrusted" }])
+    assert.deepEqual(await request({ ...latest, ...fields }), [200, empty]);
+  assert.deepEqual(await request(null), [200, empty]);
+});
+
+test("Zigbee2MQTT checks offer a signed driver change and reject altered metadata", async () => {
+  for (const item of [pkg, { ...pkg, herdsman: "9.0.0" }]) {
+    const result = await handle({ action: "check", scope: "z2m" }, (code, body) => [code, body], base, trust,
+      (url, max, signal, stream) => stream ? [encode(item)] : json([record]));
+    if (item === pkg) assert.deepEqual(result, [200, { state: "checked", releases: [pkg] }]);
+    else assert.deepEqual(result, [200, { state: "rejected", releases: [] }]);
+  }
+});
+
 test("an arbitrary client cannot select a URL, key, or install operation", async () => {
   for (const action of ["install", "write", "verify", "fetch"])
     assert.equal(await handle({ action }, (code) => code), 400);

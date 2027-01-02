@@ -8,9 +8,11 @@ mod tests;
 
 use crate::board::{Board, Download};
 use anyhow::{ensure, Result};
-pub(crate) use image::{digest, manifest, regular, LIMIT, PUBLIC};
+pub(crate) use image::{digest, manifest, public_digest, regular, reviewed_root, LIMIT};
 pub use image::{load_public, LENGTH, SIZE};
 use image::{write_new, OFFSET, START};
+#[cfg(test)]
+pub(crate) use image::{ORIGINAL_PUBLIC, PUBLIC};
 pub use restore::{finish_restore, rehearse_restore, save_dashboard_backup};
 use sha2::{Digest, Sha256};
 use std::fs::{self, File};
@@ -274,7 +276,7 @@ pub fn capture(
     public: &[u8],
     progress: &mut dyn FnMut(u8, u64) -> Result<()>,
 ) -> Result<Plan> {
-    ensure!(digest(public) == PUBLIC, "Unexpected public image.");
+    let expected = public_digest(public)?;
     board.check_capture(ip)?;
     fs::create_dir(stock)?;
     let activity = board.activity.clone();
@@ -302,22 +304,19 @@ pub fn capture(
     check_manifest(stock, &hash)?;
     activity.done("Both 480 MiB backups match byte for byte");
     activity.waiting("Waiting for the bridge to verify the RAM image");
-    board.verify("/dev/zram0", PUBLIC)?;
+    board.verify("/dev/zram0", &expected)?;
     activity.doing("Saving the verified RAM image for recovery");
     let release = stock.join("release");
     fs::create_dir(&release)?;
     write_new(&release.join("root.squashfs"), public)?;
     write_new(
         &release.join("SHA256SUMS"),
-        format!("{PUBLIC}  root.squashfs\n").as_bytes(),
+        format!("{expected}  root.squashfs\n").as_bytes(),
     )?;
     activity.doing("Checking the disk layout, kernel and data volume");
-    let job = build_plan(
-        disk,
-        hash,
-        load_public(&release.join("root.squashfs"))?,
-        None,
-    )?;
+    let saved = load_public(&release.join("root.squashfs"))?;
+    ensure!(saved == public, "Saved transfer image changed.");
+    let job = build_plan(disk, hash, saved, None)?;
     activity.done("Verified the disk layout, kernel checksums and data volume identity");
     Ok(job)
 }

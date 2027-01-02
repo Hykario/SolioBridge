@@ -1,6 +1,6 @@
 """Automatic schedules and manual updates from files and releases."""
 
-from playwright.sync_api import expect
+from playwright.sync_api import Page, Route, expect
 
 from _dashboard import display_modes, refresh, visit
 
@@ -57,12 +57,14 @@ def _system_schedule(page, system, timer):
 
 def _zigbee_schedule(page, zigbee):
     visit(page, "gateway")
-    page.press("#updateZigbee", "Enter")
+    expect(page.locator("#zigbeeVersion")).to_be_visible()
+    expect(page.locator("#zigbeeVersion")).to_have_text("2.14.4")
+    expect(page.locator("#systemUpdates")).to_be_hidden()
     auto = zigbee.get_by_role("switch", name="Automatic updates")
     daily = zigbee.get_by_label("Daily check")
     apply = zigbee.get_by_role("button", name="Save", exact=True)
     expect(auto).not_to_be_checked()
-    expect(auto).to_have_accessible_description("Updates only Zigbee2MQTT, then restarts the bridge.")
+    expect(auto).to_have_accessible_description("Updates Zigbee2MQTT and its driver, then restarts the bridge.")
     expect(daily).to_have_value("03:00")
     expect(daily).to_be_disabled()
     expect(daily).to_have_accessible_description("Europe/Berlin")
@@ -206,17 +208,14 @@ def _german_zigbee_schedule(page):
     expect(status).to_contain_text("Uhr (Ortszeit)")
     expect(page.locator("#checkUpdates")).to_be_disabled()
     visit(page, "gateway")
-    toggle = page.get_by_role("button", name="Zigbee2MQTT aktualisieren", exact=True)
-    expect(toggle).to_have_attribute("aria-expanded", "false")
-    toggle.click()
+    expect(page.get_by_role("heading", name="Zigbee2MQTT-Updates")).to_be_visible()
     expect(page.locator("#chooseUpdate")).to_be_hidden()
-    expect(toggle).to_have_attribute("aria-expanded", "true")
     expect(page.locator("#checkZigbeeUpdates")).to_be_disabled()
     expect(status).to_have_text("Du kannst wieder nach Updates suchen.")
     zigbee = page.locator("#zigbeeUpdates")
     auto = zigbee.get_by_role("switch", name="Automatische Updates")
     expect(auto).to_be_checked()
-    expect(auto).to_have_accessible_description("Aktualisiert nur Zigbee2MQTT und startet die Bridge neu.")
+    expect(auto).to_have_accessible_description("Aktualisiert Zigbee2MQTT und den Treiber und startet die Bridge neu.")
     daily = zigbee.get_by_label("Tägliche Prüfung")
     expect(daily).to_have_value("05:10")
     daily.fill("04:35")
@@ -228,20 +227,27 @@ def _german_zigbee_schedule(page):
 
 def _zigbee_packages(page, updates):
     binary = updates.binary
+    result = page.locator("#zigbeeUpdates [data-releases]")
+    updates.response = dict(state="checked", releases=[], upstream="2.15.0")
+    page.locator("#checkZigbeeUpdates").press("Enter")
+    expect(result).to_contain_text("Zigbee2MQTT 2.15.0")
+    expect(result).to_contain_text("signiertes SolioBridge-Paket")
+    expect(result.locator("button, a")).to_have_count(0)
     updates.response = dict(state="checked", releases=[updates.package])
     page.click("#checkZigbeeUpdates")
     review = page.locator("#zigbeeUpdates [data-releases] button")
     expect(review).to_have_text("Ansehen")
-    expect(review).to_have_accessible_description("v1.2.3 · Zigbee2MQTT 2.15.0")
+    expect(review).to_have_accessible_description("Zigbee2MQTT 2.15.0")
     review.click()
     expect(page.locator("#packageName")).to_be_hidden()
     expect(page.locator("#packageZigbee")).to_be_hidden()
-    expect(page.locator("#packageComponent")).to_have_text("Nur Zigbee2MQTT")
+    expect(page.locator("#packageComponent")).to_have_text("Zigbee2MQTT")
+    expect(page.locator("#packageDriver")).to_have_text("11.3.0 → 11.4.3")
     expect(page.locator("#packageVersions")).to_have_text("2.14.4 → 2.15.0")
     page.click("#cancelPackage")
     visit(page, "overview")
     expect(page.locator("#zigbeeUpdates")).to_be_hidden()
-    expect(page.locator("#updateZigbee")).to_be_hidden()
+    expect(page.locator("#zigbeeFirmware")).to_be_hidden()
     visit(page, "gateway")
     chooser = page.locator("#chooseZigbeeUpdate")
     _choose_package(page, chooser, binary)
@@ -249,18 +255,36 @@ def _zigbee_packages(page, updates):
     expect(page.locator("#packageReview")).to_have_accessible_description(
         "Die Bridge startet neu. Trenne sie nicht vom Strom.")
     expect(page.locator("#installPackage")).to_have_text("Installieren")
-    expect(page.locator("#packageComponent")).to_have_text("Nur Zigbee2MQTT")
+    expect(page.locator("#packageComponent")).to_have_text("Zigbee2MQTT")
+    expect(page.locator("#packageDriver")).to_have_text("11.3.0 → 11.4.3")
     expect(page.locator("#packageVersions")).to_have_text("2.14.4 → 2.15.0")
-    page.click("#installPackage")
+    pending: list[Route] = []
+
+    def hold_install(route: Route) -> None:
+        if route.request.post_data_json["action"] == "install-package":
+            pending.append(route)
+        else:
+            route.fallback()
+
+    page.route("**/updates", hold_install)
+    with page.expect_request(lambda r: r.url.endswith("/updates") and r.post_data_json["action"] == "install-package"):
+        page.click("#installPackage")
+    meter = page.get_by_role("progressbar", name="Update wird gespeichert…")
+    expect(meter).to_have_attribute("aria-valuenow", "100")
+    expect(meter).to_have_accessible_description("Zigbee2MQTT 2.15.0")
+    expect(chooser).to_be_hidden()
+    pending.pop().fallback()
+    page.unroute("**/updates", hold_install)
     expect(page.locator("#zigbeeUpdates [data-package]")).to_contain_text("Bridge startet neu")
+    expect(meter).to_be_hidden()
     assert updates.transfers == ["inspect-package"] * 4 + ["begin-package", "package-chunk", "install-package"]
-    assert updates.checks == ["system"] * 4 + ["z2m"]
+    assert updates.checks == ["system"] * 4 + ["z2m"] * 2
 
 
 def update_settings(page, bridge):
     visit(page, "updates")
     expect(page.locator("#build")).to_have_text("v1.2.0")
-    expect(page.locator("#updateZigbee")).to_be_hidden()
+    expect(page.locator("#zigbeeFirmware")).to_be_hidden()
     expect(page.locator("#updates select")).to_have_count(0)
     chooser = page.locator("#chooseUpdate")
     expect(chooser).to_have_text("Choose file")
@@ -272,6 +296,37 @@ def update_settings(page, bridge):
     _german_system_schedule(page, bridge.state)
     _german_zigbee_schedule(page)
     _zigbee_packages(page, bridge.updates)
+
+
+def _interrupted_download(page: Page) -> None:
+    progress = dict(running=True, offset=21, length=25)
+
+    def download(route: Route) -> None:
+        if route.request.post_data_json["action"] == "download-status":
+            route.fulfill(json=progress)
+        else:
+            route.fallback()
+
+    page.route("**/updates", download)
+    install = page.locator("#installPackage")
+    expect(install).to_be_visible()
+    expect(install).to_be_enabled()
+    install.press("Enter")
+    meter = page.get_by_role("progressbar", name="Update wird heruntergeladen…")
+    expect(meter).to_have_attribute("aria-valuenow", "84")
+    expect(meter).to_have_accessible_description("v1.2.3 · Zigbee2MQTT 2.15.0")
+    expect(page.locator("#checkUpdates")).to_be_hidden()
+    expect(page.locator("#systemUpdates [data-releases]")).to_be_hidden()
+    expect(page.locator("#systemUpdates [role=switch]")).to_be_disabled()
+    for width, dark in display_modes(page):
+        expect(page.get_by_text("84%", exact=True)).to_be_visible()
+        fraction = meter.evaluate("el => el.firstElementChild.offsetWidth / el.offsetWidth")
+        assert abs(fraction - 0.84) < 0.01, (width, dark, fraction)
+    progress.update(running=False, failed=True)
+    expect(page.locator("#systemUpdates [data-package]")).to_contain_text("Update-Status unbekannt")
+    expect(meter).to_be_hidden()
+    expect(page.locator("#checkUpdates")).to_be_enabled()
+    page.unroute("**/updates", download)
 
 
 def system_download(page, updates):
@@ -286,6 +341,8 @@ def system_download(page, updates):
     expect(page.locator("#packageVersions")).to_contain_text("v1.2.0 → v1.2.3")
     page.click("#cancelPackage")
     expect(page.locator("#packageReview")).to_be_hidden()
+    prepare.press("Enter")
+    _interrupted_download(page)
     prepare.click()
     page.click("#installPackage")
     expect(page.locator("#systemUpdates [data-package]")).to_contain_text("Bridge startet neu")

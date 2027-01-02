@@ -20,7 +20,7 @@ Open [soliobridge.local](https://soliobridge.local/) on the same network. If the
 | [Test MQTT](../linux/README.md#finding-settings) | **Integrations → MQTT broker → Test connection** |
 | [Save or restore Zigbee settings](../linux/README.md#backup-and-restore) | **System → Backup & restore** |
 | [Update SolioBridge](../linux/recovery.md#dashboard-updates) | **System → Updates**. Choose a GitHub release or a signed local `.sbu` file. |
-| [Update Zigbee2MQTT separately](../linux/recovery.md#dashboard-updates) | **Zigbee2MQTT → Update** |
+| [Update Zigbee2MQTT separately](../linux/recovery.md#dashboard-updates) | **Zigbee2MQTT → Zigbee2MQTT updates** |
 
 On a bridge originally installed with v1.2.0, apply a stable system update with [prerelease support](../linux/recovery.md#development-firmware) before trying a newer beta or release candidate.
 

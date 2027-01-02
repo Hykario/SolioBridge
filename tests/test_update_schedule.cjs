@@ -10,8 +10,8 @@ const { base, binary, encode, fixture, json, parts, pkg, record, signed, trust }
 
 const berlin = { zone: "Europe/Berlin", synced: true };
 const due = new Date("2026-10-25T00:30:07Z");
-function scheduled(t) {
-  const disk = fixture(t);
+function scheduled(t, scope) {
+  const disk = fixture(t, scope);
   const logs = [];
   const options = {
     dir: disk.file("app"), write: fs.writeFileSync, transfer: disk.transfer, software: base, trust,
@@ -102,10 +102,10 @@ for (const scope of ["system", "z2m"]) {
     const system = scope === "system";
     const other = system ? "z2m" : "system";
     const builds = [pkg, signed({ tag: "v1.15.0", z2m: "2.10.0" }), signed({ tag: "v1.11.0", z2m: "2.14.9" }),
-      signed({ tag: "v1.13.0", z2m: "2.30.0", herdsman: "12.0.0" }), signed({ tag: "v1.14.0", z2m: base.z2m })];
+      signed({ tag: "v1.13.0", z2m: "2.30.0", herdsman: "11.2.0" }), signed({ tag: "v1.14.0", z2m: base.z2m })];
     const expected = system ? builds[4] : pkg;
     for (const rollback of [true, false]) {
-      const { load, set, store, scheduleFile, zigbeeFile } = scheduled(t);
+      const { load, set, store, scheduleFile, zigbeeFile } = scheduled(t, scope);
       const file = system ? scheduleFile : zigbeeFile;
       const service = load({ get: releasesFor(builds) });
       set(service, { scope });
@@ -135,7 +135,7 @@ for (const scope of ["system", "z2m"]) {
 }
 
 test("separate local times allow two independent checks on the same day", async t => {
-  const { load, set, store } = scheduled(t);
+  const { load, set, store } = scheduled(t, "z2m");
   const first = load({ get: () => json([]) });
   set(first, { scope: "z2m", time: "02:31" });
   set(first);
@@ -151,7 +151,7 @@ test("separate local times allow two independent checks on the same day", async 
 
 test("coincident schedules share discovery, prefer one system install and otherwise allow a standalone update", async t => {
   for (const selected of ["system", "z2m", "none"]) {
-    const { load, set, store } = scheduled(t);
+    const { load, set, store } = scheduled(t, selected === "z2m" ? "z2m" : "system");
     const moduleOnly = signed({ tag: base.tag });
     const builds = selected === "none" ? [signed({ tag: base.tag, z2m: base.z2m })]
       : selected === "system" ? [moduleOnly, signed({ z2m: base.z2m })] : [moduleOnly];
@@ -182,7 +182,7 @@ test("coincident schedules share discovery, prefer one system install and otherw
 });
 
 test("a scheduled check leaves an interactive upload intact and rechecks gateway readiness before shutdown", async t => {
-  const { transfer, set, load, store } = scheduled(t);
+  const { transfer, set, load, store } = scheduled(t, "z2m");
   const { id } = transfer.begin(pkg, "z2m");
   const service = load();
   set(service);
@@ -217,7 +217,7 @@ test("a corrupt scheduled Zigbee2MQTT download leaves the manual system offer av
   await service.tick(berlin, due);
   assert.equal(service.status().z2m.last.result, "failed");
   assert.equal(service.status().system.last, undefined);
-  assert.ok(!fs.existsSync(file("app/.update-5")));
+  assert.ok(!fs.existsSync(file("app/.zigbee-5")));
   assert.deepEqual(store.prepare(), { state: {} });
   const releases = require("../linux/updates.cjs");
   const { id } = releases.startDownload(manual.signature, "system", transfer, () => [encode(manual)]);
@@ -300,8 +300,11 @@ test("the installed manager schedules without a browser, serializes writes and r
   const { PassThrough } = require("node:stream");
   const source = fs.readFileSync(require.resolve("../linux/manager.cjs"), "utf8");
   for (const scope of ["system", "z2m"]) for (const failReboot of [false, true]) {
-    const { file, transfer, store } = fixture(t);
+    const { file, transfer, store } = fixture(t, scope);
     const flags = new Set(["/etc/bridge-board", "/etc/bridge-web", "/run/bridge-persistent"]);
+    const zigbeeRoot = scope === "z2m" ? "/run/zigbee" : "/opt";
+    if (scope === "z2m") flags.add("/run/zigbee/node_modules");
+    flags.add("/data/app/coordinator.ieee");
     const reboot = "/run/bridge-control/reboot";
     let tick, handle, child, revision = 0, backups = 0, starts = 0;
     const modules = {
@@ -314,7 +317,10 @@ test("the installed manager schedules without a browser, serializes writes and r
         },
       },
       "node:http": { createServer(fn) { handle = fn; return { listen() {} }; } },
-      "node:child_process": { spawn() {
+      "node:child_process": { spawn(_file, args, { env }) {
+        assert.equal(env.BRIDGE_RESUME, "1");
+        assert.deepEqual([...args], ["--require", zigbeeRoot + "/bridge-zigbee.cjs",
+          zigbeeRoot + "/node_modules/zigbee2mqtt/index.js"]);
         starts++;
         const proc = child = Object.assign(new EventEmitter(), {
           stdout: new PassThrough(), stderr: new PassThrough(), exitCode: null,
@@ -324,7 +330,8 @@ test("the installed manager schedules without a browser, serializes writes and r
       } },
       "./gateway-http.cjs": require("../linux/gateway-http.cjs"),
       "./gateway-broker.cjs": require("../linux/gateway-broker.cjs"),
-      "./app-update.cjs": { ...app, transfer: () => transfer },
+      "./app-update.cjs": { ...app, transfer: () => transfer,
+        inspect: (pkg, scope, software) => app.inspect(pkg, scope, software, trust) },
       "./updates.cjs": { policy: trust, downloading: () => false, schedule: options => schedule({
         ...options, dir: file("app"), write: fs.writeFileSync, trust,
         get: (url, max, signal, stream) => stream ? [binary] : json([record]),
@@ -337,8 +344,8 @@ test("the installed manager schedules without a browser, serializes writes and r
       "./bridge-zigbee.cjs": { adopt() {}, editSettings() {} },
       "./panel.cjs": { start() {} }, "./owner.cjs": { create() {} },
       "./diagnostics.cjs": { chipTemperature() {} }, mqtt: {}, "js-yaml": { load() {} },
-      "/opt/node_modules/zigbee2mqtt/package.json": { version: base.z2m },
-      "/opt/node_modules/zigbee-herdsman/package.json": { version: base.herdsman },
+      [zigbeeRoot + "/node_modules/zigbee2mqtt/package.json"]: { version: base.z2m },
+      [zigbeeRoot + "/node_modules/zigbee-herdsman/package.json"]: { version: base.herdsman },
     };
     runInNewContext("(function(){\n" + source + "\n})()", {
       require: name => modules[name] ?? require(name), __dirname: "/opt",
@@ -356,9 +363,16 @@ test("the installed manager schedules without a browser, serializes writes and r
     child.stdout.write("Zigbee2MQTT started!\n" + JSON.stringify({ bindkey: "ba".repeat(16) }) + "\n");
     const status = (await request()).body;
     assert.equal(status.phase, "Running");
+    assert.equal(status.herdsman, base.herdsman);
     assert.equal(status.logs.at(-1), "02:30:07  [sensitive line hidden]");
     assert.equal(status.updateSchedule.system.enabled, false);
     assert.equal(status.updateSchedule.z2m.enabled, false);
+    const preview = { action: "inspect-package", scope: "z2m", package: signed({ herdsman: "11.4.3" }) };
+    assert.deepEqual(await request(preview), { code: 200, body: {
+      current: base.z2m, tag: pkg.z2m, z2m: pkg.z2m, currentHerdsman: base.herdsman, herdsman: pkg.herdsman,
+    } });
+    assert.equal((await request({ ...preview, scope: "system" })).code, 200);
+    assert.equal((await request({ ...preview, package: { ...preview.package, z2m: "9.0.0" } })).code, 400);
     const action = { action: "schedule", enabled: true, time: "02:30" };
     assert.equal((await request(action)).code, 400);
     action.scope = scope;
@@ -379,7 +393,7 @@ test("the installed manager schedules without a browser, serializes writes and r
     const schedules = (await request()).body.updateSchedule;
     assert.equal(schedules[scope].last.result, failReboot ? "failed" : "installing");
     assert.equal(schedules[scope === "system" ? "z2m" : "system"].last, undefined);
-    assert.equal(fs.existsSync(file("app/.update-" + app.section(scope))), !failReboot);
+    assert.equal(fs.existsSync(app.inbox(file("app"), scope)(app.section(scope))), !failReboot);
     assert.equal(!!store.prepare().trial, !failReboot);
   }
 });

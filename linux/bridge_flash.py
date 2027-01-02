@@ -9,7 +9,7 @@ import stat
 import bridge_data as data
 from bridge_clone import OFFSET, SIZE, check_kernel, check_layout, stock_size
 from bridge_transfer import RUN, stage_file, start_staging
-from bridge_trial import Console, health, load_image, load_public, open_port
+from bridge_trial import Console, health, load_image, load_transport, open_port
 from verify_backup import verify
 
 
@@ -257,7 +257,7 @@ def main():
         parser.error("Use only the latest archive for stock recovery")
     job = plan(args.backup, previous=args.previous)
     transport = args.backup / "transport/root.squashfs"
-    bootstrap = load_public(transport) if transport.exists() else None
+    bootstrap = load_transport(transport) if transport.exists() else None
     with open_port(args.port) as uart:
         board = Console(uart, bootstrap=bootstrap)
         print(

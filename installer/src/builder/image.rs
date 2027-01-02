@@ -229,7 +229,7 @@ pub(super) fn personalize(
     // Bind the running build ID to the public base, installed files, device
     // certificate and volume. The private key never contributes to a public ID.
     let mut id = Sha256::new();
-    id.update(disk::PUBLIC);
+    id.update(disk::public_digest(public)?);
     for (path, (mode, bytes)) in &files {
         if path != "etc/bridge-web/key.pem" {
             id.update(path.as_bytes());
@@ -378,6 +378,15 @@ mod tests {
         assert_eq!(private[20..24], [4, 0, 17, 0]);
         let base = FilesystemReader::from_reader(Cursor::new(public))?;
         let fs = FilesystemReader::from_reader(Cursor::new(private.as_slice()))?;
+        let lock: serde_json::Value =
+            serde_json::from_slice(include_bytes!("../../../linux/package-lock.json"))?;
+        for name in ["zigbee2mqtt", "zigbee-herdsman"] {
+            let path = format!("node_modules/{name}");
+            let manifest: serde_json::Value =
+                serde_json::from_slice(&read_file(&fs, &format!("opt/{path}/package.json"))?.1)?;
+            assert_eq!(manifest["name"], name);
+            assert_eq!(manifest["version"], lock["packages"][&path]["version"]);
+        }
         let nodes: BTreeMap<_, _> = fs.files().map(|n| (&n.fullpath, n)).collect();
         for old in base.files() {
             let new = nodes[&old.fullpath];

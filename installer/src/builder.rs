@@ -68,7 +68,8 @@ pub fn build(
     original: Stock,
     files: image::Files,
 ) -> Result<()> {
-    ensure!(ip.is_private() && disk::digest(public) == disk::PUBLIC && capture.custom == public);
+    disk::public_digest(public)?;
+    ensure!(ip.is_private() && capture.custom == public);
     let stock = folder.join("stock");
     let release = folder.join("release");
     let access = release.join("access");

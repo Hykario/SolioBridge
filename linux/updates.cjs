@@ -11,7 +11,7 @@ const target = { format: 1, board: "Bridge-MT V1.1", sdk: 197, kernel: "6.1.111-
 // Set these together in a reviewed build. No trust on first use and no key
 // supplied by GitHub, the dashboard, the update file or writable storage.
 const policy = Object.freeze({
-  version: "v1.2.1",
+  version: "v1.2.2-beta.4",
   publicKey: fs.readFileSync(require("node:path").join(__dirname, "update-key.pub"), "ascii"),
 });
 // Local system packages may be prereleases. GitHub offers and both dependency
@@ -113,8 +113,10 @@ async function request(url, limit, signal, binary = false, stream = false) {
   return Buffer.concat(parts);
 }
 
-const offers = new Map();
-async function check(trust = policy, get = request, selections = offers, includeCurrent = false) {
+// A manual check replaces only the offers on the panel that requested it.
+const systemOffers = new Map(), zigbeeOffers = new Map();
+async function check(trust = policy, get = request, includeCurrent = false,
+  selections = includeCurrent ? zigbeeOffers : systemOffers) {
   if (!trust.publicKey || !firmwareTag(trust.version) ||
       crypto.createPublicKey(trust.publicKey).asymmetricKeyType !== "ed25519")
     throw Error("Invalid release policy");
@@ -156,7 +158,7 @@ async function check(trust = policy, get = request, selections = offers, include
 // select a recently verified offer, never a URL, asset ID or arbitrary path.
 let progress;
 function startDownload(signature, scope, transfer, get = request) {
-  const offer = offers.get(signature);
+  const offer = (scope === "z2m" ? zigbeeOffers : systemOffers).get(signature);
   if (!offer || progress?.running) throw Error("Unknown or busy release");
   const { id } = transfer.begin(offer.pkg, scope);
   progress = { id, running: true, offset: 0 };
@@ -191,12 +193,12 @@ function downloadStatus(id) {
 
 // All dashboard sessions share the bridge's unauthenticated GitHub quota.
 let retryAt = 0;
-async function available(includeCurrent, trust = policy, get = request, selections = offers) {
+async function available(includeCurrent, trust, get, selections) {
   const remaining = Math.ceil((retryAt - performance.now()) / 1000);
   if (remaining > 0) throw new GitHubLimit(remaining);
   retryAt = 0;
   try {
-    return await check(trust, get, selections, includeCurrent);
+    return await check(trust, get, includeCurrent, selections);
   } catch (error) {
     if (error instanceof GitHubLimit) retryAt = performance.now() + error.seconds * 1000;
     throw error;
@@ -210,14 +212,36 @@ function compatible(releases, scope, software, trust = policy) {
     } catch { return false; }
   });
   // Firmware releases are newest first, but the bundled service can vary independently.
-  if (scope === "z2m") choices.sort((a, b) => compare("v" + b.z2m, "v" + a.z2m));
+  if (scope === "z2m") {
+    choices.sort((a, b) => compare("v" + b.z2m, "v" + a.z2m));
+    return choices.filter((pkg, i) => !i || pkg.z2m !== choices[i - 1].z2m);
+  }
   return choices;
 }
-async function handle(data, send, software) {
+// Upstream release metadata is informational only. Never use its assets,
+// URLs or version as an install offer or as input to a scheduled update.
+async function upstreamVersion(current, get) {
+  try {
+    const url = "https://api.github.com/repos/Koenkk/zigbee2mqtt/releases/latest";
+    const release = JSON.parse(await get(url, 256 * 1024, AbortSignal.timeout(3000)));
+    const tag = release.tag_name;
+    if (release.draft === false && release.prerelease === false && typeof tag === "string" &&
+        stable("v" + tag) && compare("v" + tag, "v" + current) > 0) return tag;
+  } catch (error) {
+    if (error instanceof GitHubLimit) retryAt = performance.now() + error.seconds * 1000;
+  }
+}
+async function handle(data, send, software, trust = policy, get = request) {
   if (data?.action !== "check") return send(400, "Invalid update request.");
   try {
-    const result = await available(data.scope === "z2m");
-    if (software) result.releases = compatible(result.releases, data.scope, software);
+    const zigbee = data.scope === "z2m";
+    const result = await available(zigbee, trust, get);
+    const packages = result.releases;
+    if (software) result.releases = compatible(packages, data.scope, software, trust);
+    if (zigbee && software && result.state === "checked" && !result.releases.length) {
+      const upstream = await upstreamVersion(software.z2m, get);
+      if (upstream) result.upstream = upstream;
+    }
     return send(200, result);
   } catch (error) {
     if (error instanceof GitHubLimit) return send(429, { retryAfter: error.seconds });

@@ -111,7 +111,7 @@ Restore checks the coordinator identity recorded on p8. A running network must a
 
 Expand **Gateway info** in **Diagnostics** for uptime, network settings, radio, broker status and restart counts. **Download diagnostics** gives software identifiers, service state and up to 120 categorized events. It excludes raw log lines, credentials, names and network addresses.
 
-Open **Updates** for the bridge system or **Zigbee2MQTT → Update** for the service alone. Both [update options](recovery.md#dashboard-updates) accept a GitHub release or a signed local `.sbu` file. Each page has its own [automatic update schedule](recovery.md#automatic-updates) in the bridge’s local time. On v1.2.0, install the stable system release with [prerelease support](recovery.md#development-firmware) before trying a later beta or RC.
+Open **Updates** for the bridge system or **Zigbee2MQTT** for the service alone. The **Zigbee2MQTT updates** card shows the installed version. Review the Zigbee2MQTT and zigbee-herdsman versions together before installing. MG24 firmware stays separate. Both [update options](recovery.md#dashboard-updates) accept a signed GitHub release or a signed local `.sbu` file. Each page has its own [automatic update schedule](recovery.md#automatic-updates) in the bridge’s local time. On v1.2.0, install the stable system release with [prerelease support](recovery.md#development-firmware) before trying a later beta or RC.
 
 #### Browser tests
 

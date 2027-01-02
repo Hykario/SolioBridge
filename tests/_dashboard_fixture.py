@@ -57,7 +57,7 @@ class Updates:
         self.checks = []
         self.transfers = []
         self.parts = [b'{"index.html":"test"}', b"base", b"archive", b"system", b"runtime", b"modules"]
-        header = dict(format="soliobridge-sbu-2", tag="v1.2.3", z2m="2.15.0",
+        header = dict(format="soliobridge-sbu-2", tag="v1.2.3", z2m="2.15.0", herdsman="11.4.3",
                       sections=[[len(part), hashlib.sha256(part).hexdigest()] for part in self.parts])
         signature = "A" * 86 + "=="
         self.package = dict(**header, signature=signature)
@@ -86,7 +86,8 @@ class Updates:
                 return route.fulfill(json=dict(id="transfer"))
             versions = ((state["release"], package["tag"]) if data["scope"] == "system"
                         else (state["version"], package["z2m"]))
-            return route.fulfill(json=dict(current=versions[0], tag=versions[1], z2m=package["z2m"]))
+            return route.fulfill(json=dict(current=versions[0], tag=versions[1], z2m=package["z2m"],
+                                           currentHerdsman="11.3.0", herdsman=package["herdsman"]))
         if action == "download-package":
             assert data["signature"] == package["signature"] and data["scope"] == "system"
             return route.fulfill(json=dict(id="transfer"))

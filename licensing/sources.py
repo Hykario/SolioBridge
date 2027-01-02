@@ -28,7 +28,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CACHE = ROOT / "dev/work/licensing"
 BUNDLE = "SolioBridge-Third-Party-Sources.tar"
 EXE = "SolioBridge-Installer.exe"
-BASE = "0901776ff29c6bb3a973154ba884b908d735cf4fa9e3cfc70ebdbb52799449fe"
+BASE = "03f84e339ffb923a6bcc0eeda0d2762bc0c19eabb63c00e30b607b5226a4a73e"
 APORTS = "https://gitlab.alpinelinux.org/alpine/aports/-/archive"
 DISTFILES = "https://distfiles.alpinelinux.org/distfiles/v3.23"
 # Files carried in the companion archive in addition to the upstream sources.

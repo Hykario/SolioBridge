@@ -236,6 +236,56 @@ hr { border: none; border-top: 1px solid var(--border); margin: 26px 0; }
 #network dl,
 .card dl,
 #shutdown { margin-top: 18px; }
+/* Firmware and Zigbee2MQTT updates */
+.board .update-heading,
+.board .update-heading dl { display: flex; align-items: center; gap: 10px; }
+.board .update-heading { justify-content: space-between; flex-wrap: wrap; }
+.board .update-heading dl { margin: 0; }
+.board .update-heading dd {
+  color: var(--accent);
+  background: var(--wash);
+  border-radius: 8px;
+  padding: 5px 10px;
+  font-weight: 620;
+  font-size: 14px;
+}
+.update-schedule { margin-top: 22px; border-top: 1px solid var(--border); padding-top: 20px; }
+.update-panel [data-failed],
+.update-schedule [data-sync] { color: var(--warn); }
+[data-releases] .row,
+.package-status:has(bdi:not([hidden])) {
+  background: var(--wash);
+  padding: 16px 18px;
+  border-radius: 12px;
+}
+.update-panel bdi,
+[data-releases] p { display: block; color: var(--dim); font-size: 13px; overflow-wrap: anywhere; }
+.package-status:has([data-package]:not(:empty)) { margin-top: 14px; }
+.package-status p { font-size: 13px; }
+.package-status:has(bdi:not([hidden])) p { color: var(--ink); font-size: 15px; font-weight: 600; }
+.package-status strong { margin-left: auto; font-size: 17px; color: var(--accent); }
+.package-status .track { height: 8px; border-radius: 4px; background: var(--border); margin: 10px 0; }
+.update-panel .update-schedule .row { flex-wrap: nowrap; }
+.update-schedule .row + .sub { margin: 0 0 0 40px; }
+.update-schedule .actions { gap: 12px; }
+.update-schedule .actions > div { margin-right: auto; }
+.update-schedule label { margin: 0; }
+.update-schedule input[type="time"] {
+  width: var(--action-width);
+  height: var(--control-height);
+  margin: 0;
+  padding-block: 4px;
+}
+@media (max-width: 650px) {
+  .board .update-heading dl { width: 100%; justify-content: space-between; }
+  .update-schedule .row + .sub { margin: 4px 0 0; }
+  .update-schedule input[type="time"] { width: auto; }
+  [data-releases] .row,
+  .package-status:has(bdi:not([hidden])) { padding: 14px; }
+}
+@media (max-width: 560px) {
+  .update-schedule input[type="time"] { flex: auto; }
+}
 .panel-color {
   display: inline-block;
   width: 10px;

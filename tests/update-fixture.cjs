@@ -17,7 +17,7 @@ const valid = sign("v1.10.0", bytes, keys.privateKey);
 const json = (x) => Buffer.from(JSON.stringify(x));
 const parts = ["app", "root", "assets", "system", "runtime", "modules"].map(s => Buffer.from(s));
 function signed(overrides = {}) {
-  const header = { ...app.platform, tag: valid.tag, z2m: "2.15.0", herdsman: "11.3.0",
+  const header = { ...app.platform, tag: valid.tag, z2m: "2.15.0", herdsman: "11.4.3",
     sections: parts.map(b => [b.length, app.digest(b)]), ...overrides };
   const signature = crypto.sign(null, json(header), keys.privateKey).toString("base64");
   return { ...header, signature };
@@ -37,7 +37,7 @@ const record = {
 };
 
 const base = { tag: trust.version, z2m: "2.14.4", herdsman: "11.3.0" };
-function fixture(t) {
+function fixture(t, scope = "system") {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "solio-boot-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const live = path.join(root, "bridgemax");
@@ -48,7 +48,7 @@ function fixture(t) {
   const file = name => path.join(live, name);
   for (const name of files) fs.writeFileSync(file(name), name);
   const ops = { sync() {}, flush() {}, copy: (a, b) => fs.cpSync(a, b, { recursive: true }) };
-  const store = slots(root, base, trust, ops);
+  const store = slots(root, base, trust, ops, scope);
   const transfer = app.transfer(dir, base, trust, () => {});
   async function stage(scope = "system") {
     const { id } = transfer.begin(pkg, scope);

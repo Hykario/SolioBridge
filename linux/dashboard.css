@@ -368,10 +368,9 @@ nav section:not(:has(button:not([hidden]))) { display: none; }
 #controls > .row { flex-wrap: wrap; }
 #controls > .row h2 { margin-right: auto; }
 #controls > .row .actions { margin: 0; }
-#controls .actions > span { display: contents; }
-@container (max-width:740px) {
+@container (max-width:550px) {
   #controls > .row .actions { order: 1; width: 100%; }
-  #controls > .row .actions:has(#restart[hidden]):has(span[hidden], #updateZigbee[hidden]) { display: none; }
+  #controls > .row .actions:has(#restart[hidden]):has(#open[hidden]) { display: none; }
 }
 #gatewayError { color: var(--warn); }
 #localAddress { display: inline; min-height: 0; padding: 0; border: 0; color: var(--accent); }
@@ -380,22 +379,6 @@ nav section:not(:has(button:not([hidden]))) { display: none; }
 .return .icon { transform: rotate(180deg); width: 15px; }
 .card .sub { line-height: 1.55; }
 #localNetwork dl { margin-top: 18px; }
-#zigbeeUpdates,
-.update-schedule { margin-top: 16px; border-top: 1px solid var(--border); padding-top: 14px; }
-.update-panel .update-schedule .row { flex-wrap: nowrap; }
-.update-schedule .actions { margin-top: 12px; gap: 12px; }
-.update-schedule label { margin: 0; }
-.update-schedule input[type="time"] {
-  width: auto;
-  height: var(--control-height);
-  margin: 0;
-  padding-block: 4px;
-}
-.update-schedule bdi { display: block; color: var(--dim); font-size: 12px; overflow-wrap: anywhere; }
-.update-schedule [data-sync] { color: var(--warn); }
-@media (max-width: 560px) {
-  .update-schedule input[type="time"] { flex: auto; }
-}
 dialog {
   background: var(--bg);
   color: var(--ink);

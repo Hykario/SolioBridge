@@ -3,12 +3,11 @@
 window.deUpdates = {
   "Check for updates": "Updates suchen",
   "Choose file": "Datei wählen",
-  "Zigbee2MQTT only": "Nur Zigbee2MQTT",
   "Automatic updates": "Automatische Updates",
   "Updates the system and Zigbee2MQTT, then restarts the bridge.":
     "Aktualisiert das System und Zigbee2MQTT und startet die Bridge neu.",
-  "Updates only Zigbee2MQTT, then restarts the bridge.":
-    "Aktualisiert nur Zigbee2MQTT und startet die Bridge neu.",
+  "Updates Zigbee2MQTT and its driver, then restarts the bridge.":
+    "Aktualisiert Zigbee2MQTT und den Treiber und startet die Bridge neu.",
   "Both checks have the same time. System updates take priority.":
     "Beide Prüfungen sind zur selben Zeit geplant. Systemupdates haben Vorrang.",
   "Daily check": "Tägliche Prüfung",
@@ -31,6 +30,9 @@ window.deUpdates = {
   "Validating the update.": "Das Update wird geprüft.",
   "Install update?": "Update installieren?",
   "Review": "Ansehen",
+  "Update available": "Update verfügbar",
+  "No compatible Zigbee2MQTT update available.": "Kein kompatibles Zigbee2MQTT-Update verfügbar.",
+  "Waiting for a signed SolioBridge package.": "Ein signiertes SolioBridge-Paket steht noch aus.",
   "Try again after startup.": "Versuche es nach dem Start erneut.",
   "Downloading update…": "Update wird heruntergeladen…",
   "The bridge will restart. Keep power connected.": "Die Bridge startet neu. Trenne sie nicht vom Strom.",
@@ -52,11 +54,6 @@ window.deUpdates = {
 (() => {
   if (location.protocol !== "https:" || location.hostname === "192.168.4.1") return;
   const find = id => document.getElementById(id);
-  const toggle = find("updateZigbee");
-  const gateway = document.createElement("div");
-  gateway.dataset.view = "gateway";
-  gateway.hidden = true;
-  find("controls").append(gateway);
   const panels = ["system", "z2m"].map(scope => {
     const zigbee = scope === "z2m";
     const section = document.createElement("section");
@@ -67,35 +64,87 @@ window.deUpdates = {
       <p class="sub" data-failed hidden>Update failed. Check free storage.</p>
       <p class="sub" data-trial hidden>Validating the update.</p>
       <div data-options hidden>
-        <div class="actions">
-          <button type="button" id="${zigbee ? "checkZigbeeUpdates" : "checkUpdates"}">Check for updates</button>
-          <button type="button" id="${zigbee ? "chooseZigbeeUpdate" : "chooseUpdate"}">Choose file</button>
-          <input type="file" accept=".sbu" hidden>
+        <div data-manual>
+          <div class="actions">
+            <button type="button" class="primary" id="${zigbee ? "checkZigbeeUpdates" : "checkUpdates"}">
+              <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-scan"/></svg>Check for updates
+            </button>
+            <button type="button" id="${zigbee ? "chooseZigbeeUpdate" : "chooseUpdate"}">
+              <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-up"/></svg>Choose file
+            </button>
+            <input type="file" accept=".sbu" hidden>
+          </div>
+          <p role="status" class="sub" data-release></p>
+          <div data-releases aria-live="polite"></div>
         </div>
-        <p role="status" class="sub" data-package></p>
-        <p role="status" class="sub" data-release></p>
-        <div data-releases></div>
+        <div class="package-status">
+          <div class="line">
+            <p role="status" id="${scope}Transfer" data-package></p>
+            <strong aria-hidden="true" hidden></strong>
+          </div>
+          <div class="track" role="progressbar" aria-labelledby="${scope}Transfer"
+            aria-describedby="${scope}Target" hidden><i></i></div>
+          <bdi id="${scope}Target" hidden></bdi>
+        </div>
       </div>`;
-    (zigbee ? gateway : find("updates")).append(section);
+    find(zigbee ? "zigbeeFirmware" : "updates").append(section);
     const [button, chooser] = section.querySelectorAll("button");
     return { scope, section, button, chooser, input: section.querySelector("input[type=file]"),
       schedule: scheduleForm(section, scope),
       status: section.querySelector("[data-release]"), list: section.querySelector("[data-releases]"),
-      report: text => { section.querySelector("[data-package]").textContent = window.tr(text); } };
+      transfer: transferStatus(section) };
   });
+  function transferStatus(section) {
+    const manual = section.querySelector("[data-manual]");
+    const status = section.querySelector(".package-status");
+    const message = status.querySelector("[data-package]");
+    const target = status.querySelector("bdi"), percent = status.querySelector("strong");
+    const track = status.querySelector(".track"), fill = track.querySelector("i");
+    function report(text, version = "") {
+      manual.hidden = !!version;
+      target.hidden = !version;
+      target.textContent = version;
+      message.textContent = window.tr(text);
+      track.hidden = percent.hidden = true;
+    }
+    function progress(offset, length) {
+      if (!Number.isSafeInteger(length) || length <= 0 ||
+          !Number.isSafeInteger(offset) || offset < 0 || offset > length) throw Error();
+      const value = Math.floor(100 * offset / length);
+      track.setAttribute("aria-valuenow", value);
+      fill.style.width = percent.textContent = value + "%";
+      track.hidden = percent.hidden = false;
+    }
+    return { report, progress };
+  }
+  const releaseLabel = (scope, pkg) => (scope === "system" ? pkg.tag + " · " : "") + "Zigbee2MQTT " + pkg.z2m;
+  function releaseRow(list, title, detail) {
+    const row = document.createElement("div");
+    row.className = "actions row";
+    const description = document.createElement("div");
+    const heading = document.createElement("strong");
+    heading.textContent = title;
+    description.append(heading, detail);
+    row.append(description);
+    list.append(row);
+    return row;
+  }
   function scheduleForm(section, scope) {
     const form = document.createElement("form");
     form.className = "update-schedule";
     form.hidden = true;
     form.innerHTML = `
       <div class="row">
-        <h2 id="${scope}ScheduleTitle">Automatic updates</h2>
+        <h2 class="line" id="${scope}ScheduleTitle">
+          <span class="tile purple"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-clock"/></svg></span>
+          Automatic updates
+        </h2>
         <label class="radio-toggle"><input type="checkbox" role="switch" name="enabled"
           aria-labelledby="${scope}ScheduleTitle" aria-describedby="${scope}ScheduleHelp"></label>
       </div>
       <p class="sub" id="${scope}ScheduleHelp">${scope === "system"
         ? "Updates the system and Zigbee2MQTT, then restarts the bridge."
-        : "Updates only Zigbee2MQTT, then restarts the bridge."}</p>
+        : "Updates Zigbee2MQTT and its driver, then restarts the bridge."}</p>
       <div class="actions">
         <div><label for="${scope}ScheduleTime">Daily check</label><bdi id="${scope}ScheduleZone"></bdi></div>
         <input id="${scope}ScheduleTime" name="time" type="time" required aria-describedby="${scope}ScheduleZone">
@@ -134,7 +183,8 @@ window.deUpdates = {
       const last = value.last;
       const message = value.running ? window.tr("Automatic update in progress.") : !last ? "" :
         last.date + " · " + window.tr({
-          current: "No updates available.", failed: "Automatic update failed.",
+          current: scope === "z2m" ? "No compatible Zigbee2MQTT update available." : "No updates available.",
+          failed: "Automatic update failed.",
           installing: "Automatic installation started.", skipped: "Automatic update skipped.",
           updated: "Automatic update installed.",
           rollback: value.enabled ? "Previous version restored." :
@@ -161,11 +211,6 @@ window.deUpdates = {
     };
     return { render, controls, get saved() { return saved; } };
   }
-  const zigbeePanel = find("zigbeeUpdates");
-  toggle.onclick = () => {
-    zigbeePanel.hidden = !zigbeePanel.hidden;
-    toggle.setAttribute("aria-expanded", String(!zigbeePanel.hidden));
-  };
   document.body.insertAdjacentHTML("beforeend", `
     <dialog id="packageReview" aria-labelledby="packageTitle" aria-describedby="packageWarning">
       <h2 id="packageTitle">Install update?</h2>
@@ -173,6 +218,7 @@ window.deUpdates = {
       <dl>
         <dt id="packageComponent"></dt><dd id="packageVersions" translate="no"></dd>
         <dt id="packageZigbeeLabel">Zigbee2MQTT</dt><dd id="packageZigbee" translate="no"></dd>
+        <dt id="packageDriverLabel" translate="no">zigbee-herdsman</dt><dd id="packageDriver" translate="no"></dd>
       </dl>
       <p class="sub" id="packageWarning">The bridge will restart. Keep power connected.</p>
       <div class="actions">
@@ -197,10 +243,9 @@ window.deUpdates = {
   }
   window.renderUpdates = s => {
     available = s.persistent && !s.updateTrial;
-    toggle.hidden = !s.persistent;
     for (const {section, scope, schedule} of panels) {
       schedule.render(s.updateSchedule?.[scope], s.radio?.network);
-      if (scope === "system") section.hidden = !s.persistent;
+      section.hidden = !s.persistent;
       section.querySelector("[data-failed]").hidden = !s.updateFailed;
       section.querySelector("[data-trial]").hidden = !s.updateTrial;
       section.querySelector("[data-options]").hidden = !available;
@@ -245,20 +290,24 @@ window.deUpdates = {
     if (offset !== file.size) throw Error();
     return { ...header, signature };
   }
-  async function stage({pkg, file, scope, report}) {
+  async function stage({pkg, file, scope, transfer}) {
+    const index = scope === "system" ? 4 : 5;
+    const length = pkg.sections[index][0];
+    transfer.progress(0, length);
     if (!file) {
       const { id } = await submit("download-package", { signature: pkg.signature, scope });
       for (;;) {
         await new Promise(resolve => { setTimeout(resolve, 1000); });
         const progress = await submit("download-status", { id });
         if (progress.failed) throw Error();
-        if (!progress.running) return id;
-        report(window.tr("Downloading update…") + " " + Math.floor(100 * progress.offset / progress.length) + "%");
+        if (!progress.running) {
+          transfer.progress(length, length);
+          return id;
+        }
+        transfer.progress(progress.offset, progress.length);
       }
     }
     const { id } = await submit("begin-package", { package: pkg, scope });
-    const index = scope === "system" ? 4 : 5;
-    const length = pkg.sections[index][0];
     const start = file.size - pkg.sections.slice(index).reduce((n, pair) => n + pair[0], 0);
     const payload = file.slice(start, start + length);
     for (let offset = 0; offset < length;) {
@@ -268,35 +317,39 @@ window.deUpdates = {
       const result = await submit("package-chunk", { id, offset, bytes: btoa(raw) });
       offset += block.length;
       if (result.offset !== offset) throw Error();
-      report(window.tr("Saving update…") + " " + Math.floor(100 * offset / length) + "%");
+      transfer.progress(offset, length);
     }
     return id;
   }
   find("installPackage").onclick = async () => {
     const choice = selected;
-    const { report } = choice;
+    const { transfer, pkg, scope } = choice;
+    const version = releaseLabel(scope, pkg);
     review.close();
     busy(true);
-    report(choice.file ? "Saving update…" : "Downloading update…");
+    transfer.report(choice.file ? "Saving update…" : "Downloading update…", version);
     try {
       const id = await stage(choice);
       await submit("install-package", { id });
-      report("Restarting the bridge. Sign in again shortly.");
-    } catch (error) { unavailable(report, error); busy(false); }
+      transfer.report("Restarting the bridge. Sign in again shortly.", version);
+    } catch (error) { unavailable(transfer.report, error); busy(false); }
   };
-  for (const { scope, chooser, input, button, list, status, report } of panels) {
+  for (const { scope, chooser, input, button, list, status, transfer } of panels) {
+    const { report } = transfer;
     chooser.onclick = () => input.click();
     const show = text => { status.textContent = window.tr(text); };
     async function preview(pkg, file) {
       const result = await submit("inspect-package", { package: pkg, scope });
-      selected = { pkg, file, scope, report };
+      selected = { pkg, file, scope, transfer };
       report("");
       find("packageName").hidden = !file;
       find("packageName").textContent = file?.name || "";
-      find("packageComponent").textContent = scope === "system" ? "SolioBridge" : window.tr("Zigbee2MQTT only");
+      find("packageComponent").textContent = scope === "system" ? "SolioBridge" : "Zigbee2MQTT";
       find("packageVersions").textContent = result.current + " → " + result.tag;
       find("packageZigbeeLabel").hidden = find("packageZigbee").hidden = scope !== "system";
       find("packageZigbee").textContent = result.z2m;
+      find("packageDriverLabel").hidden = find("packageDriver").hidden = scope !== "z2m";
+      find("packageDriver").textContent = scope === "z2m" ? result.currentHerdsman + " → " + result.herdsman : "";
       review.showModal();
     }
     input.onchange = async () => {
@@ -316,6 +369,7 @@ window.deUpdates = {
     };
     button.onclick = async () => {
       busy(true);
+      report("");
       list.replaceChildren();
       show("Checking for updates…");
       try {
@@ -337,16 +391,21 @@ window.deUpdates = {
           return;
         }
         if (!response.ok) throw Error();
-        const { state, releases } = await response.json();
+        const { state, releases, upstream } = await response.json();
         if (state === "rejected") show("Could not verify an update.");
-        else if (!releases.length) show("No updates available.");
-        else status.textContent = "";
+        else if (scope === "z2m" && upstream) {
+          show("");
+          const detail = document.createElement("p");
+          detail.textContent = window.tr("Waiting for a signed SolioBridge package.");
+          releaseRow(list, "Zigbee2MQTT " + upstream, detail);
+        } else if (!releases.length) {
+          show(scope === "z2m" ? "No compatible Zigbee2MQTT update available." : "No updates available.");
+        } else show("");
         for (const release of releases) {
-          const row = document.createElement("div");
-          row.className = "actions row";
           const versions = document.createElement("bdi");
           versions.id = scope + "-release-" + release.tag;
-          versions.textContent = release.tag + " · Zigbee2MQTT " + release.z2m;
+          versions.textContent = releaseLabel(scope, release);
+          const row = releaseRow(list, window.tr("Update available"), versions);
           const prepare = document.createElement("button");
           prepare.type = "button";
           prepare.textContent = window.tr("Review");
@@ -357,8 +416,7 @@ window.deUpdates = {
             catch (error) { unavailable(report, error); }
             finally { busy(false); }
           };
-          row.append(versions, prepare);
-          list.append(row);
+          row.append(prepare);
         }
       } catch { show("Update check failed. Try again later."); }
       finally { busy(false); }

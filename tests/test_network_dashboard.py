@@ -152,7 +152,7 @@ def ram_trial(page, state):
     expect(page.locator("#chooseUpdate")).to_be_hidden()
     expect(page.locator("#systemUpdates form")).to_be_hidden()
     visit(page, "gateway")
-    expect(page.locator("#updateZigbee")).to_be_hidden()
+    expect(page.locator("#zigbeeUpdates")).to_be_hidden()
     expect(page.locator("#open")).to_be_visible()
     expect(page.locator("#ramWarning")).to_contain_text(
         "Changes expire on restart. Skip Zigbee2MQTT setup."

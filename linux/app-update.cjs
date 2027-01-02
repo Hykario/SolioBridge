@@ -30,11 +30,13 @@ function verify(pkg, trust = policy) {
 function inspect(pkg, scope, current, trust = policy) {
   verify(pkg, trust);
   const delta = compare("v" + pkg.z2m, "v" + current.z2m);
-  if (scope === "system" && compare(pkg.tag, current.tag) > 0 && delta >= 0)
+  if (compare("v" + pkg.herdsman, "v" + current.herdsman) < 0) throw Error("Coordinator library downgrade");
+  const firmware = compare(pkg.tag, current.tag);
+  if (scope === "system" && firmware > 0 && delta >= 0)
     return { current: current.tag, tag: pkg.tag, z2m: pkg.z2m };
-  if (scope === "z2m" && delta > 0 && current.herdsman === pkg.herdsman &&
-      compare(pkg.tag, current.tag) >= 0)
-    return { current: current.z2m, tag: pkg.z2m, z2m: pkg.z2m };
+  if (scope === "z2m" && delta > 0 && firmware >= 0)
+    return { current: current.z2m, tag: pkg.z2m, z2m: pkg.z2m,
+      currentHerdsman: current.herdsman, herdsman: pkg.herdsman };
   throw Error("Incompatible package");
 }
 function syncDirectory(dir) {
@@ -56,13 +58,14 @@ function checkFile(file, [size, hash]) {
   if (fileDigest(file, size) !== hash) throw Error("Package readback failed");
 }
 const section = scope => scope === "system" ? 4 : 5;
-// The original p6 loader consumes or deletes .update-* on every boot. A
-// signed RAM supervisor needs its own inbox until it has checked the request.
-function inbox(dir, inRam = fs.existsSync("/run/update-supervisor")) {
-  const prefix = inRam ? ".runtime-" : ".update-";
+// Earlier boot stages clean their own inboxes. Only the authenticated
+// running system processes the independent service archive.
+function inbox(dir, scope, inRam = fs.existsSync("/run/update-supervisor")) {
+  const prefix = scope === "z2m" ? ".zigbee-" : inRam ? ".runtime-" : ".update-";
   return index => path.join(dir, prefix + index);
 }
-function transfer(dir, current, trust = policy, sync = syncDirectory, file = inbox(dir)) {
+function transfer(dir, current, trust = policy, sync = syncDirectory, inRam) {
+  const files = { system: inbox(dir, "system", inRam), z2m: inbox(dir, "z2m") };
   let upload;
   function close() {
     if (upload?.fd !== undefined) fs.closeSync(upload.fd);
@@ -70,8 +73,9 @@ function transfer(dir, current, trust = policy, sync = syncDirectory, file = inb
   }
   function discard() {
     close();
-    if (fs.existsSync(file("pending"))) return false;
-    for (const n of [4, 5, "new"]) fs.rmSync(file(n), { force: true });
+    if (Object.values(files).some(file => fs.existsSync(file("pending")))) return false;
+    for (const [scope, file] of Object.entries(files))
+      for (const n of [section(scope), "new"]) fs.rmSync(file(n), { force: true });
     return true;
   }
   function begin(pkg, scope) {
@@ -88,6 +92,7 @@ function transfer(dir, current, trust = policy, sync = syncDirectory, file = inb
     const u = upload;
     if (!u || u.id !== id || u.offset !== offset || !bytes.length || offset + bytes.length > u.expected[0])
       throw Error("Invalid transfer");
+    const file = files[u.scope];
     try {
       u.fd ??= fs.openSync(file(u.index), "wx", 0o600);
       if (fs.writeSync(u.fd, bytes) !== bytes.length) throw Error("Incomplete write");
@@ -105,6 +110,7 @@ function transfer(dir, current, trust = policy, sync = syncDirectory, file = inb
   async function finish(id, stop, onStaged) {
     if (!upload || id !== upload.id || upload.offset !== upload.expected[0]) throw Error("Incomplete transfer");
     const { pkg, scope } = upload;
+    const file = files[scope];
     close();
     const phase = await stop();
     fs.writeFileSync(file("new"), JSON.stringify({ pkg, scope, phase }), { flag: "wx", mode: 0o600, flush: true });

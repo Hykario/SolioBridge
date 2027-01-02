@@ -1,9 +1,6 @@
 //! Mount verified RAM images and start a temporary system or recovery helper.
 use super::{receive_exact, send_public, Board};
-use crate::{
-    board::lease_address,
-    disk::{digest, PUBLIC},
-};
+use crate::{board::lease_address, disk::digest};
 use anyhow::{bail, ensure, Context, Result};
 use rand::{rngs::OsRng, Rng};
 use regex::Regex;
@@ -38,7 +35,7 @@ impl Board {
             "nc -l -p {port} </dev/null >/tmp/bridge.sq & rx=$!"
         ))?;
         let result = (|| {
-            send_public((ip, port).into(), public, &self.activity)?;
+            let expected = send_public((ip, port).into(), public, &self.activity)?;
             self.activity
                 .waiting("Waiting for the bridge to finish receiving the image");
             let deadline = Instant::now() + Duration::from_secs(45);
@@ -48,21 +45,20 @@ impl Board {
                 let active =
                     self.run("if kill -0 \"$rx\" 2>/dev/null; then echo yes; else echo no; fi")?;
                 if size == public.len() && active == "no" {
-                    return Ok(());
+                    return Ok(expected);
                 }
                 sleep(Duration::from_millis(500));
             }
             bail!("The RAM upload did not finish.");
         })();
-        if let Err(e) = result {
+        let expected = result.inspect_err(|_| {
             let _ = self.run("kill \"$rx\" 2>/dev/null || true");
-            return Err(e);
-        }
+        })?;
         self.activity
             .doing("Checking the helper image checksum on the bridge");
-        self.verify("/tmp/bridge.sq", PUBLIC)?;
+        self.verify("/tmp/bridge.sq", &expected)?;
         self.activity.done("Public helper checksum verified");
-        self.mount_received(public.len(), PUBLIC)
+        self.mount_received(public.len(), &expected)
     }
 
     fn mount_received(&mut self, size: usize, digest: &str) -> Result<String> {

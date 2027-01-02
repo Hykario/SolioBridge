@@ -24,8 +24,8 @@ WIND = "zigbee2mqtt-windfront"
 LOCKS = {
     CLASSIC: ("nurikk", "0.9.21", "pnpm-lock.yaml",
               "6611f225ef24758d586d8652cdae6e8a484d31bac2b9404e449362eadcc6a1d9"),
-    WIND: ("Nerivec", "2.15.5", "package-lock.json",
-           "00ffe64c3955140aa81efb83b786245b8f6c5277b9910b32f55b79b22bd09da8"),
+    WIND: ("Nerivec", "2.16.0", "package-lock.json",
+           "951a2f19f4d110d2efe2cc89da7ff5c0a6b11e4758f8d526e8d663e86f070c17"),
 }
 # The two projects list runtime packages, tests and tooling together under
 # devDependencies. Include candidate browser code, styles and polyfills.
@@ -259,7 +259,7 @@ def collect(cache):
             rows.append((name, version, license_id, ", ".join(sorted(users)), url, pin))
     output = [
         "SolioBridge public firmware — supplemental Zigbee2MQTT browser notices",
-        "Candidate dependencies of zigbee2mqtt-frontend 0.9.21 and zigbee2mqtt-windfront 2.15.5.",
+        "Candidate dependencies of zigbee2mqtt-frontend 0.9.21 and zigbee2mqtt-windfront 2.16.0.",
         "The list includes possible dependencies even when a build may have omitted them.",
         "See licensing/base/frontend.tsv for package URLs and digests, and NOTICES.txt for",
         "directly installed packages, fonts and other notices. Identical texts appear once.",

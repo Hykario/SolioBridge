@@ -51,7 +51,7 @@ fn.name	1.1.0	MIT	/opt/node_modules/fn.name	LICENSE	https://github.com/3rd-Eden/
 glossy	0.1.7	MIT	/opt/node_modules/glossy	LICENSE	https://github.com/squeeks/glossy
 help-me	5.0.0	MIT	/opt/node_modules/help-me	LICENSE	https://github.com/mcollina/help-me
 humanize-duration	3.36.1	Unlicense	/opt/node_modules/humanize-duration	LICENSE.txt	https://github.com/EvanHahn/HumanizeDuration.js
-iconv-lite	0.7.3	MIT	/opt/node_modules/iconv-lite	LICENSE	https://github.com/pillarjs/iconv-lite
+iconv-lite	0.7.4	MIT	/opt/node_modules/iconv-lite	LICENSE	https://github.com/pillarjs/iconv-lite
 ieee754	1.2.1	BSD-3-Clause	/opt/node_modules/ieee754	LICENSE	https://github.com/feross/ieee754
 inherits	2.0.4	ISC	/opt/node_modules/inherits	LICENSE	https://github.com/isaacs/inherits
 ip-address	10.7.8	MIT	/opt/node_modules/ip-address	LICENSE	https://github.com/beaugunderson/ip-address
@@ -107,9 +107,9 @@ worker-timers	8.0.36	MIT	/opt/node_modules/worker-timers	LICENSE	https://github.
 worker-timers-broker	8.0.19	MIT	/opt/node_modules/worker-timers-broker	LICENSE	https://github.com/chrisguttandin/worker-timers-broker
 worker-timers-worker	9.0.16	MIT	/opt/node_modules/worker-timers-worker	LICENSE	https://github.com/chrisguttandin/worker-timers-worker
 ws	8.23.4	MIT	/opt/node_modules/ws	LICENSE	https://github.com/websockets/ws
-zigbee-herdsman	11.3.0	MIT	/opt/node_modules/zigbee-herdsman	LICENSE	https://github.com/Koenkk/zigbee-herdsman
-zigbee-herdsman-converters	26.139.0	MIT	/opt/node_modules/zigbee-herdsman-converters	LICENSE	https://github.com/Koenkk/zigbee-herdsman-converters
+zigbee-herdsman	11.4.3	MIT	/opt/node_modules/zigbee-herdsman	LICENSE	https://github.com/Koenkk/zigbee-herdsman
+zigbee-herdsman-converters	26.149.0	MIT	/opt/node_modules/zigbee-herdsman-converters	LICENSE	https://github.com/Koenkk/zigbee-herdsman-converters
 zigbee-on-host	0.3.4	GPL-3.0-or-later	/opt/node_modules/zigbee-on-host	LICENSE	https://github.com/Nerivec/zigbee-on-host/tree/1321b316600df2776f5d86055b406576abc0d3be
-zigbee2mqtt	2.14.4	GPL-3.0	/opt/node_modules/zigbee2mqtt	LICENSE	https://github.com/Koenkk/zigbee2mqtt/tree/11eb3b11ecf942e1668ffefa250dc039734e30c6
+zigbee2mqtt	2.15.0	GPL-3.0	/opt/node_modules/zigbee2mqtt	LICENSE	https://github.com/Koenkk/zigbee2mqtt/tree/1a55ed7330644bdafe129b6b0740fd8133720aef
 zigbee2mqtt-frontend	0.9.21	GPL-3.0	/opt/node_modules/zigbee2mqtt-frontend	LICENSE	https://github.com/nurikk/zigbee2mqtt-frontend/tree/4a21fb2780a3a26847ee96a98c49dc3f793c2998
-zigbee2mqtt-windfront	2.15.5	GPL-3.0-or-later	/opt/node_modules/zigbee2mqtt-windfront	LICENSE	https://github.com/Nerivec/zigbee2mqtt-windfront/tree/eedbc739829fa2eb2e9ce2a167081169c3d8f5f0
+zigbee2mqtt-windfront	2.16.0	GPL-3.0-or-later	/opt/node_modules/zigbee2mqtt-windfront	LICENSE	https://github.com/Nerivec/zigbee2mqtt-windfront/tree/59cc08b7ba5f88c9263ebac9d9652203c63cc3b6

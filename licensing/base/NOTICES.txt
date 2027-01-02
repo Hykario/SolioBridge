@@ -1,5 +1,5 @@
 SolioBridge public firmware — JavaScript packages and fonts
-Base image SHA-256 0901776ff29c6bb3a973154ba884b908d735cf4fa9e3cfc70ebdbb52799449fe
+Base image SHA-256 03f84e339ffb923a6bcc0eeda0d2762bc0c19eabb63c00e30b607b5226a4a73e
 Original npm license and notice files are under /opt/node_modules in the image.
 Identical texts appear once below. See licensing/base/npm.tsv for every location.
 glossy 0.1.7 carries the MIT terms in LICENSE despite omitting the manifest field.
@@ -1142,7 +1142,7 @@ OTHER DEALINGS IN THE SOFTWARE.
 For more information, please refer to <https://unlicense.org/>
 
 ========================================================================
-iconv-lite 0.7.3 | LICENSE
+iconv-lite 0.7.4 | LICENSE
 
 Copyright (c) 2011 Alexander Shtuchkin
 
@@ -2538,7 +2538,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ========================================================================
-zigbee-herdsman 11.3.0 | LICENSE
+zigbee-herdsman 11.4.3 | LICENSE
 
 The MIT License (MIT)
 
@@ -2563,7 +2563,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ========================================================================
-zigbee-herdsman-converters 26.139.0 | LICENSE
+zigbee-herdsman-converters 26.149.0 | LICENSE
 
 MIT License
 
@@ -2590,7 +2590,7 @@ SOFTWARE.
 ========================================================================
 zigbee-on-host 0.3.4 | LICENSE
 zigbee2mqtt-frontend 0.9.21 | LICENSE
-zigbee2mqtt-windfront 2.15.5 | LICENSE
+zigbee2mqtt-windfront 2.16.0 | LICENSE
 
 GNU GENERAL PUBLIC LICENSE
                        Version 3, 29 June 2007
@@ -3268,7 +3268,7 @@ Public License instead of this License.  But first, please read
 <https://www.gnu.org/licenses/why-not-lgpl.html>.
 
 ========================================================================
-zigbee2mqtt 2.14.4 | LICENSE
+zigbee2mqtt 2.15.0 | LICENSE
 
 GNU GENERAL PUBLIC LICENSE
                        Version 3, 29 June 2007

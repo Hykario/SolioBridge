@@ -76,8 +76,12 @@ def build():
             dest.write_bytes(base64.b64decode(encoded, validate=True))
             dest.chmod(0o755 if name == "board-init" or name.endswith(".sh") else 0o644)
         modules = root / "opt/node_modules"
-        version = json.loads((modules / "zigbee2mqtt/package.json").read_bytes())["version"]
+        service = json.loads((modules / "zigbee2mqtt/package.json").read_bytes())
+        version = service["version"]
         herdsman = json.loads((modules / "zigbee-herdsman/package.json").read_bytes())["version"]
+        if (service["dependencies"]["zigbee-herdsman"] != herdsman or
+                (modules / "zigbee2mqtt/node_modules/zigbee-herdsman").exists()):
+            raise ValueError("Inconsistent Zigbee2MQTT driver")
         if f'!== "{herdsman}"' not in (root / "opt/bridge-zigbee.cjs").read_text():
             raise ValueError("Review the coordinator resume guard before updating herdsman")
         # The installed read-only p6 stays mounted at /mnt during a RAM boot.
@@ -97,7 +101,8 @@ def build():
         system = image.read_bytes()
         if len(system) % 4096:
             raise ValueError("Unaligned zram image")
-        zigbee = archive(root / "opt", ["node_modules"])
+        # Ship the reviewed startup guard with the exact driver it protects.
+        zigbee = archive(root / "opt", ["node_modules", "bridge-zigbee.cjs"])
         out = sys.stdout.buffer
         out.write(json.dumps([version, herdsman, len(system)]).encode() + b"\n")
         out.write(system)

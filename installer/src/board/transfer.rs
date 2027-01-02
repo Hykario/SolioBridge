@@ -1,9 +1,9 @@
-//! The one reviewed public image is the only plain TCP payload. A fresh key
+//! Only reviewed public images may travel over plain TCP. A fresh key
 //! delivered over the local console authenticates each subsequent TLS stream.
 mod staging;
 
 use super::{Board, Reporter};
-use crate::disk::{digest, LENGTH, PUBLIC, SIZE};
+use crate::disk::{digest, public_digest, LENGTH, SIZE};
 use anyhow::{bail, ensure, Result};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use openssl::ssl::{
@@ -38,14 +38,6 @@ impl Download {
             Self::Dashboard(_) => bail!("Invalid backup size."),
         }
     }
-}
-
-fn public_image(data: &[u8]) -> Result<()> {
-    ensure!(
-        digest(data) == PUBLIC,
-        "The public transfer image did not match its pinned checksum."
-    );
-    Ok(())
 }
 
 fn context(key: [u8; 32]) -> Result<SslContext> {
@@ -131,8 +123,8 @@ fn write_image(
     Ok(())
 }
 
-fn send_public(address: SocketAddr, data: &[u8], activity: &Reporter) -> Result<()> {
-    public_image(data)?;
+fn send_public(address: SocketAddr, data: &[u8], activity: &Reporter) -> Result<String> {
+    let expected = public_digest(data)?;
     activity.waiting("Connecting to the bridge for the RAM upload");
     let deadline = Instant::now() + Duration::from_secs(10);
     let mut stream = loop {
@@ -147,7 +139,7 @@ fn send_public(address: SocketAddr, data: &[u8], activity: &Reporter) -> Result<
         activity.transfer("Sending the public helper image", done, total)
     })?;
     stream.shutdown(Shutdown::Write)?;
-    Ok(())
+    Ok(expected)
 }
 
 impl Board {

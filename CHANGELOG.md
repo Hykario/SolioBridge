@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+### Features
+
+- Update Zigbee2MQTT and zigbee-herdsman together without changing SolioBridge or MG24 firmware.
+
+### Changes
+
+- New installations and full system updates include Zigbee2MQTT 2.15.0 and zigbee-herdsman 11.4.3.
+- Manage Zigbee2MQTT updates and the daily schedule directly on the Zigbee2MQTT page.
+- See when a newer Zigbee2MQTT version is awaiting a signed package.
+- Track downloads and local uploads with a progress bar, percentage and target version.
+
+### Bug fixes
+
+- Windows and Linux installers now accept signed beta packages with the updated Zigbee software.
+- Checking for bridge updates no longer invalidates a Zigbee2MQTT download on the other page.
+
 ## [v1.2.1](https://github.com/Hykario/SolioBridge/releases/tag/v1.2.1)
 
 ### Features

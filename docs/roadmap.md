@@ -34,6 +34,7 @@ Test the [local Matter bridge](../linux/sensors.md#local-matter-bridge) with a p
 
 ### Installation, updates and access
 
+- **Zigbee2MQTT 2.15.0** — Verify the committed service after a cold power cycle and check live device traffic. Exercise failed service startup and rollback on a spare bridge.
 - **[SSH root login](../linux/README.md#ssh-access)** — Verify that the switch survives a reboot, that both accounts accept the SSH password and a P-384 key, and that turning off root login closes the session and leaves `solio` available.
 - **[Desktop installers](install.md)** — Verify the signed package’s automatic RAM trial on Windows and Linux x64. Test installation, full disk readback and [SONOFF restore](restore.md#restore-sonoff) from Linux. Confirm a paired device works after recovery.
 - **[Dashboard updates](../linux/recovery.md#dashboard-updates)** — On the original v1.2.0 p6 loader, test a GitHub update from the previous release and both GitHub and local packages across skipped releases. Check zram readback and network access on those paths. Verify cold boot, peak RAM, free p8 space, retained MQTT messages and paired-device traffic for each path, including the direct local upgrade.
@@ -42,3 +43,8 @@ Test the [local Matter bridge](../linux/sensors.md#local-matter-bridge) with a p
 - **[Rollback](../linux/recovery.md#data-and-rollback)** — On an isolated spare, interrupt a trial during the data switch and force a failed gateway startup. Compare settings, keys and the paired database with the pre-update state. Physical power-loss recovery remains unverified.
 
 ## Completed
+
+- **[Installer and system default](../linux/recovery.md#development-firmware)** — Updated the pinned public image, full system and dependency inventories to Zigbee2MQTT 2.15.0 with zigbee-herdsman 11.4.3. Windows and Linux x64 accepted signed v1.2.2 betas 2 through 4 and rejected a test key. The Windows offline build and archive checks passed. ARM64 QEMU verified the updated system and service archive.
+- **[Physical Zigbee update](../linux/recovery.md#development-firmware)** — Installed the signed v1.2.2-beta.2 verifier over the LAN. The separate beta.3 service archive updated Zigbee2MQTT to 2.15.0 and zigbee-herdsman to 11.4.3. After another software restart, the system build, MG24 firmware, network identity and 59 pairings were unchanged. Zigbee2MQTT resumed MQTT publishing.
+- **Zigbee service updates** — The signed service archive carries Zigbee2MQTT, zigbee-herdsman and the matching network startup guard. Offline tests covered both installed loaders and a test-signed 2.15.0 and 11.4.3 archive. ARM64 QEMU verified the read-only mount and rollback with the bundled versions. MG24 firmware stays separate.
+- **Dashboard updates** — Moved service updates and scheduling to the Zigbee2MQTT page. Added transfer progress, separate download selections and a notice for upstream releases awaiting a signed package. Offline Chromium checks covered English and German, both themes, desktop and mobile, keyboard operation and retry after interruption.

@@ -16,6 +16,8 @@ Check whether a cloud service syncs `Documents/SolioBridge`. The installer saves
 
 From the same [release](https://github.com/Hykario/SolioBridge/releases), save **SolioBridge-vX.Y.Z.sbu**, **SHA256SUMS** and one installer. Use a release that lists the signed package. Keep the `.sbu` intact.
 
+For development builds, use the updated Windows or Linux x64 installer and select a signed, numbered beta or RC such as `SolioBridge-v1.2.2-beta.4.sbu`. Check the displayed version before starting. If an older installer rejects a new package, use the installer built for that firmware. A renamed file retains its signed version.
+
 | Computer | Download | How to start |
 | --- | --- | --- |
 | Windows x64 | `SolioBridge-Installer.exe` | Open the EXE. |

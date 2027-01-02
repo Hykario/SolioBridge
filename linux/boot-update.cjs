@@ -5,8 +5,8 @@ const { setTimeout: delay } = require("node:timers/promises");
 const fs = require("node:fs");
 const path = require("node:path");
 const { execFileSync: run } = require("node:child_process");
-const { policy, firmwareTag } = require("./updates.cjs");
-const { inspect, section, fileDigest, checkFile, syncDirectory, digest, inbox } = require("./app-update.cjs");
+const { policy, firmwareTag, compare } = require("./updates.cjs");
+const { inspect, verify, section, fileDigest, checkFile, syncDirectory, digest, inbox } = require("./app-update.cjs");
 const MiB = 1024 * 1024;
 const read = file => JSON.parse(fs.readFileSync(file, "utf8"));
 const remove = file => fs.rmSync(file, { recursive: true, force: true });
@@ -39,16 +39,11 @@ function versions(state, base) {
   return { tag: state.system?.tag ?? base.tag, z2m: modules?.z2m ?? base.z2m,
     herdsman: modules?.herdsman ?? base.herdsman };
 }
-function archives(state) {
-  const parts = [];
-  if (state.system) parts.push(state.system.sections[4]);
-  if (state.zigbee) parts.push(state.zigbee.sections[5]);
-  return parts;
-}
 function slots(root, base, trust = policy, ops = {
   copy: (from, to) => run("cp", ["-a", from, to]), sync: () => run("sync"), flush: syncDirectory,
-}, incoming = inbox(path.join(root, "bridgemax", "app"))) {
+}, scope = "system", inRam) {
   const live = path.join(root, "bridgemax");
+  const incoming = inbox(path.join(live, "app"), scope, inRam);
   const dir = path.join(root, "soliobridge-updates");
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { mode: 0o700 });
   const stat = regular(dir, true);
@@ -58,24 +53,47 @@ function slots(root, base, trust = policy, ops = {
   // Each supervisor owns its archives. The first boot step must be able to
   // restore an interrupted data switch before binding the app directory.
   if (!firmwareTag(base.tag)) throw Error("Invalid loader version");
-  const active = at("active-" + base.tag), trial = at("trial"), previous = at("previous"), clone = at("clone");
-  const prefix = base.tag + "-";
+  const service = scope === "z2m";
+  const component = service ? "zigbee" : "system";
+  const index = section(scope);
+  const owner = service ? "zigbee" : base.tag;
+  const active = at("active-" + owner), trial = at("trial"), previous = at("previous"), clone = at("clone");
+  const prefix = owner + "-";
   const archive = pair => at(prefix + pair[1] + ".bin");
-  const damaged = at("damaged-" + base.tag);
+  const damaged = at("damaged-" + owner);
   function quarantine() {
     fs.renameSync(active, damaged);
     ops.flush(dir);
   }
   function validate(state) {
-    if (state.system) inspect(state.system, "system", base, trust);
-    if (state.zigbee) inspect(state.zigbee, "z2m", versions({system: state.system}, base), trust);
-    for (const pair of archives(state)) checkFile(archive(pair), pair);
+    if (!state[component] || (service ? state.system || state.firmware !== base.tag : state.zigbee))
+      throw Error("Wrong update component");
+    const pkg = state[component];
+    inspect(pkg, scope, base, trust);
+    const pair = pkg.sections[index];
+    checkFile(archive(pair), pair);
   }
   function clean(state) {
-    const keep = new Set(archives(state).map(archive));
+    const keep = state[component] && archive(state[component].sections[index]);
     for (const name of fs.readdirSync(dir))
       if (name.startsWith(prefix) && /^[0-9a-f]{64}\.bin$/.test(name.slice(prefix.length)) &&
-          !keep.has(at(name))) remove(at(name));
+          keep !== at(name)) remove(at(name));
+  }
+  function readActive() {
+    if (regular(active).size > 4096) throw Error("Invalid active record");
+    return read(active);
+  }
+  // Keep the previous service through a full-system trial. Its old loader
+  // may only know the built-in versions, so check both pins here as well.
+  function checkReplacement() {
+    if (!fs.existsSync(active)) return;
+    checkBundledVersions(readActive());
+  }
+  function checkBundledVersions({ zigbee, firmware, system }) {
+    if (!firmwareTag(firmware) || system) throw Error("Invalid service record");
+    verify(zigbee, trust);
+    for (const name of ["z2m", "herdsman"])
+      if (compare("v" + base[name], "v" + zigbee[name]) < 0) throw Error("Zigbee downgrade");
   }
   function recover() {
     // If power failed between the two renames, the original is still here.
@@ -96,37 +114,42 @@ function slots(root, base, trust = policy, ops = {
     let current = {};
     if (fs.existsSync(active)) {
       try {
-        if (regular(active).size > 4096) throw Error("Invalid active record");
-        current = read(active);
-        if (!current.system && !current.zigbee) throw Error("Missing active release");
-        validate(current);
+        current = readActive();
+        if (service && current.firmware !== base.tag) checkBundledVersions(current);
+        else validate(current);
       } catch {
         // A broken archive must not block access to the dashboard. Discard
         // the queued upgrade too, since its source version no longer exists.
         quarantine();
-        for (const i of [4, 5, "new", "pending"]) remove(incoming(i));
+        for (const i of [index, "new", "pending"]) remove(incoming(i));
         clean({});
         return { state: {}, failed: true };
+      }
+      if (service && current.firmware !== base.tag) {
+        // The replacement system has committed. Retire the old overlay.
+        fs.unlinkSync(active);
+        ops.flush(dir);
+        current = {};
       }
     }
     clean(current);
     if (!fs.existsSync(incoming("pending"))) {
-      for (const i of [4, 5, "new"]) remove(incoming(i));
+      for (const i of [index, "new"]) remove(incoming(i));
       return fs.existsSync(damaged) ? { state: current, failed: true } : { state: current };
     }
     try {
       if (regular(incoming("pending")).size > 4096) throw Error("Invalid request");
-      const { pkg, scope, phase } = read(incoming("pending"));
+      const { pkg, scope: requested, phase } = read(incoming("pending"));
+      if (requested !== scope) throw Error("Wrong update inbox");
       inspect(pkg, scope, versions(current, base), trust);
       if (phase !== "Running")
         throw Error("Invalid startup expectation");
       fs.unlinkSync(incoming("pending"));
-      const i = section(scope);
-      const pair = pkg.sections[i];
-      checkFile(incoming(i), pair);
-      if (fs.existsSync(archive(pair))) fs.unlinkSync(incoming(i));
-      else fs.renameSync(incoming(i), archive(pair));
-      const state = scope === "system" ? { system: pkg, phase } : { ...current, zigbee: pkg, phase };
+      const pair = pkg.sections[index];
+      checkFile(incoming(index), pair);
+      if (fs.existsSync(archive(pair))) fs.unlinkSync(incoming(index));
+      else fs.renameSync(incoming(index), archive(pair));
+      const state = service ? { zigbee: pkg, firmware: base.tag, phase } : { system: pkg, phase };
       validate(state);
       const before = inventory(live);
       const space = fs.statfsSync(root);
@@ -144,7 +167,7 @@ function slots(root, base, trust = policy, ops = {
       return { state, trial: true };
     } catch {
       recover();
-      for (const i of [4, 5, "pending"]) remove(incoming(i));
+      for (const i of [index, "pending"]) remove(incoming(i));
       clean(current);
       return { state: current, failed: true };
     }
@@ -159,26 +182,34 @@ function slots(root, base, trust = policy, ops = {
     remove(previous);
     clean(state);
   }
-  return { prepare, recover, commit, quarantine, archive, candidate: () => read(trial) };
+  return { prepare, recover, commit, quarantine, archive, checkReplacement, candidate: () => read(trial) };
 }
 
 function healthy(status, state, base) {
   const expected = versions(state, base);
   return status.persistent && status.release === expected.tag && status.version === expected.z2m &&
+    status.herdsman === expected.herdsman &&
     state.phase === "Running" && status.phase === "Running" &&
     (!status.config.local || status.broker === "Online");
 }
 
-module.exports = { slots, versions, healthy, inventory };
+function checkModules(dest, pkg) {
+  const modules = path.join(dest, "node_modules");
+  const service = path.join(modules, "zigbee2mqtt");
+  const meta = read(path.join(service, "package.json"));
+  const driver = path.join(modules, "zigbee-herdsman/package.json");
+  const child = require("node:module").createRequire(path.resolve(service, "index.js"));
+  if (meta.version !== pkg.z2m || meta.dependencies?.["zigbee-herdsman"] !== pkg.herdsman ||
+      child.resolve("zigbee-herdsman/package.json") !== path.resolve(driver) || read(driver).version !== pkg.herdsman)
+    throw Error("Unexpected Zigbee dependency");
+  regular(path.join(dest, "bridge-zigbee.cjs"));
+}
+
+module.exports = { slots, versions, healthy, inventory, checkModules };
 
 function mountRelease(state, store, inRam = false) {
   if (!state.system && !state.zigbee) return;
   const root = inRam ? "/run/system" : "/run/release";
-  const checkModules = (dest, pkg) => {
-    for (const [name, version] of [["zigbee2mqtt", pkg.z2m], ["zigbee-herdsman", pkg.herdsman]])
-      if (read(dest + "/node_modules/" + name + "/package.json").version !== version)
-        throw Error("Unexpected Zigbee dependency");
-  };
   if (state.system) {
     const pair = state.system.sections[4];
     // zram0 holds the signed supervisor on a numeric-only p6. Never reset
@@ -208,8 +239,8 @@ function mountRelease(state, store, inRam = false) {
     fs.mkdirSync(dest);
     run("mount", ["-t", "tmpfs", "-o", "size=80m,nodev,nosuid,mode=755", "tmpfs", dest]);
     run("tar", ["-xzf", store.archive(state.zigbee.sections[5]), "-C", dest]);
-    checkModules(dest, state.zigbee);
     run("mount", ["-o", "remount,ro,nodev,nosuid", "tmpfs", dest]);
+    checkModules(dest, state.zigbee);
   }
   if (state.system) {
     for (const name of ["usr", "opt", "etc", "lib", "sbin", "bin"])
@@ -253,23 +284,31 @@ if (require.main === module) {
     mark("supervisor");
     if (fs.existsSync("/run/update-trial")) return;
   }
-  const store = slots("/run/private/p8", base);
+  const service = step === "service" || step === "watch-service";
+  const store = slots("/run/private/p8", base, policy, undefined, service ? "z2m" : "system");
   switch (step) {
     case "recover":
       if (store.recover()) mark("failed");
       break;
+    case "service":
     case "handoff":
     case "prepare": {
+      if (service && fs.existsSync("/run/update-trial")) {
+        store.checkReplacement();
+        break;
+      }
       // p6 binds the original directory before entering a signed system.
       // Drop that reference before swapping data, while no services run.
-      if (inRam) run("umount", ["/data/app"]);
+      const rebind = inRam || (service && fs.existsSync(inbox("/data/app", "z2m")("pending")));
+      if (rebind) run("umount", ["/data/app"]);
       const result = store.prepare();
       if (result.failed) mark("failed");
       if (result.trial) {
         mark("trial");
         if (inRam) mark("watch");
+        if (service) mark("service-watch");
       }
-      if (inRam) {
+      if (rebind) {
         run("mount", ["-o", "bind", "/run/private/p8/bridgemax/app", "/data/app"]);
         if (!fs.readFileSync("/proc/self/mountinfo", "utf8").includes(" 259:0 /bridgemax/app /data/app rw,"))
           throw Error("Missing application data");
@@ -287,6 +326,7 @@ if (require.main === module) {
       }
       break;
     }
+    case "watch-service":
     case "watch":
       watch(store, base).catch(() => { process.exitCode = 1; });
       break;

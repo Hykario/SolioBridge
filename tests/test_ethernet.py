@@ -332,8 +332,7 @@ def browse(pw, ip, cert, password, screenshots, *, running=False, wifi=False, ob
             if tab == "bluetooth":
                 expect(page.locator("#btStatus")).to_be_visible()
             if tab == "updates":
-                expect(page.locator("#zigbeeVersion")).to_have_text(version)
-                expect(page.locator("#updateZigbee")).to_be_hidden()
+                expect(page.locator("#zigbeeFirmware")).to_be_hidden()
                 expect(page.locator("#build")).to_have_text(
                     re.compile(r"^v[0-9]+[.][0-9]+[.][0-9]+(?:-(?:beta|rc)\.[1-9][0-9]{0,7})?$")
                 )
@@ -364,7 +363,8 @@ def browse(pw, ip, cert, password, screenshots, *, running=False, wifi=False, ob
                     "Green · Running" if light else "Off"
                 )
             if tab == "gateway":
-                expect(page.locator("#updateZigbee")).to_be_visible(visible=persistent)
+                expect(page.locator("#zigbeeVersion")).to_have_text(version)
+                expect(page.locator("#zigbeeUpdates")).to_be_visible(visible=persistent)
                 expect(page.locator("[name=mode]")).to_have_value("standalone" if running else "setup")
                 if running:
                     expect(page.locator("[name=mode]")).to_be_hidden()

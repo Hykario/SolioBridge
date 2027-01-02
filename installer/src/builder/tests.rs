@@ -9,7 +9,7 @@ fn offline_personalized_build() -> Result<()> {
     use std::{env, fs, path::PathBuf};
     let src =
         PathBuf::from(env::var_os("SOLIO_TEST_RUN").expect("Set SOLIO_TEST_RUN")).join("stock");
-    let source = disk::plan(&src)?;
+    let archived = disk::plan(&src)?;
     let activity = crate::activity::Reporter::default();
     let root = job::preflight(&activity)?.root;
     let path = PathBuf::from(env::var_os("SOLIO_TEST_SBU").expect("Set SOLIO_TEST_SBU"));
@@ -21,6 +21,11 @@ fn offline_personalized_build() -> Result<()> {
     for item in ["first.img", "second.img", "SHA256SUMS", "factory-macs.json"] {
         fs::copy(src.join(item), stock.join(item))?;
     }
+    // A real capture saves the selected package's public helper. Recreate
+    // that plan in scratch even if the original run used an older helper.
+    save_image(&stock.join("release"), &package.public)?;
+    let source = disk::plan(&stock)?;
+    ensure!(source.stock == archived.stock && source.identity == archived.identity);
     let original = prepare(scratch.path(), &source, &package.pins)?;
     let version = original.version.clone();
     if let Ok(expected) = env::var("SOLIO_TEST_VERSION") {
