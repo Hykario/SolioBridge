@@ -362,9 +362,16 @@ test("the installed manager schedules without a browser, serializes writes and r
       { writeHead(n) { code = n; }, end(text) { body = JSON.parse(text); } });
       return { code, body };
     };
+    assert.equal((await request()).body.zigbeeMqtt, "Connecting");
+    child.stdout.write("[2027-01-02 12:00:00] info: \tz2m: Connected to MQTT server\n");
     child.stdout.write("Zigbee2MQTT started!\n" + JSON.stringify({ bindkey: "ba".repeat(16) }) + "\n");
     const status = (await request()).body;
     assert.equal(status.phase, "Running");
+    assert.equal(status.zigbeeMqtt, "Connected");
+    child.stdout.write("error: z2m: Not connected to MQTT server!\n");
+    assert.equal((await request()).body.zigbeeMqtt, "Not connected");
+    child.stdout.write("info: z2m: Connected to MQTT server\n");
+    assert.equal((await request()).body.zigbeeMqtt, "Connected");
     assert.equal(status.herdsman, base.herdsman);
     assert.equal(status.logs.at(-1), "02:30:07  [sensitive line hidden]");
     assert.equal(status.updateSchedule.system.enabled, false);

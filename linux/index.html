@@ -79,7 +79,7 @@
         <section>
           <div class="cap">Integrations</div>
           <button data-tab="gateway" data-terms="gateway zigbee z2m topic discovery home assistant radio coordinator updates version schedule automatic sbu"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-mesh"/></svg>Zigbee2MQTT</button>
-          <button data-tab="mqtt" data-terms="mosquitto server test connection password username bridge control home assistant discovery"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-mqtt"/></svg>MQTT broker</button>
+          <button data-tab="mqtt" data-terms="mosquitto server test connection password username bridge name base topic control home assistant discovery"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-mqtt"/></svg>MQTT broker</button>
           <button data-tab="bluetooth" class="board-only" data-terms="bthome sensors bindkey ble scan"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-bt"/></svg>Bluetooth</button>
           <button data-tab="matter" class="board-only" data-terms="pair commission controller qr code share switch button temperature humidity light dimmer color contact occupancy illuminance lux"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-matter"/></svg>Matter</button>
         </section>
@@ -418,6 +418,7 @@
             </details>
           </div>
           <div class="card" id="mqtt" data-view="mqtt" hidden>
+            <div class="row"><h2>Zigbee2MQTT</h2><span class="indicator paused" id="mqttStatus" role="status"></span></div>
             <label class="radio-toggle setting">Local broker<input name="local" type="checkbox" role="switch"></label>
             <div id="external">
               <label>Server URL<input name="server" placeholder="mqtts://broker.example:8883" required></label>
@@ -540,8 +541,23 @@
               <label class="radio-toggle"><input id="bridgePublish" type="checkbox" role="switch" aria-labelledby="bridgeMqttTitle" aria-describedby="bridgeMqttHint"></label>
             </div>
             <p class="sub" id="bridgeMqttHint">Publish bridge status to the saved broker.</p>
+            <form id="bridgeIdentity" novalidate>
+              <div class="fields">
+                <div>
+                  <label>Bridge name<input id="bridgeName" maxlength="48" required aria-describedby="bridgeNameHint"></label>
+                  <small id="bridgeNameHint">Used in MQTT and Home Assistant.</small>
+                </div>
+                <div>
+                  <label>Base topic<input id="bridgeTopic" maxlength="64" required spellcheck="false" autocapitalize="off" aria-describedby="bridgeTopicHint"></label>
+                  <small id="bridgeTopicHint" hidden>Use a unique topic. Update MQTT clients that use the old topic.</small>
+                </div>
+              </div>
+              <div class="actions" id="bridgeIdentityActions" hidden>
+                <button class="primary" type="submit">Save</button>
+                <button type="reset">Cancel</button>
+              </div>
+            </form>
             <div id="bridgeMqttOptions" hidden>
-              <small>Base topic</small><code id="bridgeTopic"></code>
               <label class="radio-toggle setting">Home Assistant discovery<input id="bridgeDiscovery" type="checkbox" role="switch"></label>
               <label class="radio-toggle setting">Allow panel control<input id="bridgeControl" type="checkbox" role="switch" aria-describedby="bridgeControlHint"></label>
               <p class="sub" id="bridgeControlHint">Anyone who can publish commands can change the status light, volume and spoken IP setting.</p>

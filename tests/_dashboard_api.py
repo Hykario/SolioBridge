@@ -1,4 +1,4 @@
-"""Token administration in the installed dashboard, with a synthetic credential."""
+"""Bridge integrations in the installed dashboard, using synthetic data."""
 
 from playwright.sync_api import expect
 
@@ -11,6 +11,11 @@ def bridge_mqtt(page, state):
 
     def save(route):
         data = route.request.post_data_json
+        if set(data) == {"name", "topic"}:
+            if data["topic"] != settings["topic"] and settings["enabled"] and not settings["connected"]:
+                return route.fulfill(status=409, json="Reconnect to the broker before changing the base topic.")
+            settings.update(data)
+            return route.fulfill(json="Bridge MQTT settings saved.")
         assert set(data) == {"enabled", "discovery", "control"}
         settings.update(data, connected=data["enabled"])
         return route.fulfill(json="Bridge MQTT settings saved.")
@@ -19,6 +24,10 @@ def bridge_mqtt(page, state):
     page.goto("https://soliobridge.local/#mqtt")
     toggle = page.locator("#bridgePublish")
     options = page.locator("#bridgeMqttOptions")
+    name = page.locator("#bridgeName")
+    topic = page.locator("#bridgeTopic")
+    actions = page.locator("#bridgeIdentityActions")
+    status = page.locator("#bridgeMqttStatus")
     for german in (False, True):
         if german:
             page.evaluate("window.setLanguage('de')")
@@ -28,6 +37,7 @@ def bridge_mqtt(page, state):
         state["updateTrial"] = True
         refresh(page)
         expect(toggle).to_be_disabled()
+        expect(name).to_be_disabled()
         state["updateTrial"] = False
         refresh(page)
         for width, dark in display_modes(page):
@@ -35,23 +45,66 @@ def bridge_mqtt(page, state):
             expect(options).to_be_hidden()
             toggle.press("Space")
             expect(options).to_be_visible()
-            expect(page.locator("#bridgeTopic")).to_have_text(settings["topic"])
-            for name in ("Discovery", "Control"):
-                field = page.locator("#bridge" + name)
+            connected = "Verbunden" if german else "Connected"
+            disconnected = "Nicht verbunden" if german else "Not connected"
+            expect(status).to_have_text(connected)
+            expect(page.locator("#mqttStatus")).to_have_text(connected)
+            expect(topic).to_have_value(settings["topic"])
+            expect(name).to_have_value(settings["name"])
+            name.fill("  ")
+            name.press("Enter")
+            expect(actions).to_be_visible()
+            new_name = f"Hall {width} {dark} {german}"
+            name.fill(new_name)
+            topic.fill("invalid/#")
+            topic.press("Enter")
+            expect(actions).to_be_visible()
+            new_topic = f"hall-{width}-{dark}-{german}"
+            topic.fill(new_topic)
+            expect(page.locator("#bridgeTopicHint")).to_be_visible()
+            settings.update(connected=False, failed=True)
+            refresh(page)
+            expect(status).to_have_text(disconnected)
+            expect(page.locator("#mqttStatus")).to_have_text(connected)
+            expect(name).to_have_value(new_name)
+            topic.press("Enter")
+            expect(name).to_be_enabled()
+            assert settings["name"] != new_name
+            settings.update(connected=True, failed=False)
+            state["zigbeeMqtt"] = "Not connected"
+            refresh(page)
+            expect(status).to_have_text(connected)
+            expect(page.locator("#mqttStatus")).to_have_text(disconnected)
+            state["zigbeeMqtt"] = "Connected"
+            actions.locator("[type=submit]").press("Enter")
+            expect(actions).to_be_hidden()
+            assert (settings["name"], settings["topic"]) == (new_name, new_topic)
+            name.fill("Unsaved")
+            for option in ("Discovery", "Control"):
+                field = page.locator("#bridge" + option)
                 expect(field).not_to_be_checked()
                 field.press("Space")
                 expect(field).to_be_enabled()
                 expect(field).to_be_checked()
             assert settings["discovery"] and settings["control"]
+            expect(name).to_have_value("Unsaved")
+            actions.locator("[type=reset]").press("Space")
+            expect(name).to_have_value(new_name)
             assert page.locator("#bridgeMqtt").evaluate("""card =>
                 document.documentElement.scrollWidth <= innerWidth && card.scrollWidth <= card.clientWidth &&
-                [...card.querySelectorAll('input')].every(c => c.offsetWidth === 38 && c.offsetHeight === 22 &&
+                [...card.querySelectorAll('input:not([type=checkbox])')].every(c => c.offsetHeight >= 44) &&
+                [...card.querySelectorAll('input[type=checkbox]')].every(c => c.offsetWidth === 38 && c.offsetHeight === 22 &&
                     c.parentElement.offsetHeight >= 44)
             """), (width, dark, german)
             toggle.press("Space")
             expect(options).to_be_hidden()
             assert not settings["control"] and not settings["discovery"]
             assert state["config"] == before
+    page.route("**/status", lambda route: route.abort())
+    refresh(page)
+    expect(page.locator("#mqttStatus")).to_have_text("Offline")
+    expect(status).to_have_text("Offline")
+    expect(name).to_be_disabled()
 
 
 def tokens(page, state):

@@ -27,7 +27,7 @@ Test the [local Matter bridge](../linux/sensors.md#local-matter-bridge) with a p
 
 ### Network and dashboard
 
-- **[Bridge integrations](api.md)** — Check Wi-Fi access and token persistence across a cold boot. Verify discovery, availability, panel controls and removal with a live Home Assistant instance on an external broker.
+- **[Bridge integrations](api.md)** — Check Wi-Fi access and token persistence across a cold boot. Verify discovery, device renaming, availability, panel controls and removal with a live Home Assistant instance on an external broker.
 - **[Local name](../linux/network.md#local-name)** — Resolve `soliobridge.local` over Wi-Fi. Rename and reboot, then verify the name and HTTPS fingerprint. Test two bridges with the same default name.
 - **[Administrator password](../linux/README.md#first-password)** — Change the password and reboot. Verify that only the new password works in both web apps and that settings and pairings survive.
 - **[Network details](../linux/network.md#verification)** — Compare the dashboard’s link state, MAC and IP addresses with both interfaces during disconnects, reconnects and IPv4-only operation.
@@ -45,6 +45,7 @@ Test the [local Matter bridge](../linux/sensors.md#local-matter-bridge) with a p
 
 ## Completed
 
+- **[MQTT settings](api.md)** — Added editable bridge names and base topics with independent Zigbee2MQTT and SolioBridge connection indicators. Isolated ARM64 Mosquitto checks verified discovery updates, stable identity, command routing and cleanup after a topic change. Chromium passed in English and German on desktop and mobile in both themes. On Bridge-MT V1.1, signed v1.2.2-beta.7 preserved settings and 59 pairings. Both clients reconnected to the external broker and Zigbee reports resumed.
 - **[Bridge integrations](api.md)** — Restricted the local HTTPS API to bridge health, system details, update schedules, panel settings and restart. Added independent MQTT publishing, Home Assistant discovery and panel control switches. On Bridge-MT V1.1, signed v1.2.2-beta.6 passed Ethernet checks for panel changes, restart, token persistence, revocation and rejection of Zigbee routes. ARM64 simulation verified MQTT messages with Mosquitto. Chromium passed both languages and themes on desktop and mobile.
 - **[Installer and system default](../linux/recovery.md#development-firmware)** — Updated the pinned public image, full system and dependency inventories to Zigbee2MQTT 2.15.0 with zigbee-herdsman 11.4.3. Windows and Linux x64 accepted signed v1.2.2 betas 2 through 4 and rejected a test key. The Windows offline build and archive checks passed. ARM64 QEMU verified the updated system and service archive.
 - **[Physical Zigbee update](../linux/recovery.md#development-firmware)** — Installed the signed v1.2.2-beta.2 verifier over the LAN. The separate beta.3 service archive updated Zigbee2MQTT to 2.15.0 and zigbee-herdsman to 11.4.3. After another software restart, the system build, MG24 firmware, network identity and 59 pairings were unchanged. Zigbee2MQTT resumed MQTT publishing.

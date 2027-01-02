@@ -162,3 +162,15 @@ test("a late probe cannot mark a replacement broker ready or schedule a restart 
   assert.equal(service.active, false);
   assert.equal(service.restarts, 0);
 });
+
+test("Zigbee2MQTT connection events ignore payloads and unrelated messages", () => {
+  const { zigbeeConnection } = require("../linux/gateway-broker.cjs");
+  const parse = text => zigbeeConnection("[2027-01-02 12:00:00] info: \tz2m: " + text, "Connected");
+  assert.equal(parse("Connecting to MQTT server at mqtt://example"), "Connecting");
+  assert.equal(parse("Disconnecting from MQTT server"), "Not connected");
+  assert.equal(parse("MQTT disconnect: reason 142"), "Not connected");
+  assert.equal(parse("MQTT failed to connect, exiting..."), "Not connected");
+  assert.equal(parse("MQTT publish: topic 'mesh', payload 'Not connected to MQTT server!'"), "Connected");
+  assert.equal(zigbeeConnection("z2m:mqtt: Connected to MQTT server", "Not connected"), "Not connected");
+  assert.equal(zigbeeConnection("\x1b[32minfo\x1b[0m: z2m: Connected to MQTT server", "Connecting"), "Connected");
+});

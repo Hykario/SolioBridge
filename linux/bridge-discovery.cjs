@@ -1,7 +1,7 @@
 "use strict";
 
 // Home Assistant device discovery groups every entity under one stable bridge ID.
-function discovery(id, state, control) {
+function discovery(id, topic, state, control) {
   const components = {};
   function entity(key, platform, name, path, extra = {}) {
     components[key] = { platform, unique_id: id + "_" + key, name,
@@ -22,18 +22,18 @@ function discovery(id, state, control) {
     for (const [key, name] of [["light", "Status light"], ["feedback", "Read IP address on tap"]]) {
       if (state.panel[key] == null) continue;
       entity(key, "switch", name, "panel." + key, {
-        command_topic: id + "/set/" + key, entity_category: "config",
+        command_topic: topic + "/set/" + key, entity_category: "config",
         value_template: "{{ 'ON' if value_json.panel." + key + " else 'OFF' }}",
       });
     }
     if (state.panel.volume != null)
-      entity("volume", "number", "Speaker volume", "panel.volume", {command_topic: id + "/set/volume",
+      entity("volume", "number", "Speaker volume", "panel.volume", {command_topic: topic + "/set/volume",
         min:0, max:100, step:1, unit_of_measurement:"%", entity_category:"config"});
   }
   const version = state.system.versions.bridge;
-  return { device: {identifiers:[id], name:"SolioBridge " + id.slice(-6), manufacturer:"SONOFF",
+  return { device: {identifiers:[id], name:state.name, manufacturer:"SONOFF",
     model:"Bridge-MT", sw_version:version}, origin:{name:"SolioBridge", sw_version:version},
-    state_topic:id + "/state", availability:[{topic:id + "/availability"}], components };
+    state_topic:topic + "/state", availability:[{topic:topic + "/availability"}], components };
 }
 
 module.exports = { discovery };

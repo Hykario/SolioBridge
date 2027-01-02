@@ -13,37 +13,50 @@ const fingerprint = text => createHash("sha256").update(text).digest("hex");
 const destination = cfg => fingerprint(JSON.stringify([cfg.local, broker(cfg).server]));
 const retained = {retain:true};
 
+function validIdentity(name, topic) {
+  return typeof name === "string" && name.length <= 48 && name.trim() === name && !!name &&
+    !/[\p{Cc}\p{Cs}\p{Zl}\p{Zp}]/u.test(name) &&
+    typeof topic === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(topic) && topic !== "homeassistant";
+}
+
+function topics(base) {
+  return {availability:base + "/availability", state:base + "/state",
+    commands:["light", "feedback", "volume"].map(key => base + "/set/" + key)};
+}
+
 function create({ file, write, mqtt, mac, run, status, now = Date.now }) {
   if (!/^([a-f0-9]{2}:){5}[a-f0-9]{2}$/i.test(mac)) return null;
   const id = "soliobridge_" + fingerprint(mac.toLowerCase()).slice(0, 12);
   const configTopic = "homeassistant/device/" + id + "/config";
-  const availability = id + "/availability", stateTopic = id + "/state";
-  const commands = ["light", "feedback", "volume"].map(key => id + "/set/" + key);
-  let settings = off, client, last = "", due = 0, failed = false;
+  const defaults = {name:"SolioBridge " + id.slice(-6), topic:id};
+  let settings = {...off, ...defaults}, client, last = "", due = 0, failed = false;
   try {
-    const saved = JSON.parse(fs.readFileSync(file, "utf8"));
-    if (valid(saved) && typeof saved.destination === "string") settings = saved;
+    const saved = {...defaults, ...JSON.parse(fs.readFileSync(file, "utf8"))};
+    if (valid(saved) && validIdentity(saved.name, saved.topic) && typeof saved.destination === "string")
+      settings = saved;
   } catch (error) {
     if (error.code !== "ENOENT") console.error("Bridge MQTT settings unavailable.");
   }
 
+  let paths = topics(settings.topic);
+
   function view(cfg) {
     const active = settings.destination === destination(cfg) ? settings : off;
     return { enabled:active.enabled, discovery:active.discovery, control:active.control,
-      topic:id, connected:!!client?.connected, failed };
+      name:settings.name, topic:settings.topic, connected:active.enabled && !!client?.connected, failed };
   }
 
   function publish(s, announce = false) {
     if (!client?.connected) return;
-    const state = { health:health(s), system:system(s), updates:updates(s), panel:panel(s) };
-    const signature = JSON.stringify([state.panel, s.phase, s.broker, state.updates, state.system.network]);
+    const state = { name:settings.name, health:health(s), system:system(s), updates:updates(s), panel:panel(s) };
+    const signature = JSON.stringify([state.panel, s.phase, s.broker, s.zigbeeMqtt, state.updates, state.system.network]);
     if (!announce && signature === last && now() < due) return;
     last = signature;
     due = now() + 30000;
     if (announce && settings.discovery)
-      client.publish(configTopic, JSON.stringify(discovery(id, state, settings.control)), retained);
-    client.publish(stateTopic, JSON.stringify(state), retained);
-    if (announce) client.publish(availability, "online", retained);
+      client.publish(configTopic, JSON.stringify(discovery(id, settings.topic, state, settings.control)), retained);
+    client.publish(paths.state, JSON.stringify(state), retained);
+    if (announce) client.publish(paths.availability, "online", retained);
   }
 
   async function receive(source, topic, bytes, packet) {
@@ -51,7 +64,7 @@ function create({ file, write, mqtt, mac, run, status, now = Date.now }) {
     const text = bytes.toString();
     if (settings.discovery && topic === "homeassistant/status" && text === "online")
       return publish(status(), true);
-    if (!settings.control || !commands.includes(topic)) return;
+    if (!settings.control || !paths.commands.includes(topic)) return;
     const key = topic.slice(topic.lastIndexOf("/") + 1);
     const value = key === "volume" ? (/^(0|[1-9]\d{0,2})(\.0+)?$/.test(text) ? Number(text) : null)
       : text === "ON" ? true : text === "OFF" ? false : null;
@@ -62,18 +75,19 @@ function create({ file, write, mqtt, mac, run, status, now = Date.now }) {
   }
 
   function tick(cfg, s) {
-    if (!settings.enabled || settings.destination !== destination(cfg) || cfg.topic === id) return;
+    if (!settings.enabled || settings.destination !== destination(cfg) || cfg.topic === settings.topic) return;
     if (client) return publish(s);
     const {server, user, password} = broker(cfg);
     const next = mqtt.connect(server, { username:user, password, clientId:id, connectTimeout:8000,
       reconnectPeriod:5000, resubscribe:false, queueQoSZero:false,
-      will:{topic:availability, payload:"offline", qos:1, retain:true} });
+      will:{topic:paths.availability, payload:"offline", qos:1, retain:true} });
     client = next;
+    next.on("close", () => { if (next === client) failed = true; });
     next.on("error", () => { if (next === client) failed = true; });
     next.on("connect", () => {
       if (next !== client) return;
       failed = false;
-      const topics = settings.control ? [...commands] : [];
+      const topics = settings.control ? [...paths.commands] : [];
       if (settings.discovery) topics.push("homeassistant/status");
       if (topics.length) next.subscribe(topics, (error, granted) => {
         if (next === client && (error || granted?.some(entry => entry.qos > 2))) failed = true;
@@ -85,7 +99,7 @@ function create({ file, write, mqtt, mac, run, status, now = Date.now }) {
     });
   }
 
-  async function stop(clear = false) {
+  async function stop({clear = false, keepDiscovery = false} = {}) {
     const old = client;
     client = undefined;
     failed = false;
@@ -98,10 +112,10 @@ function create({ file, write, mqtt, mac, run, status, now = Date.now }) {
     return new Promise(resolve => {
       const timer = setTimeout(() => { old.end(true); resolve(false); }, 2000);
       if (clear) {
-        if (settings.discovery) old.publish(configTopic, "", retained);
-        old.publish(stateTopic, "", retained);
+        if (settings.discovery && !keepDiscovery) old.publish(configTopic, "", retained);
+        old.publish(paths.state, "", retained);
       }
-      old.publish(availability, clear ? "" : "offline", {qos:1, retain:true}, error => {
+      old.publish(paths.availability, clear ? "" : "offline", {qos:1, retain:true}, error => {
         clearTimeout(timer);
         // A graceful MQTT disconnect suppresses the retained offline will.
         old.end(!!error);
@@ -111,14 +125,26 @@ function create({ file, write, mqtt, mac, run, status, now = Date.now }) {
   }
 
   async function configure(cfg, data, send) {
-    if (!valid(data) || Object.keys(data).length !== flags.length || (data.enabled && cfg.topic === id))
-      return send(400, "Invalid bridge MQTT settings.");
-    const next = {...data, destination:destination(cfg)};
-    write(file, JSON.stringify(next));
     const previous = view(cfg);
-    const clear = !next.enabled || (previous.discovery && (!next.discovery || next.control !== previous.control));
-    const flushed = await stop(clear);
+    const rename = validIdentity(data?.name, data?.topic) && Object.keys(data).length === 2;
+    if (!rename && (!valid(data) || Object.keys(data).length !== flags.length))
+      return send(400, "Invalid bridge MQTT settings.");
+    const {enabled, discovery, control, name, topic} = {...previous, ...data};
+    if ((rename || enabled) && cfg.topic === topic) return send(400, "Use a different base topic.");
+    const moving = topic !== previous.topic;
+    if (moving && previous.enabled && !previous.connected)
+      return send(409, "Reconnect to the broker before changing the base topic.");
+    const next = {enabled, discovery, control, name, topic, destination:destination(cfg)};
+    write(file, JSON.stringify(next));
+    if (rename && !moving) {
+      settings = next;
+      publish(status(), true);
+      return send(200, "Bridge MQTT settings saved.");
+    }
+    const clear = moving || !enabled || (previous.discovery && (!discovery || control !== previous.control));
+    const flushed = await stop({clear, keepDiscovery:moving});
     settings = next;
+    paths = topics(topic);
     return send(200, clear && previous.enabled && !flushed
       ? "Broker offline. Remove retained messages manually." : "Bridge MQTT settings saved.");
   }

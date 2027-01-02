@@ -101,7 +101,7 @@ window.dashboard = (() => {
     : null;
   const ssh = window.createSshUI?.({ send: radio?.send, message });
   const api = window.createApiUI?.({ $, message, confirmAction, refresh });
-  const bridgeMqtt = window.createBridgeMqttUI?.({ $, action, session });
+  const bridgeMqtt = window.createBridgeMqttUI?.({ $, action, session, message });
   const sidebar = window.createNavigation({
     $,
     put,
@@ -220,7 +220,7 @@ window.dashboard = (() => {
     put("zone", net?.zone || "—");
     put("clockTime", net?.clock || "—");
     put("gatewayValue", s.phase);
-    put("brokerValue", s.config.local ? s.broker : "External");
+    put("brokerValue", s.config.local ? s.broker : s.zigbeeMqtt);
     put("volumeValue", !s.panel?.speaker ? "—" : s.panel.volume === 0 ? "Muted" : s.panel.volume + "%");
     put("lightValue", s.panel?.led ? (s.panel.light ? "On" : "Off") : "—");
     put("lanValue", s.radio ? (s.radio.lan ? "Connected" : "Not connected") : s.address || "—");
@@ -246,6 +246,7 @@ window.dashboard = (() => {
   function render(s) {
     online = true;
     overview(s);
+    bridgeMqtt?.render(s);
     const time = [Math.floor(s.uptime / 3600), Math.floor(s.uptime / 60) % 60, s.uptime % 60]
       .map(n => String(n).padStart(2, "0"))
       .join(":");
@@ -361,7 +362,6 @@ window.dashboard = (() => {
       window.renderMatter?.(s, radio?.send);
       ssh?.render(s);
       api?.render(s);
-      bridgeMqtt?.render(s);
       return;
     }
     put("slot", s.slot);
@@ -403,6 +403,8 @@ window.dashboard = (() => {
       $("phase").classList.add("warn");
       $("open").hidden = true;
       online = false;
+      put("brokerValue", "Offline");
+      bridgeMqtt?.offline();
       window.renderMatter?.();
       renderLogs();
     } finally {

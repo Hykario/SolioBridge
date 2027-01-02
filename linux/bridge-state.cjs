@@ -3,7 +3,7 @@
 // Only these fields may leave the dashboard through either integration.
 function health(s) {
   return { phase: s.phase, uptimeSeconds: s.uptime, restarts: s.restarts,
-    localBroker: s.broker, updateTrial: s.updateTrial, updateFailed: s.updateFailed };
+    localBroker: s.broker, zigbeeMqtt: s.zigbeeMqtt, updateTrial: s.updateTrial, updateFailed: s.updateFailed };
 }
 
 function system(s) {

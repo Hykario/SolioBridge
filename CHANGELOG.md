@@ -6,6 +6,9 @@
 
 - [Monitor and control SolioBridge](docs/api.md) from local apps with revocable API tokens.
 - Publish bridge status to MQTT with optional Home Assistant discovery and panel controls.
+- Rename the bridge in MQTT and Home Assistant without changing existing subscriptions.
+- Choose a separate MQTT base topic for the bridge.
+- See the live MQTT connections for Zigbee2MQTT and SolioBridge.
 - Update Zigbee2MQTT and zigbee-herdsman together without changing SolioBridge or MG24 firmware.
 
 ### Changes

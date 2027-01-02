@@ -4,6 +4,20 @@ const fs = require("node:fs");
 const childProcess = require("node:child_process");
 const { setTimeout: delay } = require("node:timers/promises");
 
+const { stripVTControlCharacters } = require("node:util");
+
+// Track the running Zigbee2MQTT client, independently of probes and the local broker process.
+function zigbeeConnection(line, previous) {
+  const match = /^(?:\[[^\]]+\]\s*)?(?:\w+:\s*)?z2m:\s*(.*)$/.exec(stripVTControlCharacters(line).trim());
+  if (!match) return previous;
+  const message = match[1];
+  if (message === "Connected to MQTT server") return "Connected";
+  if (message.startsWith("Connecting to MQTT server at ")) return "Connecting";
+  if (/^(Not connected to MQTT server!|Disconnecting from MQTT server|MQTT (disconnect:|error:|failed to connect))/.test(message))
+    return "Not connected";
+  return previous;
+}
+
 const retrySeconds = [3, 10, 30];
 
 function broker(config) {
@@ -141,4 +155,4 @@ function createBroker({ dir, board, persistent, enabled, mqtt, write, monitor, t
   };
 }
 
-module.exports = { broker, probe, createBroker };
+module.exports = { broker, probe, createBroker, zigbeeConnection };

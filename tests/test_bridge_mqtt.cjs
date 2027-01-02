@@ -142,3 +142,82 @@ test("commands ignore retained, malformed, unknown and stale messages and report
   send("light","ON");
   assert.equal(calls.length,3);
 });
+
+test("renaming updates retained state and discovery in place, keeping hardware and entity IDs", async t => {
+  const {service, configure, tick, topic, clients, published, build, calls} = fixture(t);
+  const config = "homeassistant/device/" + topic + "/config";
+  const announced = () => JSON.parse(published.findLast(entry => entry.topic === config).text);
+  const state = base => JSON.parse(published.findLast(entry => entry.topic === base + "/state").text);
+  const name = "K\u00fcche";
+  await configure(full);
+  tick();
+  clients[0].open();
+  const original = announced();
+  assert.equal(original.device.name, "SolioBridge " + topic.slice(-6));
+  assert.equal((await configure({name, topic})).code, 200);
+  assert.equal(announced().device.name, name);
+  assert.equal(state(topic).name, name);
+  assert.equal(clients[0].connected, true);
+  assert.equal(build().view(cfg).name, name);
+  const moved = "kitchen_1";
+  assert.equal((await configure({name, topic:moved})).code, 200);
+  assert.equal(clients[0].connected, false);
+  assert.deepEqual(published.filter(entry => !entry.text).map(entry => entry.topic),
+    [topic + "/state", topic + "/availability"]);
+  tick();
+  const c = clients[1];
+  assert.equal(c.opts.clientId, topic);
+  assert.equal(c.opts.will.topic, moved + "/availability");
+  c.open();
+  const updated = announced();
+  assert.deepEqual(updated.device.identifiers, original.device.identifiers);
+  for (const [key, entity] of Object.entries(updated.components))
+    assert.equal(entity.unique_id, original.components[key].unique_id);
+  assert.equal(updated.state_topic, moved + "/state");
+  assert.equal(updated.availability[0].topic, moved + "/availability");
+  assert.equal(updated.components.light.command_topic, moved + "/set/light");
+  assert.ok(c.topics.includes(moved + "/set/volume"));
+  assert.equal(state(moved).name, name);
+  c.message(topic + "/set/light","OFF");
+  assert.equal(calls.length, 0);
+  c.message(moved + "/set/light","OFF");
+  assert.equal(calls.length, 1);
+  await configure(off);
+  assert.equal(build().view(cfg).topic, moved);
+  assert.equal(service.view(cfg).name, name);
+});
+
+test("identity validation, disconnected moves, and reconnects preserve saved settings", async t => {
+  const {service, configure, tick, topic, clients, published, build, file} = fixture(t);
+  const name = "Entrance";
+  for (const invalid of ["", " ", " padded", "x\n", "\u0000", "x".repeat(49), false, {}])
+    assert.equal((await configure({name:invalid,topic})).code, 400);
+  for (const invalid of ["", "x".repeat(65), "homeassistant", cfg.topic, "bad/topic", "#", "+", "a b", 1])
+    assert.equal((await configure({name,topic:invalid})).code, 400);
+  assert.equal((await configure({name,topic,enabled:true})).code, 400);
+  assert.equal(fs.existsSync(file), false);
+  await configure({name,topic:"entry"});
+  tick();
+  assert.equal(clients.length, 0);
+  await configure(enabled);
+  tick();
+  const c = clients[0];
+  c.open();
+  assert.equal(service.view(cfg).connected, true);
+  c.connected = false;
+  c.emit("close");
+  assert.equal(service.view(cfg).connected, false);
+  assert.equal(service.view(cfg).failed, true);
+  assert.equal((await configure({name,topic})).code, 409);
+  assert.equal(build().view(cfg).topic,"entry");
+  await configure({name:"New",topic:"entry"});
+  c.open();
+  assert.equal(service.view(cfg).failed, false);
+  assert.equal(JSON.parse(published.at(-2).text).name,"New");
+  assert.ok(!published.some(entry => entry.topic.startsWith("homeassistant/")));
+  fs.unlinkSync(file);
+  fs.mkdirSync(file);
+  await assert.rejects(configure({name,topic}));
+  assert.equal(service.view(cfg).name, "New");
+  assert.ok(c.connected);
+});

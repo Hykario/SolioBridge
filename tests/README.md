@@ -61,7 +61,7 @@ node --test tests/test_zigbee.cjs
 
 The Chromium dashboard fixture intercepts all requests. It checks switch and button sizes, mobile and desktop navigation, both themes, and English and German labels. It exercises keyboard control, rejected Zigbee2MQTT switches, live log updates, restart and restore confirmations, and validation inside collapsed settings.
 
-The same fixture covers Wi-Fi scans, local time settings, MQTT saves, BTHome selection and session expiry. The Matter quick list tests cover 17 endpoints, search, filters, paging, rejected saves, keyboard focus and the QR and manual pairing display.
+The same fixture covers Wi-Fi scans, local time settings, MQTT names, topic changes, independent connection states, unsaved edits, BTHome selection and session expiry. The Matter quick list tests cover 17 endpoints, search, filters, paging, rejected saves, keyboard focus and the QR and manual pairing display.
 
 The fixture checks both update schedules, simultaneous checks, synchronization warnings, save errors and rollback notices. It distinguishes upstream Zigbee2MQTT releases from installable service updates and checks both version changes in the review dialog. It verifies the target version and progress for a local upload and a firmware download, including retry after interruption.
 

@@ -1,7 +1,7 @@
 // The board's authenticated Ethernet service forwards to these loopback listeners.
 "use strict";
 
-const { broker, probe, createBroker } = require("./gateway-broker.cjs");
+const { broker, probe, createBroker, zigbeeConnection } = require("./gateway-broker.cjs");
 const fs = require("node:fs"),
   http = require("node:http"),
   net = require("node:net"),
@@ -88,6 +88,7 @@ const localBroker = createBroker({
 });
 
 let child, bridge, serial, peer, timer;
+let zigbeeMqtt = "Not connected";
 let phase = "Stopped", restarts = 0, attempt = 0;
 
 function configure(edit) {
@@ -202,15 +203,21 @@ function launch(edit) {
     args.unshift("--require", zigbeeRoot + "/bridge-zigbee.cjs");
   }
   const p = (child = spawn(process.execPath, args, { env }));
+  zigbeeMqtt = "Connecting";
   monitor(p, "Z2M", (line) => {
     if (child !== p) return;
-    if (line.includes("Onboarding page is available")) phase = "Setup ready";
+    zigbeeMqtt = zigbeeConnection(line, zigbeeMqtt);
+    if (line.includes("Onboarding page is available")) {
+      phase = "Setup ready";
+      zigbeeMqtt = "Not connected";
+    }
     if (line.includes("Starting zigbee-herdsman")) phase = "Opening radio";
     if (line.includes("Zigbee2MQTT started!")) phase = "Running";
   });
   p.once("close", (code, signal) => {
     if (child !== p) return;
     child = null;
+    zigbeeMqtt = "Not connected";
     log("Zigbee2MQTT exited " + (signal || code));
     if (performance.now() - started > 300000) attempt = 0;
     if (attempt >= 3) {
@@ -241,6 +248,7 @@ async function stop(all = false) {
   clearTimeout(timer);
   attempt = 0;
   phase = "Stopping";
+  zigbeeMqtt = "Not connected";
   const old = child;
   child = null;
   closeTCP();
@@ -317,6 +325,7 @@ function status() {
     radio: radio?.status(),
     sensors: sensors?.status(),
     apiTokens: api?.list(),
+    zigbeeMqtt,
     bridgeMqtt: bridgeMqtt?.view(cfg),
     board,
     persistent,
