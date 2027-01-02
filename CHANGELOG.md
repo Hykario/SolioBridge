@@ -9,6 +9,10 @@
 - Use one friendly name for the bridge MQTT topic and Home Assistant device.
 - Optionally update Home Assistant entity IDs when renaming the bridge.
 - See the live MQTT connections for Zigbee2MQTT and SolioBridge.
+- Restart the bridge from MQTT and Home Assistant.
+- Restart Zigbee2MQTT from the API, MQTT and Home Assistant.
+- Install signed bridge firmware from the API and MQTT.
+- [See and install firmware updates in Home Assistant](docs/api.md#firmware-updates-in-home-assistant).
 - Update Zigbee2MQTT and zigbee-herdsman together without changing SolioBridge or MG24 firmware.
 
 ### Changes

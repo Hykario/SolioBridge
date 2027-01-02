@@ -1,5 +1,12 @@
 "use strict";
 
+// Both integrations use the same fixed actions. Never accept a dashboard route from a client.
+const maintenance = [
+  {key:"restart", payload:"PRESS", name:"Restart bridge", path:"/restart", route:"/reboot"},
+  {key:"restart_z2m", payload:"PRESS", name:"Restart Zigbee2MQTT", path:"/z2m/restart", route:"/restart"},
+  {key:"install_firmware", name:"Firmware update", payload:"INSTALL", path:"/firmware/install", route:"/firmware/install"},
+];
+
 // Only these fields may leave the dashboard through either integration.
 function health(s) {
   return { phase: s.phase, uptimeSeconds: s.uptime, restarts: s.restarts,
@@ -19,7 +26,8 @@ function system(s) {
 
 function updates(s) {
   function schedule(entry) {
-    return entry ? { enabled: entry.enabled, time: entry.time, running: entry.running } : null;
+    return entry ? { enabled: entry.enabled, time: entry.time, running: entry.running,
+      ...(entry.request && {request:entry.request}), ...(entry.offer && {latest:entry.offer.version}) } : null;
   }
   return { trial: s.updateTrial, failed: s.updateFailed, timeZone: s.radio?.network?.zone,
     system: schedule(s.updateSchedule?.system), zigbee2mqtt: schedule(s.updateSchedule?.z2m) };
@@ -41,4 +49,4 @@ function panelAction(values, state) {
     return {action, enabled: value};
 }
 
-module.exports = { health, system, updates, panel, panelAction };
+module.exports = { maintenance, health, system, updates, panel, panelAction };

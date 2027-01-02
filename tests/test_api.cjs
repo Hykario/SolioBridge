@@ -119,11 +119,11 @@ test("API projections omit secrets and session credentials cannot authorize requ
   assert.equal((await call("/health", key)).code, 401);
 });
 
-test("bridge control cannot read or operate Zigbee devices, services or administrative routes", async t => {
+test("bridge control cannot read or operate Zigbee devices or administrative routes", async t => {
   const {call, issue} = setup(t);
   const key = issue(true);
   assert.deepEqual((await call("", key)).result, {version:1,
-    get:["/health", "/system", "/updates", "/panel"], post:["/panel", "/restart"]});
+    get:["/health", "/system", "/updates", "/panel"], post:["/panel", "/restart", "/z2m/restart", "/firmware/install"]});
   for (const path of ["/zigbee", "/devices", "/devices/0x0000000000000001",
     "/devices/0x0000000000000001/set", "/radio", "/bridge-mqtt", "/reboot", "/backup", "/restore"]) {
     assert.equal((await call(path, key)).code, 404);
@@ -160,4 +160,27 @@ test("panel accepts one supported setting and reboot requires explicit confirmat
 test("busy bridge reports conflict", async t => {
   const {issue, call} = setup(t, {run:(_route,_data,send) => send(409)});
   assert.equal((await call("/restart", issue(true), {confirm:true})).code, 409);
+});
+
+test("maintenance actions require bridge scope, exact confirmation and a free manager", async t => {
+  const calls = [];
+  let busy = false;
+  const {issue, call} = setup(t, {run(route,data,send) {
+    calls.push({route,data});
+    send(busy ? 409 : route === "/firmware/install" ? 202 : 200);
+  }});
+  const read = issue(), write = issue(true);
+  for (const [path,route] of [["/restart","/reboot"],["/z2m/restart","/restart"],["/firmware/install","/firmware/install"]]) {
+    const before = calls.length;
+    assert.equal((await call(path,read,{confirm:true})).code,403);
+    for (const bad of [{},{confirm:1},{confirm:false},{confirm:true,scope:"z2m"},{confirm:true,url:"private"}])
+      assert.equal((await call(path,write,bad)).code,400);
+    assert.equal(calls.length,before);
+    busy = false;
+    assert.deepEqual(await call(path,write,{confirm:true}),{code:202,
+      result:path === "/firmware/install" ? {checking:true} : {restarting:true}});
+    assert.deepEqual(calls.at(-1),{route,data:{}});
+    busy = true;
+    assert.equal((await call(path,write,{confirm:true})).code,409);
+  }
 });

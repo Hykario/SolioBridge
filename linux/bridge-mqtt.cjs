@@ -4,12 +4,12 @@ const { setTimeout: delay } = require("node:timers/promises");
 const { createHash } = require("node:crypto");
 const { broker } = require("./gateway-broker.cjs");
 const { discovery } = require("./bridge-discovery.cjs");
-const { health, system, updates, panel, panelAction } = require("./bridge-state.cjs");
+const { maintenance, health, system, updates, panel, panelAction } = require("./bridge-state.cjs");
 
-const off = { enabled:false, discovery:false, control:false };
+const off = { enabled:false, discovery:false, control:false, maintenance:false };
 const flags = Object.keys(off);
 const valid = data => data && flags.every(key => typeof data[key] === "boolean") &&
-  (data.enabled || (!data.discovery && !data.control));
+  (data.enabled || (!data.discovery && !data.control && !data.maintenance));
 const fingerprint = text => createHash("sha256").update(text).digest("hex");
 const destination = cfg => fingerprint(JSON.stringify([cfg.local, broker(cfg).server]));
 const retained = {retain:true};
@@ -21,14 +21,15 @@ function validName(name) {
 
 function topics(base) {
   return {availability:base + "/availability", state:base + "/state",
-    commands:["light", "feedback", "volume"].map(key => base + "/set/" + key)};
+    commands:["light", "feedback", "volume"].map(key => base + "/set/" + key),
+    buttons:new Map(maintenance.map(item => [base + "/set/" + item.key, item]))};
 }
 
 function create({ file, write, mqtt, mac, run, status, now = Date.now }) {
   if (!/^([a-f0-9]{2}:){5}[a-f0-9]{2}$/i.test(mac)) return null;
   const id = "soliobridge_" + fingerprint(mac.toLowerCase()).slice(0, 12);
   const configTopic = "homeassistant/device/" + id + "/config";
-  const defaults = {topic:id};
+  const defaults = {topic:id, maintenance:false};
   let settings = {...off, ...defaults}, client, last = "", due = 0, failed = false;
   try {
     const saved = {...defaults, ...JSON.parse(fs.readFileSync(file, "utf8"))};
@@ -42,19 +43,22 @@ function create({ file, write, mqtt, mac, run, status, now = Date.now }) {
 
   function view(cfg) {
     const active = settings.destination === destination(cfg) ? settings : off;
-    return { enabled:active.enabled, discovery:active.discovery, control:active.control,
+    return { enabled:active.enabled, discovery:active.discovery, control:active.control, maintenance:active.maintenance,
       topic:settings.topic, connected:active.enabled && !!client?.connected, failed };
   }
 
-  function publish(s, announce = false) {
+  function publish(s, announce = false, previous) {
     if (!client?.connected) return;
     const state = { name:settings.topic, health:health(s), system:system(s), updates:updates(s), panel:panel(s) };
+    const firmware = s.updateSchedule?.system;
+    state.firmware = {installed_version:s.release, latest_version:firmware?.offer?.version,
+      release_url:firmware?.offer?.url, title:"SolioBridge", in_progress:!!firmware?.running};
     const signature = JSON.stringify([state.panel, s.phase, s.broker, s.zigbeeMqtt, state.updates, state.system.network]);
     if (!announce && signature === last && now() < due) return;
     last = signature;
     due = now() + 30000;
     if (announce && settings.discovery)
-      client.publish(configTopic, JSON.stringify(discovery(id, state, settings.control)), retained);
+      client.publish(configTopic, JSON.stringify(discovery(id, state, settings, previous)), retained);
     client.publish(paths.state, JSON.stringify(state), retained);
     if (announce) client.publish(paths.availability, "online", retained);
   }
@@ -64,6 +68,17 @@ function create({ file, write, mqtt, mac, run, status, now = Date.now }) {
     const text = bytes.toString();
     if (settings.discovery && topic === "homeassistant/status" && text === "online")
       return publish(status(), true);
+    const button = paths.buttons.get(topic);
+    if (button && settings.maintenance) {
+      if (text !== button.payload || packet.dup) return;
+      await run(button.route, {}, code => {
+        if (client !== source || !source.connected) return;
+        const result = code === 200 || code === 202 ? "accepted" : "busy";
+        source.publish(settings.topic + "/result", JSON.stringify({command:button.key, result}), {retain:false});
+      });
+      if (client === source) publish(status());
+      return;
+    }
     if (!settings.control || !paths.commands.includes(topic)) return;
     const key = topic.slice(topic.lastIndexOf("/") + 1);
     const value = key === "volume" ? (/^(0|[1-9]\d{0,2})(\.0+)?$/.test(text) ? Number(text) : null)
@@ -88,6 +103,7 @@ function create({ file, write, mqtt, mac, run, status, now = Date.now }) {
       if (next !== client) return;
       failed = false;
       const topics = settings.control ? [...paths.commands] : [];
+      if (settings.maintenance) topics.push(...paths.buttons.keys());
       if (settings.discovery) topics.push("homeassistant/status");
       if (topics.length) next.subscribe(topics, (error, granted) => {
         if (next === client && (error || granted?.some(entry => entry.qos > 2))) failed = true;
@@ -130,7 +146,7 @@ function create({ file, write, mqtt, mac, run, status, now = Date.now }) {
       typeof data.friendlyName === "string";
     if (!rename && (!valid(data) || Object.keys(data).length !== flags.length))
       return send(400, "Invalid bridge MQTT settings.");
-    const {enabled, discovery, control} = rename ? previous : data;
+    const {enabled, discovery, control, maintenance:allowMaintenance} = rename ? previous : data;
     const topic = rename ? data.friendlyName : previous.topic;
     if (!validName(topic) || ((rename || enabled) && cfg.topic === topic))
       return send(400, "Choose a different friendly name.");
@@ -139,15 +155,22 @@ function create({ file, write, mqtt, mac, run, status, now = Date.now }) {
     if (rename && previous.enabled && !previous.connected)
       return send(409, "Reconnect to the broker before renaming.");
     if (rename && topic === previous.topic && !resetIds) return send(200, "Bridge MQTT settings saved.");
-    const next = {enabled, discovery, control, topic, destination:destination(cfg)};
+    const next = {enabled, discovery, control, maintenance:allowMaintenance, topic, destination:destination(cfg)};
     write(file, JSON.stringify(next));
-    const clear = rename || !enabled || (previous.discovery && (!discovery || control !== previous.control));
+    const removed = discovery && previous.discovery &&
+      ((previous.control && !control) || (previous.maintenance && !allowMaintenance));
+    if (removed && client?.connected) {
+      // Remove only the affected HA components while keeping all other registry entries intact.
+      settings = next;
+      publish(status(), true, previous);
+    }
+    const clear = rename || !enabled || (previous.discovery && !discovery);
     const flushed = await stop({clear, keepDiscovery:rename && !resetIds});
     // Like Zigbee2MQTT, give Home Assistant time to remove entities before rediscovery.
     if (resetIds && flushed) await delay(2000);
     settings = next;
     paths = topics(topic);
-    return send(200, clear && previous.enabled && !flushed
+    return send(200, (clear || removed) && previous.enabled && !flushed
       ? "Broker offline. Remove retained messages manually." : "Bridge MQTT settings saved.");
   }
 

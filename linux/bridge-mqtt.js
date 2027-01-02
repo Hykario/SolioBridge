@@ -2,6 +2,7 @@
 
 window.createBridgeMqttUI = function ({ $, action, session }) {
   const enabled = $("bridgePublish"), discovery = $("bridgeDiscovery"), control = $("bridgeControl");
+  const maintenance = $("bridgeMaintenance");
   const dialog = $("renameDialog"), name = $("bridgeName"), ids = $("renameIds");
   let current, pending = false;
 
@@ -27,7 +28,7 @@ window.createBridgeMqttUI = function ({ $, action, session }) {
     $("bridgeMqttHint").textContent = tr(current.config.local ? "The local broker is only accessible on the bridge."
       : "Publish bridge status to the saved broker.");
     const locked = pending || !!current.updateTrial || !session.online;
-    enabled.disabled = discovery.disabled = control.disabled = locked;
+    enabled.disabled = discovery.disabled = control.disabled = maintenance.disabled = locked;
     $("renameBridge").disabled = $("confirmRename").disabled = name.disabled = ids.disabled = locked;
     $("cancelRename").disabled = pending;
     $("renameDiscovery").hidden = !m.discovery;
@@ -36,7 +37,9 @@ window.createBridgeMqttUI = function ({ $, action, session }) {
     if (pending) return;
     enabled.checked = m.enabled;
     discovery.checked = m.discovery;
+    $("bridgeDiscoveryHint").hidden = !m.discovery;
     control.checked = m.control;
+    maintenance.checked = m.maintenance;
     $("bridgeMqttOptions").hidden = !m.enabled;
     $("bridgeFriendlyName").textContent = m.topic;
   }
@@ -70,9 +73,9 @@ window.createBridgeMqttUI = function ({ $, action, session }) {
     if (response?.ok) dialog.close();
     else notice(response?.result || "Gateway unavailable.");
   };
-  enabled.onchange = discovery.onchange = control.onchange = () => save({
+  enabled.onchange = discovery.onchange = control.onchange = maintenance.onchange = () => save({
     enabled:enabled.checked, discovery:enabled.checked && discovery.checked,
-    control:enabled.checked && control.checked,
+    control:enabled.checked && control.checked, maintenance:enabled.checked && maintenance.checked,
   });
   return {render(state) { current = state; draw(); }, offline:draw};
 };

@@ -8,9 +8,9 @@ const os = require("node:os");
 const { create } = require("../linux/bridge-mqtt.cjs");
 
 const cfg = {local:false, server:"mqtts://private:8883", user:"private", password:"private", topic:"mesh"};
-const enabled = {enabled:true, discovery:false, control:false};
-const full = {enabled:true, discovery:true, control:true};
-const off = {enabled:false, discovery:false, control:false};
+const enabled = {enabled:true, discovery:false, control:false, maintenance:false};
+const full = {enabled:true, discovery:true, control:true, maintenance:false};
+const off = {enabled:false, discovery:false, control:false, maintenance:false};
 
 function fixture(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "solio-bridge-mqtt-"));
@@ -18,7 +18,8 @@ function fixture(t) {
   const calls = [], clients = [], published = [];
   let time = 0;
   const panel = {led:true, key:true, voice:true, speaker:true, feedback:true, light:true, volume:70, enrollment:"private"};
-  const status = () => ({panel, phase:"Running", temp:33, release:"v1.2.2-beta.6", config:cfg, logs:["private"],
+  const updateSchedule = {system:{enabled:false, time:"03:00", running:false}};
+  const status = () => ({panel, updateSchedule, phase:"Running", temp:33, release:"v1.2.2-beta.6", config:cfg, logs:["private"],
     apiTokens:["private"], radio:{wifi:{ssid:"private"}}, sensors:{code:"private"}});
   const mqtt = {connect(server, opts) {
     const client = Object.assign(new EventEmitter(), {
@@ -36,13 +37,13 @@ function fixture(t) {
   const build = () => create({mqtt, mac:"02:11:22:33:44:55", file, write:fs.writeFileSync, status, now:() => time,
     run(route, payload, send) {
       calls.push({route, payload});
-      panel[payload.action] = payload.volume ?? payload.enabled;
+      if (route === "/panel") panel[payload.action] = payload.volume ?? payload.enabled;
       send(200);
     }});
   const service = build(), topic = service.view(cfg).topic;
   const tick = (elapsed = 0) => { time += elapsed; service.tick(cfg,status()); };
   const configure = data => service.configure(cfg,data,(code,message) => ({code,message}));
-  return {file, configure, tick, build, service, topic, published, clients, calls, panel};
+  return {file, configure, tick, build, service, topic, published, clients, calls, panel, updateSchedule};
 }
 
 test("MQTT is opt-in and saved for the selected broker only", async t => {
@@ -50,7 +51,7 @@ test("MQTT is opt-in and saved for the selected broker only", async t => {
   tick();
   assert.equal(clients.length, 0);
   for (const bad of [null, {}, {...off,discovery:true}, {...off,control:true},
-    {...enabled,control:1}, {...enabled,topic:"bad"}])
+    {...off,maintenance:true}, {...enabled,maintenance:1}, {...enabled,control:1}, {...enabled,topic:"bad"}])
     assert.equal((await configure(bad)).code, 400);
   assert.equal((await configure(enabled)).code, 200);
   assert.doesNotMatch(fs.readFileSync(file, "utf8"), /private/);
@@ -93,19 +94,19 @@ test("Home Assistant announces a single bridge on connect, birth and reconnect, 
   c.open();
   assert.equal(published.filter(item => item.topic === config).length, 3);
   await configure(full);
-  assert.equal(published.findLast(item => item.topic === config).text, "");
+  assert.ok(published.findLast(item => item.topic === config).text);
   tick();
   clients[1].open();
   const payload = JSON.parse(published.findLast(item => item.topic === config).text);
   assert.deepEqual(payload.device.identifiers, [topic]);
   assert.equal(payload.origin.name,"SolioBridge");
-  assert.equal(payload.state_topic,topic + "/state");
+  assert.equal(payload.components.volume.state_topic,topic + "/state");
   assert.deepEqual(payload.availability, [{topic:topic + "/availability"}]);
   assert.equal(payload.components.volume.platform, "number");
   assert.equal(payload.components.light.platform, "switch");
   assert.equal(payload.components.feedback.command_topic, topic + "/set/feedback");
   const ids = Object.values(payload.components).map(entry => entry.unique_id);
-  assert.equal(new Set(ids).size, 10);
+  assert.equal(new Set(ids).size, 11);
   assert.ok(published.every(item => item.options.retain));
   await configure(off);
   assert.deepEqual(published.slice(-3).map(item => [item.topic,item.text]),
@@ -167,7 +168,7 @@ test("renaming updates retained state and discovery in place, keeping hardware a
   assert.deepEqual(updated.device.identifiers, original.device.identifiers);
   for (const [key, entity] of Object.entries(updated.components))
     assert.equal(entity.unique_id, original.components[key].unique_id);
-  assert.equal(updated.state_topic, moved + "/state");
+  assert.equal(updated.components.volume.state_topic, moved + "/state");
   assert.equal(updated.availability[0].topic, moved + "/availability");
   assert.equal(updated.components.light.command_topic, moved + "/set/light");
   assert.ok(c.topics.includes(moved + "/set/volume"));
@@ -243,4 +244,65 @@ test("friendly names validate before changes and preserve settings on disconnect
   await assert.rejects(rename("Bedroom"));
   assert.equal(service.view(cfg).topic, "entry");
   assert.ok(c.connected);
+});
+
+test("discovery monitors firmware without granting MQTT restart or install access", async t => {
+  const {configure, topic, tick, clients, calls, published, updateSchedule} = fixture(t);
+  const config = "homeassistant/device/" + topic + "/config";
+  const components = () => JSON.parse(published.findLast(e => e.topic === config).text).components;
+  const state = () => JSON.parse(published.findLast(e => e.topic === topic + "/state").text);
+  const command = key => topic + "/set/" + key;
+  await configure(full);
+  tick();
+  clients[0].open();
+  const monitor = components().install_firmware;
+  assert.equal(monitor.platform, "update");
+  assert.equal(monitor.device_class, "firmware");
+  assert.equal(monitor.command_topic, undefined);
+  assert.equal(components().restart, undefined);
+  assert.equal(state().firmware.installed_version, state().system.versions.bridge);
+  assert.equal(state().firmware.latest_version, undefined);
+  updateSchedule.system.offer = {version:"v1.3.0", url:"https://example.test/release"};
+  tick();
+  assert.equal(state().firmware.latest_version,"v1.3.0");
+  assert.equal(state().firmware.release_url,updateSchedule.system.offer.url);
+  clients[0].message(command("restart"),"PRESS");
+  clients[0].message(command("install_firmware"),"INSTALL");
+  assert.equal(calls.length, 0);
+  await configure({...full,maintenance:true});
+  tick();
+  const c = clients[1];
+  c.open();
+  const items = components();
+  assert.equal(items.install_firmware.unique_id,monitor.unique_id);
+  for (const [key, route] of [["restart","/reboot"],["restart_z2m","/restart"],["install_firmware","/firmware/install"]]) {
+    const item = items[key];
+    assert.equal(item.command_topic,command(key));
+    assert.ok(c.topics.includes(command(key)));
+    const payload = item.payload_install || item.payload_press;
+    assert.equal(payload, key === "install_firmware" ? "INSTALL" : "PRESS");
+    const count = calls.length;
+    c.message(command(key),payload,true);
+    c.emit("message",command(key),Buffer.from(payload),{dup:true});
+    for (const invalid of ["ON","1","",payload.toLowerCase(),payload + " "]) c.message(command(key),invalid);
+    assert.equal(calls.length, count);
+    c.message(command(key),payload);
+    assert.deepEqual(calls.at(-1),{route,payload:{}});
+    assert.equal(calls.length,count + 1);
+    assert.equal(published.at(-1).options.retain,false);
+  }
+  updateSchedule.system.running = true;
+  updateSchedule.system.request = "downloading";
+  tick();
+  assert.equal(state().firmware.in_progress,true);
+  assert.equal(state().updates.system.request,"downloading");
+  await configure(full);
+  assert.deepEqual(components().restart,{platform:"button"});
+  assert.equal(components().install_firmware.command_topic,undefined);
+  tick();
+  clients[2].open();
+  assert.equal(components().restart,undefined);
+  assert.ok(!clients[2].topics.includes(command("restart")));
+  c.message(command("restart"),"PRESS");
+  assert.equal(calls.length,3);
 });

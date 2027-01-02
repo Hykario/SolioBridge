@@ -19,7 +19,7 @@ def bridge_mqtt(page, state):
             renames.append(data)
             settings["topic"] = data["friendlyName"]
             return route.fulfill(json="Bridge MQTT settings saved.")
-        assert set(data) == {"enabled", "discovery", "control"}
+        assert set(data) == {"enabled", "discovery", "control", "maintenance"}
         settings.update(data, connected=data["enabled"])
         return route.fulfill(json="Bridge MQTT settings saved.")
 
@@ -63,13 +63,15 @@ def bridge_mqtt(page, state):
             name.press("Escape")
             expect(dialog).to_be_hidden()
             expect(rename).to_be_focused()
-            for option in ("Discovery", "Control"):
+            expect(page.locator("#bridgeMaintenance").locator("..")).to_have_text(
+                "Neustarts und Updates erlauben" if german else "Allow restarts and updates")
+            for option in ("Discovery", "Control", "Maintenance"):
                 field = page.locator("#bridge" + option)
                 expect(field).not_to_be_checked()
                 field.press("Space")
                 expect(field).to_be_enabled()
                 expect(field).to_be_checked()
-            assert settings["discovery"] and settings["control"]
+            assert settings["discovery"] and settings["control"] and settings["maintenance"]
             rename.press("Enter")
             expect(name).to_have_value(settings["topic"])
             expect(ids).not_to_be_checked()
@@ -123,7 +125,7 @@ def bridge_mqtt(page, state):
             """), (width, dark, german)
             toggle.press("Space")
             expect(options).to_be_hidden()
-            assert not settings["control"] and not settings["discovery"]
+            assert not settings["control"] and not settings["discovery"] and not settings["maintenance"]
             assert state["config"] == before
     page.route("**/status", lambda route: route.abort())
     refresh(page)

@@ -1,6 +1,6 @@
 "use strict";
 const tokens = require("./api-tokens.cjs");
-const { health, system, updates, panel, panelAction } = require("./bridge-state.cjs");
+const { maintenance, health, system, updates, panel, panelAction } = require("./bridge-state.cjs");
 
 async function body(req) {
   if (!/^application\/json(?:;\s*charset=utf-8)?$/i.test(req.headers["content-type"])) return;
@@ -13,7 +13,7 @@ async function body(req) {
 }
 
 const reads = { "/health": health, "/system": system, "/updates": updates, "/panel": panel };
-const writes = ["/panel", "/restart"];
+const writes = ["/panel", ...maintenance.map(item => item.path)];
 
 function create({ file, write, status, run }) {
   const store = tokens.create({ file, write });
@@ -37,9 +37,13 @@ function create({ file, write, status, run }) {
     const fields = await body(req);
     if (authorize() !== token) return fail(401, "unauthorized");
     if (res.destroyed) return;
-    if (path === "/restart") {
+    const command = maintenance.find(item => item.path === path);
+    if (command) {
       if (fields?.confirm !== true || Object.keys(fields).length !== 1) return fail(400, "confirmation_required");
-      return run("/reboot", {}, code => code === 200 ? send(202, {restarting:true}) : fail(code, "busy"));
+      return run(command.route, {}, code => {
+        if (code === 202) return send(202, {checking:true});
+        return code === 200 ? send(202, {restarting:true}) : fail(code, "busy");
+      });
     }
     const action = panelAction(fields, panel(status()));
     if (!action) return fail(400, "invalid_setting");

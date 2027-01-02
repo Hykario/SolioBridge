@@ -11,7 +11,7 @@ const target = { format: 1, board: "Bridge-MT V1.1", sdk: 197, kernel: "6.1.111-
 // Set these together in a reviewed build. No trust on first use and no key
 // supplied by GitHub, the dashboard, the update file or writable storage.
 const policy = Object.freeze({
-  version: "v1.2.2-beta.8",
+  version: "v1.2.2-beta.9",
   publicKey: fs.readFileSync(require("node:path").join(__dirname, "update-key.pub"), "ascii"),
 });
 // Local system packages may be prereleases. GitHub offers and both dependency
@@ -284,8 +284,33 @@ function schedule({ dir, write, software, transfer, ready, install, log, trust =
     return plan;
   }
   const plans = [load("system", "update-schedule.json"), load("z2m", "z2m-update-schedule.json")];
+  const system = plans.find(plan => plan.scope === "system");
   const running = () => plans.some(plan => plan.running);
-  const view = plan => ({ ...plan.settings, running: plan.running });
+  const view = plan => ({ ...plan.settings, running: plan.running, ...(plan.request && {request:plan.request}),
+    ...(plan.offer && {offer:plan.offer}) });
+
+  // Discovery checks never claim a schedule, open a transfer or change the dashboard's offers.
+  let nextCheck = 0, checking = false, revision = 0;
+  function remember(pkg, now) {
+    system.offer = pkg ? {version:pkg.tag, url:"https://github.com/" + repo + "/releases/tag/" + pkg.tag}
+      : {version:software.tag};
+    nextCheck = now + 6 * 3600000;
+    revision++;
+  }
+  async function pollFirmware(now = performance.now()) {
+    if (checking || running() || now < nextCheck || !ready() || progress?.running || transfer.active()) return;
+    checking = true;
+    const before = revision;
+    try {
+      const {state, releases} = await available(false, trust, get, new Map());
+      const pkg = compatible(releases, "system", software, trust)[0];
+      if (!pkg && state === "rejected") throw Error("Rejected release");
+      if (before === revision) remember(pkg, now);
+    } catch (error) {
+      // Keep the last verified version on transient failures and respect GitHub backoff.
+      if (before === revision) nextCheck = now + Math.max(900000, error instanceof GitHubLimit ? error.seconds * 1000 : 0);
+    } finally { checking = false; }
+  }
   const status = () => Object.fromEntries(plans.map(plan => [plan.scope, view(plan)]));
   function save(plan, next) {
     write(plan.file, JSON.stringify(next));
@@ -320,10 +345,26 @@ function schedule({ dir, write, software, transfer, ready, install, log, trust =
       plan.attempted = date;
       plan.running = true;
     }
+    return execute(due, record, false);
+  }
+
+  // A one-shot request shares the signed update path and lock, but never changes a daily schedule.
+  function requestFirmware() {
+    if (running() || !ready() || progress?.running || transfer.active()) return false;
+    system.running = true;
+    const report = (_, result) => { system.request = result; };
+    execute([system], report, true).catch(() => {
+      system.request = "failed";
+      log("Firmware update failed.");
+    });
+    return true;
+  }
+
+  async function execute(due, record, manual) {
     let job;
     try {
       const skip = !ready() || progress?.running || transfer.active();
-      for (const plan of due) record(plan, skip ? "skipped" : "failed");
+      for (const plan of due) record(plan, skip ? "skipped" : manual ? "checking" : "failed");
       if (skip) return;
       const selections = new Map();
       const { state, releases } = await available(due.some(p => p.scope === "z2m"), trust, get, selections);
@@ -331,6 +372,7 @@ function schedule({ dir, write, software, transfer, ready, install, log, trust =
       for (const plan of due) {
         const { scope } = plan;
         const pkg = compatible(releases, scope, software, trust)[0];
+        if (scope === "system" && (pkg || state !== "rejected")) remember(pkg, performance.now());
         if (!pkg) {
           if (state === "rejected") throw Error("Rejected release");
           record(plan, "current");
@@ -344,6 +386,7 @@ function schedule({ dir, write, software, transfer, ready, install, log, trust =
           }
         }
         if (!ready()) return record(plan, "skipped");
+        if (manual) record(plan, "downloading");
         job = { ...transfer.begin(pkg, scope), offset: 0 };
         await streamSection(selections.get(pkg.signature), scope, transfer, job, get);
         if (!ready()) return record(plan, "skipped");
@@ -352,15 +395,15 @@ function schedule({ dir, write, software, transfer, ready, install, log, trust =
         return;
       }
     } catch {
-      log("Automatic update failed. Check connectivity, gateway status and storage.");
+      log("Update failed. Check connectivity, gateway status and storage.");
       for (const plan of due)
-        if (plan.settings.last?.result === "installing") record(plan, "failed");
+        if (manual || plan.settings.last?.result === "installing") record(plan, "failed");
     } finally {
       for (const plan of due) plan.running = false;
       if (job) transfer.discard();
     }
   }
-  return { status, configure, tick, get running() { return running(); } };
+  return { status, configure, tick, requestFirmware, pollFirmware, get running() { return running(); } };
 }
 
 async function download(envelope, output, trust = policy, get = request) {

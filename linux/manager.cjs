@@ -384,6 +384,10 @@ async function handle(route, data, send) {
 function run(route, data, send) {
   if (locked() || rebootPending || trial() || snapshots.pending() || phase === "Stopping")
     return send(409, "Busy");
+  if (route !== "/panel" && (transfer.active() || require("./updates.cjs").downloading()))
+    return send(409, "Update in progress.");
+  if (route === "/firmware/install")
+    return automatic.requestFirmware() ? send(202, "Checking for firmware.") : send(409, "Busy");
   return handle(route, data, send);
 }
 const api = appUpdate && require("./bridge-api.cjs").create({file: dir + "api-tokens.json", write, status, run});
@@ -594,7 +598,10 @@ setInterval(() => {
   }
   if (automatic && !locked() && !rebootPending && !trial() && !snapshots.pending())
     automatic.tick(current.radio?.network).catch(() => log("Automatic update schedule unavailable."));
-  if (bridgeMqtt && !locked() && !rebootPending && !trial() && !snapshots.pending()) {
+  if (bridgeMqtt && !busy && !rebootPending && !trial() && !snapshots.pending() && phase !== "Stopping" &&
+      (!automatic.running || phase === "Running")) {
+    if (current.bridgeMqtt.discovery && current.bridgeMqtt.connected)
+      automatic.pollFirmware().catch(() => log("Firmware check unavailable."));
     try { bridgeMqtt.tick(cfg, current); }
     catch { log("Bridge MQTT unavailable."); }
   }

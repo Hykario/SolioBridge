@@ -85,7 +85,7 @@ With the same fixture, run `python -B tests/test_update_boot.py` using the [stoc
 
 The test checks both system readbacks, the supervisor handoff, the application bind mount and database rollback. It also mounts the signed service archive read-only over simulated older versions and loads its startup guard and driver as the gateway account. It also loads the gateway modules and reads the dashboard HTML, font, scripts and stylesheets as the unprivileged `nobody` account.
 
-The [worker test](matter-worker.cjs) uses a private virtual Ethernet link and loopback Mosquitto. The [bridge MQTT test](bridge-mqtt-worker.cjs) checks discovery, availability, retained command rejection, volume and cleanup on the packaged broker. The Matter test starts the packaged worker with 32 synthetic endpoints, exercises light and sensor reports, checks live and retained Zigbee button actions, and verifies that cancellation clears the manual and QR codes. No physical devices or external network are attached.
+The [worker test](matter-worker.cjs) uses a private virtual Ethernet link and loopback Mosquitto. The [bridge MQTT test](bridge-mqtt-worker.cjs) checks discovery, availability, retained command rejection, volume, restart and firmware commands with a simulated manager, and cleanup on the packaged broker. The Matter test starts the packaged worker with 32 synthetic endpoints, exercises light and sensor reports, checks live and retained Zigbee button actions, and verifies that cancellation clears the manual and QR codes. No physical devices or external network are attached.
 
 For an optional local rebuild, set `SOLIO_TEST_RUN` to a trusted installer folder containing `stock/` and `SOLIO_TEST_SBU` to a signed firmware file. Run the following from the repository root.
 

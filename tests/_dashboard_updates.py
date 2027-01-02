@@ -97,7 +97,7 @@ def scheduled_updates(page, state):
     for scope, panel in [("system", system), ("z2m", zigbee)]:
         schedules[scope]["running"] = True
         refresh(page)
-        expect(panel.locator("[data-result]")).to_have_text("Automatic update in progress.")
+        expect(panel.locator("[data-result]")).to_have_text("Update in progress.")
         for group in (system, zigbee):
             expect(group.locator("[data-sync]")).to_be_hidden()
             for control in group.locator("button, form input").all():

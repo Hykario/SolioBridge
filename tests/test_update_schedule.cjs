@@ -243,6 +243,70 @@ test("abandoned browser transfers expire after ten idle minutes, measured from t
   assert.equal(store.prepare().state.system.tag, pkg.tag);
 });
 
+test("firmware discovery only reports compatible signed releases, throttles checks and preserves good data", async t => {
+  const {load, transfer, scheduleFile} = scheduled(t);
+  let requests = 0, offline = false;
+  const get = releasesFor([pkg, signed({tag:"v1.13.0", herdsman:"1.0.0"})]);
+  const service = load({get(...args) {
+    requests++;
+    if (offline) throw Error("offline");
+    return get(...args);
+  }});
+  await Promise.all([service.pollFirmware(0), service.pollFirmware(1)]);
+  assert.equal(requests,3);
+  assert.equal(service.status().system.offer.version,pkg.tag);
+  assert.ok(service.status().system.offer.url.endsWith("/releases/tag/" + pkg.tag));
+  assert.equal(service.running,false);
+  assert.ok(!fs.existsSync(scheduleFile) && !transfer.active());
+  offline = true;
+  await service.pollFirmware(21599999);
+  assert.equal(requests,3);
+  await service.pollFirmware(21600000);
+  await service.pollFirmware(21600001);
+  assert.equal(requests,4);
+  assert.equal(service.status().system.offer.version,pkg.tag);
+  const current = load({get:() => json([])});
+  await current.pollFirmware();
+  assert.deepEqual(current.status().system.offer,{version:base.tag});
+  const bad = load({get:releasesFor([{...pkg, signature:"A".repeat(86) + "=="}])});
+  await bad.pollFirmware();
+  assert.equal(bad.status().system.offer,undefined);
+});
+
+test("on-demand firmware uses the signed system transfer without altering either automatic schedule", async t => {
+  const {load,store,set,scheduleFile,zigbeeFile} = scheduled(t);
+  const service = load();
+  set(service,{scope:"z2m"});
+  const before = fs.readFileSync(zigbeeFile,"utf8");
+  assert.equal(service.requestFirmware(),true);
+  assert.equal(service.status().system.request,"checking");
+  assert.equal(service.running,true);
+  assert.equal(service.requestFirmware(),false);
+  assert.equal(set(service).code,409);
+  await settle();
+  assert.equal(service.status().system.request,"installing");
+  assert.equal(service.running,false);
+  assert.equal(store.prepare().state.system.tag,pkg.tag);
+  assert.equal(fs.readFileSync(zigbeeFile,"utf8"),before);
+  assert.ok(!fs.existsSync(scheduleFile));
+});
+
+test("requests never stage during uploads, unavailable service, failed release checks or no update", async t => {
+  const {load,transfer,store} = scheduled(t);
+  assert.equal(load({ready:() => false}).requestFirmware(),false);
+  transfer.begin(pkg,"system");
+  assert.equal(load().requestFirmware(),false);
+  transfer.discard();
+  for (const [result,get] of [["current",() => json([])],["failed",() => { throw Error("offline"); }],
+    ["failed",releasesFor([{...pkg, signature:"A".repeat(86) + "=="}])]]) {
+    const service = load({get});
+    assert.ok(service.requestFirmware());
+    await settle();
+    assert.equal(service.status().system.request,result);
+    assert.ok(!service.running && !transfer.active() && !store.prepare().trial);
+  }
+});
+
 test("automatic checks respect a GitHub rate limit from a manual session", async t => {
   let now = 0;
   t.mock.method(performance, "now", () => now);

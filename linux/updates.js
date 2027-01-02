@@ -18,7 +18,7 @@ window.deUpdates = {
   "Choose a valid update time.": "Wähle eine gültige Uhrzeit für das Update.",
   "Bridge busy. Try again shortly.": "Bridge belegt. Versuche es gleich erneut.",
   "Save failed. Check connection and free storage.": "Speichern fehlgeschlagen. Prüfe Verbindung und Speicherplatz.",
-  "Automatic update in progress.": "Automatisches Update läuft.",
+  "Update in progress.": "Update läuft.",
   "Automatic update failed.": "Automatisches Update fehlgeschlagen.",
   "Automatic update skipped.": "Automatisches Update übersprungen.",
   "Automatic installation started.": "Automatische Installation gestartet.",
@@ -181,7 +181,7 @@ window.deUpdates = {
       synced = !!network?.synced;
       zone.textContent = network?.zone || "—";
       const last = value.last;
-      const message = value.running ? window.tr("Automatic update in progress.") : !last ? "" :
+      const message = value.running ? window.tr("Update in progress.") : !last ? "" :
         last.date + " · " + window.tr({
           current: scope === "z2m" ? "No compatible Zigbee2MQTT update available." : "No updates available.",
           failed: "Automatic update failed.",
