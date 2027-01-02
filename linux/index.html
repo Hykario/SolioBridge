@@ -74,7 +74,7 @@
           <button data-tab="general" data-terms="language date time clock timezone zone ntp local name host hostname mdns"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-sliders"/></svg>General</button>
           <button data-tab="network" data-terms="ethernet wifi wi-fi wpa2 wpa3 ssid password ipv4 ipv6 dhcp static dns mac"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-globe"/></svg>Network</button>
           <button data-tab="panel" class="board-only" data-terms="led rgb speaker mute volume button reset panel beep voice ip address"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-light"/></svg>Lights &amp; sound</button>
-          <button data-tab="security" class="board-only" data-terms="password administrator sign in ssh root login dropbear shell terminal keys ed25519 ecdsa p-384"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-shield"/></svg>Security</button>
+          <button data-tab="security" class="board-only" data-terms="password administrator sign in ssh root login dropbear shell terminal keys ed25519 ecdsa p-384 api tokens integrations rest"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-shield"/></svg>Security</button>
         </section>
         <section>
           <div class="cap">Integrations</div>
@@ -308,6 +308,29 @@
           <div class="actions"><button class="primary">Change password</button></div>
           </form></div>
           </section>
+          <section class="card" id="api" hidden>
+           <div class="row"><div class="box"><span class="tile"><svg class="icon" aria-hidden="true"><use href="#key"/></svg></span><h2>API tokens</h2></div>
+            <button id="newToken">Create token</button></div>
+           <p class="sub">Give local apps access to bridge status and Zigbee devices.</p>
+           <div class="row copy-line"><code id="apiUrl"></code><button id="copyUrl" aria-label="Copy API address"><svg class="icon" aria-hidden="true"><use href="#copyIcon"/></svg><span>Copy</span></button></div>
+           <div id="apiList" class="methods" hidden></div>
+          </section>
+          <dialog id="tokenDialog" aria-labelledby="tokenTitle">
+           <form id="tokenForm" autocomplete="off">
+            <h2 id="tokenTitle">Create token</h2>
+            <div id="tokenSettings">
+             <label>Token name<input id="tokenName" maxlength="48" placeholder="Home automation" required></label>
+             <label class="radio-toggle setting">Allow device control<input id="tokenControl" type="checkbox" role="switch" aria-describedby="controlHint"></label>
+             <p class="sub" id="controlHint">Allows switching devices and adjusting brightness.</p>
+            </div>
+            <div id="tokenResult" hidden>
+             <p>Save this token now. You can only see it once.</p>
+             <label>API token<input class="mono" id="tokenValue" readonly spellcheck="false"></label>
+            </div>
+            <p class="danger" id="tokenNotice" role="alert" hidden></p>
+            <div class="actions"><button type="button" id="closeToken">Cancel</button><button id="createToken" class="primary">Create token</button><button type="button" id="copyToken" class="primary" hidden>Copy</button></div>
+           </form>
+          </dialog>
           <section class="card" id="ssh" hidden>
            <div class="row"><div class="box"><span class="tile"><svg class="icon"><use href="#terminal"/></svg></span><h2 id="sshTitle">SSH access</h2></div>
            <label class="radio-toggle"><span id="sshStatus"></span><input id="sshToggle" type="checkbox" role="switch" aria-labelledby="sshTitle" aria-describedby="sshStatus"></label></div>
@@ -315,8 +338,8 @@
             <p class="sub" id="sshWaiting" hidden>Check the network and port 22.</p>
             <div id="connect" hidden>
              <h3>Connect from a terminal</h3>
-             <div class="row ssh-command" data-user="solio"><code id="command"></code><button aria-label="Copy solio command"><svg class="icon"><use href="#copyIcon"/></svg><span>Copy</span></button></div>
-             <div class="row ssh-command" data-user="root" id="rootCommand" hidden><code></code><button aria-label="Copy root command"><svg class="icon"><use href="#copyIcon"/></svg><span>Copy</span></button></div>
+             <div class="row copy-line" data-user="solio"><code id="command"></code><button aria-label="Copy solio command"><svg class="icon"><use href="#copyIcon"/></svg><span>Copy</span></button></div>
+             <div class="row copy-line" data-user="root" id="rootCommand" hidden><code></code><button aria-label="Copy root command"><svg class="icon"><use href="#copyIcon"/></svg><span>Copy</span></button></div>
              <details id="host"><summary>Verify the bridge fingerprint</summary><p>Compare this fingerprint on your first connection.</p><code id="hostfp"></code></details>
             </div>
             <h3>Sign-in methods</h3>
@@ -722,6 +745,7 @@
     <output id="message" aria-live="polite"></output>
     <script src="/language.js"></script>
     <script src="/ssh.js"></script>
+    <script src="/api.js"></script>
     <script src="/updates.js"></script>
     <script src="/network-ui.js"></script>
     <script src="/sensors.js"></script>

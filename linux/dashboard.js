@@ -44,6 +44,7 @@ window.dashboard = (() => {
     $("confirmAction").className = destructive ? "danger" : "primary";
     dialog.returnValue = "";
     dialog.onclose = () => {
+      if (dialog.open) return;
       dialog.onclose = null;
       if (dialog.returnValue === "accept") run();
     };
@@ -99,6 +100,7 @@ window.dashboard = (() => {
       })
     : null;
   const ssh = window.createSshUI?.({ send: radio?.send, message });
+  const api = window.createApiUI?.({ $, message, confirmAction, refresh });
   const sidebar = window.createNavigation({
     $,
     put,
@@ -108,6 +110,7 @@ window.dashboard = (() => {
       if (tab !== "security") {
         if (!$("adminEditor").hidden) $("adminBtn").click();
         ssh?.leave();
+        api?.leave();
       }
       renderLogs();
     },
@@ -356,6 +359,7 @@ window.dashboard = (() => {
       radio?.render(s);
       window.renderMatter?.(s, radio?.send);
       ssh?.render(s);
+      api?.render(s);
       return;
     }
     put("slot", s.slot);

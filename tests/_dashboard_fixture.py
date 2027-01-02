@@ -41,7 +41,7 @@ def installed_state():
         radio=dict(lan=True, ssh=ssh, wifi=wifi, ipv4=ipv4, network=settings, bluetooth=bluetooth),
         sensors=dict(available=True, installed=True, mqtt=True, online=True, selected=[], options=[matter]),
         uptime=350, board=True, phase="Running", storage=256, free=120, build="test", release="v1.2.0", persistent=True,
-        hasPassword=True,
+        hasPassword=True, apiTokens=[],
         cpu=2, total=512, available=260, temp=34, logs=["08:30:01  Starting"], manager=32, z2m=126, restarts=0,
         address="192.0.2.10", version="2.14.4", broker="Online", network="dhcp",
         panel=dict(light=True, feedback=True, key=True, presses=2, led=True, speaker=True, voice=True,

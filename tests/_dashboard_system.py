@@ -122,7 +122,7 @@ def root_login(page, ssh, german=False):
         assert switch.evaluate("""control => {
             const other = document.getElementById("sshToggle");
             const label = control.closest(".radio-toggle");
-            const rows = [...document.querySelectorAll(".ssh-command")];
+            const rows = [...document.querySelectorAll("#connect .copy-line")];
             return control.offsetWidth === other.offsetWidth && control.offsetHeight === other.offsetHeight &&
                 label.offsetHeight >= 44 && label.offsetLeft > document.getElementById("sshRootTitle").offsetLeft &&
                 rows.length === 2 && rows.every(row => row.scrollWidth <= row.clientWidth &&

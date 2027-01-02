@@ -14,6 +14,7 @@ const applicationFiles = Object.freeze([
   "index.html", ...dashboard.shared, ...dashboard.network, ...dashboard.managed,
   "manager.cjs", "bridge-zigbee.cjs", "diagnostics.cjs", "gateway-settings.cjs",
   "gateway-http.cjs", "gateway-broker.cjs", "sensors.cjs",
+  "bridge-api.cjs", "api-tokens.cjs", "api-zigbee.cjs",
 ]);
 
 function checkKey(key, trust) {

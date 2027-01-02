@@ -7,7 +7,7 @@ python -B linux/bridge_trial.py --verify-public firmware/root.squashfs
 cargo test --locked --release --manifest-path installer/Cargo.toml
 python -B tests/run_offline.py
 python -B -m unittest discover -s ci -p 'test_*.py'
-node --test tests/bridge-bluetooth.test.cjs tests/test_sensors.cjs tests/test_panel.cjs tests/test_quiet.cjs
+node --test tests/bridge-bluetooth.test.cjs tests/test_sensors.cjs tests/test_api.cjs tests/test_panel.cjs tests/test_quiet.cjs
 node --test tests/test_ipv4.cjs tests/test_network.cjs tests/test_radio.cjs tests/test_ssh.cjs
 node --test tests/test_gateway.cjs tests/test_system.cjs tests/test_native_settings.cjs
 node --test tests/test_updates.cjs tests/test_update_slots.cjs tests/test_update_schedule.cjs tests/test_installed_loader.cjs ci/test_sign_update.cjs
@@ -23,6 +23,7 @@ Check the skip count on each platform. Shell tests need a POSIX shell and GNU ut
 
 | Area | Offline coverage |
 | --- | --- |
+| [Local API](../docs/api.md) | Token persistence and revocation, redaction, device capabilities, bounded WebSocket snapshots and command validation. The HTTPS proxy test covers session isolation and setup restrictions. |
 | Network | Simulated static boot, address conflicts, DHCP recovery, stalled Wi-Fi control replies, WPA2/WPA3 profiles, mDNS name collisions, NTP status and daylight-saving transitions |
 | Bluetooth and panel | Synthetic plain and encrypted BTHome advertisements, wrong keys and duplicate counters, MQTT mapping, Heart audio format and peak limits, short-tap IP speech, network selection, speaker volume, mute and visual setup and reset cues |
 | System | Import of the installer’s encrypted JSON through the dashboard backup service, rejection of altered or mismatched networks, interrupted restore, diagnostic redaction, password changes and session revocation |

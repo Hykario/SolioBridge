@@ -11,6 +11,7 @@ const { ownerPage, ownerRequest } = require("./enrollment.cjs");
 const { localName } = require("./network.cjs");
 const { protectedBackup, MAX_BODY } = require("./snapshot.cjs");
 const { translatePage } = require("./language.js");
+const { apiPath } = require("./gateway-http.cjs");
 const dashboard = require("./dashboard.json");
 const setupPaths = new Set(["/", "/inter.woff2", "/status",
   ...[...dashboard.shared, ...dashboard.network].map(name => "/" + name)]);
@@ -34,6 +35,8 @@ async function body(req, limit) {
 function proxy(req, res, port, payload, backup) {
   const host = "127.0.0.1:" + port;
   const headers = { host };
+  const api = port === 8081 && apiPath(req.url);
+  if (api && req.headers.authorization) headers.authorization = req.headers.authorization;
   for (const key of ["accept", "accept-language", "content-type", "accept-encoding"]) {
     if (req.headers[key]) headers[key] = req.headers[key];
   }
@@ -47,6 +50,7 @@ function proxy(req, res, port, payload, backup) {
   });
   const fail = () => {
     if (res.headersSent) return res.destroy();
+    if (api) return res.writeHead(503, {"Content-Type": "application/json"}).end('{"error":"unavailable"}');
     res.writeHead(503, { "Content-Type": "text/html; charset=utf-8", "Retry-After": "5" });
     res.end('<!doctype html><meta http-equiv="refresh" content="5">' +
       '<title>SolioBridge</title><p>Service unavailable. Retrying in five seconds.</p>');
@@ -57,6 +61,7 @@ function proxy(req, res, port, payload, backup) {
   up.on("response", async (reply) => {
     reply.on("error", () => res.destroy());
     res.statusCode = reply.statusCode;
+    if (api && reply.headers["www-authenticate"]) res.setHeader("WWW-Authenticate", reply.headers["www-authenticate"]);
     for (const key of ["content-type", "content-encoding", "content-disposition"]) {
       if (reply.headers[key]) res.setHeader(key, reply.headers[key]);
     }
@@ -179,7 +184,19 @@ async function start({ key, cert, login, icon, owner = ownerRequest, interfaces 
         res.end(translatePage(content.replace("{{service}}", port === 8081 ? "SolioBridge" : "Zigbee2MQTT")
           .replace("{{message}}", wrong ? "Incorrect password. Try again." : ""), req.headers.cookie));
       };
-      if (!valid(req, req.method === "POST")) return deny(403);
+      const api = port === 8081 && apiPath(req.url);
+      if (!valid(req, req.method === "POST" && !api)) return deny(403);
+      if (api) {
+        const fail = (code, error) => res.writeHead(code, {"Content-Type":"application/json"}).end(JSON.stringify({error}));
+        if (setup) return fail(403, "forbidden");
+        if (!["GET", "POST"].includes(req.method)) return fail(405, "method_not_allowed");
+        let payload;
+        try {
+          payload = req.method === "POST" ? await body(req, 1024) : null;
+        } catch { return fail(413, "request_too_large"); }
+        try { return proxy(req, res, port, payload); }
+        catch { return fail(400, "invalid_request"); }
+      }
       if (!["GET", "HEAD", "POST"].includes(req.method)) return deny(405);
       const post = req.method === "POST";
       if (post && req.url !== "/bridge-login" && fs.existsSync("/run/update-trial")) return deny(409);
@@ -274,7 +291,7 @@ async function start({ key, cert, login, icon, owner = ownerRequest, interfaces 
           return res.writeHead(result === "ok" ? 200 : 400, {"Content-Type": "application/json"})
             .end(JSON.stringify(error[result] || "Password changed. Sign in again."));
         }
-        if (post && !["/test","/apply","/restore","/backup","/diagnostics","/updates","/stop","/restart","/reboot","/panel","/radio"].includes(req.url))
+        if (post && !["/test","/apply","/restore","/backup","/diagnostics","/updates","/stop","/restart","/reboot","/panel","/radio","/api-tokens"].includes(req.url))
           return deny(403);
         let payload = post ? await body(req,
           req.url === "/updates" ? require("./app-update.cjs").MAX_BODY :

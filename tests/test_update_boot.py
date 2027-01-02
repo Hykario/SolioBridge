@@ -122,7 +122,8 @@ cd /opt
 # Check the installed files as the gateway account, without starting services.
 su -s /bin/sh nobody -c 'node -' <<'JS'
 const fs = require("node:fs");
-for (const name of ["mqtt", "js-yaml", "./snapshot.cjs", "./gateway-http.cjs", "./gateway-broker.cjs", "./wifi.cjs"])
+for (const name of ["mqtt", "js-yaml", "./snapshot.cjs", "./gateway-http.cjs", "./gateway-broker.cjs",
+  "./wifi.cjs", "ws", "./bridge-api.cjs"])
   require(name);
 const dashboard = require("./dashboard.json");
 for (const name of ["index.html", "inter.woff2", ...Object.values(dashboard).flat()]) {

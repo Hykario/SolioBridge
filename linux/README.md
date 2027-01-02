@@ -44,6 +44,7 @@ Use a browser on the same subnet. Try [soliobridge.local](https://soliobridge.lo
 | URL | Function |
 | --- | --- |
 | `https://<ip>/` | SolioBridge settings, panel controls, MQTT test, storage status and logs |
+| `https://<ip>/api/v1` | [Local JSON API](../docs/api.md) with a token from **Security → API tokens** |
 | `https://<ip>:8080/` | Zigbee2MQTT frontend |
 | `http://<ip>:8082/health` | Read-only Ethernet status. Never enter a password here. |
 

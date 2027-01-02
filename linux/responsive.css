@@ -126,14 +126,14 @@ html[lang="de"] :is(button, .primary, nav button, dt, h1, h2, label) {
   h3 { margin: 0; font-size: 15px; font-weight: 625; letter-spacing: -0.02em; }
   #panelBody { border-top: 1px solid var(--border); margin-top: 20px; padding-top: 21px; }
   #connect { margin-bottom: 22px; border-bottom: 1px solid var(--border); padding-bottom: 19px; }
-  .ssh-command {
+  .copy-line {
     background: var(--rail);
     border: 1px solid var(--border);
     border-radius: 11px;
     margin: 12px 0;
     padding: 8px 10px 8px 16px;
   }
-  .ssh-command code {
+  .copy-line code {
     flex: 1 1 200px;
     font:
       14px/1.6 Consolas,
@@ -145,7 +145,7 @@ html[lang="de"] :is(button, .primary, nav button, dt, h1, h2, label) {
     background: transparent;
     margin: 0;
   }
-  .ssh-command .icon { width: 15px; height: 15px; }
+  .copy-line .icon { width: 15px; height: 15px; }
   #host { font-size: 13px; color: var(--dim); }
   #host code,
   .mono { font: 12px/1.5 Consolas, monospace; overflow-wrap: anywhere; }
@@ -178,12 +178,13 @@ html[lang="de"] :is(button, .primary, nav button, dt, h1, h2, label) {
     .box .tile { width: 34px; height: 34px; border-radius: 10px; }
     .methods > .row { padding: 13px 10px; }
     .methods .box > .icon { display: none; }
-    .ssh-command { padding: 10px; gap: 7px; }
-    .ssh-command code { font-size: 12px; }
+    .copy-line { padding: 10px; gap: 7px; }
+    .copy-line code { font-size: 12px; }
     .keyrow { padding: 12px; }
     #panelBody { padding-top: 16px; margin-top: 16px; }
   }
   #ssh[data-state="setup"] #sshStatus { color: var(--warn); }
   #sshError:empty { display: none; }
-  #keys b { overflow-wrap: anywhere; }
+  #keys b, #apiList b { overflow-wrap: anywhere; }
+  #apiList .box { flex: 1; }
 }

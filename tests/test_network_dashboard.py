@@ -292,6 +292,7 @@ def verify():
     # Keep Playwright optional for offline unittest discovery.
     from playwright.sync_api import sync_playwright
 
+    from _dashboard_api import tokens
     from _dashboard_gateway import installed_gateway, service_and_activity
     from _dashboard_system import restart, ssh_settings
 
@@ -305,6 +306,8 @@ def verify():
             ram_trial(page, trial.state)
 
         bridge = Dashboard()
+        with bridge.page(browser) as page:
+            tokens(page, bridge.state)
         with bridge.page(browser) as page:
             ssh_settings(page, bridge.state["radio"]["ssh"])
         with bridge.page(browser) as page:

@@ -4,6 +4,8 @@
 
 ### Features
 
+- [Read bridge status and Zigbee device readings](docs/api.md) from local apps with revocable API tokens.
+- Allow selected apps to switch supported Zigbee devices and adjust brightness.
 - Update Zigbee2MQTT and zigbee-herdsman together without changing SolioBridge or MG24 firmware.
 
 ### Changes

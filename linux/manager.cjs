@@ -315,6 +315,7 @@ function status() {
     panel: panel?.status(),
     radio: radio?.status(),
     sensors: sensors?.status(),
+    apiTokens: api?.list(),
     board,
     persistent,
     hasPassword: !!password,
@@ -360,6 +361,10 @@ const software = !recovery && appUpdate && {
 };
 const transfer = software ? appUpdate.transfer("/data/app", software) : null;
 if (recovery) return;
+const api = appUpdate && require("./bridge-api.cjs").create({
+  file: dir + "api-tokens.json", write, status,
+  ready: () => phase === "Running" && !locked() && !rebootPending && !trial() && !snapshots.pending(),
+});
 if (appUpdate) {
   automatic = require("./updates.cjs").schedule({
     dir, write, software, transfer, log,
@@ -416,6 +421,7 @@ async function performAction(route, data, send) {
   if (snapshots?.pending() && route !== "/reboot" && route !== "/diagnostics")
     return send(409, "Restore interrupted. Reboot to finish.");
   if (trial() && route !== "/diagnostics") return send(409, "Validating the update.");
+  if (route === "/api-tokens" && api) return api.manage(data, send);
   if (route === "/updates" && appUpdate) {
     const releases = require("./updates.cjs");
     if (data?.action === "check") return releases.handle(data, send, software);
@@ -568,7 +574,7 @@ const limits = new Map();
 if (appUpdate) limits.set("/updates", appUpdate.MAX_BODY);
 if (snapshots) limits.set("/restore", require("./snapshot.cjs").MAX_BODY);
 const request = require("./gateway-http.cjs").createHandler({
-  host, wired, read: fs.readFileSync, status, radio, owner, limits,
+  host, wired, read: fs.readFileSync, status, radio, owner, api, limits,
   blocked: auth => rebootPending || (!auth && locked()),
   async handle(route, data, send) {
     busy = true;

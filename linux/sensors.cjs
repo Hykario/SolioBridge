@@ -436,4 +436,4 @@ function create({dir, write, mqtt, broker, terminate, persistent,
   }
   return {tick, status, action, stop};
 }
-module.exports = {create, zigbee};
+module.exports = {create, zigbee, command};

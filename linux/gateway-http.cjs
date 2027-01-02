@@ -49,7 +49,9 @@ function dashboardAssets(wired, read) {
   };
 }
 
-function createHandler({ host, wired, read, status, radio, owner, limits, blocked, handle }) {
+const apiPath = path => path === "/api/v1" || path.startsWith("/api/v1/");
+
+function createHandler({ host, wired, read, status, radio, owner, api, limits, blocked, handle }) {
   const serve = dashboardAssets(wired, read);
   return async function request(req, res) {
     function send(code, message) {
@@ -61,6 +63,11 @@ function createHandler({ host, wired, read, status, radio, owner, limits, blocke
       res.end(JSON.stringify(message));
     }
     if (req.headers.host !== host) return send(403, "Use loopback");
+    if (apiPath(req.url)) {
+      if (!api) return send(404, { error: "not_found" });
+      try { return await api.handle(req, res, send); }
+      catch { return send(503, { error: "unavailable" }); }
+    }
     try {
       if (serve(req, res)) return;
       if (req.method === "GET") {
@@ -106,4 +113,4 @@ function createHandler({ host, wired, read, status, radio, owner, limits, blocke
   };
 }
 
-module.exports = { createHandler };
+module.exports = { createHandler, apiPath };

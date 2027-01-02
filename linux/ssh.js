@@ -126,7 +126,7 @@ window.createSshUI = function ({ send: radioAction, message }) {
       "Remove", () => key ? {fingerprint:key.fingerprint} : {});
   }
   el("rmPass").onclick = () => remove();
-  for (const row of el("connect").querySelectorAll(".ssh-command")) {
+  for (const row of el("connect").querySelectorAll(".copy-line")) {
     const command = row.querySelector("code");
     command.textContent = "ssh " + row.dataset.user + "@" + location.hostname;
     row.querySelector("button").onclick = async () => {

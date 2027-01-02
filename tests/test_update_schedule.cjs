@@ -329,6 +329,7 @@ test("the installed manager schedules without a browser, serializes writes and r
         return proc;
       } },
       "./gateway-http.cjs": require("../linux/gateway-http.cjs"),
+      "./bridge-api.cjs": require("../linux/bridge-api.cjs"),
       "./gateway-broker.cjs": require("../linux/gateway-broker.cjs"),
       "./app-update.cjs": { ...app, transfer: () => transfer,
         inspect: (pkg, scope, software) => app.inspect(pkg, scope, software, trust) },
